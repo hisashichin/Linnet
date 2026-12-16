@@ -4,6 +4,8 @@
 
 *A native macOS app for birders who photograph: it builds outings from eBird checklists, identifies birds in RAW photos on your Mac, shares star ratings with Lightroom through .xmp, and keeps a personal life list. The interface is in Simplified Chinese.*
 
+![首页：当年作品封面、下一步和最近加入图鉴的物种](Docs/Screenshots/home.jpg)
+
 > 0.1.0 是开发版本，没有签名公证，也没有现成的安装包，需要自己构建。请先备份资料再试用。
 
 ## 它做什么
@@ -21,6 +23,26 @@
 | 照片 | 成片照片墙与大图，可按鸟名、地点、日期搜索 |
 | 统计 | 种数增长、按地区、按科 |
 | 整理 | 导入清单、原片和成片，处理未鉴定与找不到的照片 |
+
+## 截图
+
+**出行**：一份清单一次出行，原片按拍摄时间归入，按物种列出。
+
+![出行页](Docs/Screenshots/outing.jpg)
+
+**鉴定台**：识鸟模型给出候选，右侧是当天清单，按数字键确认。
+
+![鉴定台](Docs/Screenshots/identify.jpg)
+
+**选片台**：同一组连拍放在一起评星、留用或排除。空心星是自动评分，只作参考。
+
+![选片台](Docs/Screenshots/select.jpg)
+
+**图鉴**：拍到的每种鸟一个永久编号。
+
+![图鉴](Docs/Screenshots/species.jpg)
+
+截图中的记录均为虚构，照片来自 Wikimedia Commons，作者与许可见 [截图里的照片](Docs/SCREENSHOTS.md)。
 
 ## 你的照片和记录
 
@@ -86,7 +108,11 @@ bash Scripts/verify.sh
 - Lightroom 打开时会缓存星级，可能把 App 写的星级覆盖回旧值。选片结束后重启 Lightroom 即可读到新的星级。
 - 备份没有加密，也没有多台设备之间的同步。
 
-## 来源与许可
+## 许可
+
+代码以 [MIT 许可证](LICENSE)发布。App 图标（`AppIcon.icon` 和 `AppPlate`）不在许可范围内，发布改版时请换成自己的图标。
+
+下列第三方内容按各自的许可使用。识鸟模型和 eBird 资料只限非商业使用，商业用途需另行取得权利人许可。
 
 | 内容 | 来源 | 许可 |
 |---|---|---|
