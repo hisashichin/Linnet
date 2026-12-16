@@ -1,4 +1,6 @@
-# 截图里的照片
+# 截图里的照片 · Photos in the screenshots
+
+The people, places, dates and counts in the screenshots are made up. The photos are CC0 or public-domain works from Wikimedia Commons, scaled down and cropped by the interface; the table gives species, author, licence and source. Thank you to everyone who shared them.
 
 README 的截图来自一份示例资料库：人名、地点、日期和数量都是虚构的，照片的拍摄时间和相机信息也改成了示例值。
 
