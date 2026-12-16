@@ -1,0 +1,16 @@
+{
+  "retrievedOn": "2026-10-26",
+  "purpose": "Public official API projections for deterministic parser tests; no media, observations or private records",
+  "sources": {
+    "ebird-ja.json": "6ea9469b3288cb3a92131293330b0194ac9a5fb3cf464be20a768c48224825f2",
+    "inaturalist-46017.json": "4c59b4b5767a93cf4478a2506e4af03cde6ebc72bf4d59f86e661aaa66cf0950",
+    "ebird-public-response.json": "c0c658289c9a3891aa2851612b1118fd007d854335efb0b26301cc8b81a92234",
+    "ebird-en.json": "f5f7fa2c55ae4e0622909924b7dfe8e032fc232851a1252ff5b92257b1c87d56",
+    "ebird-versions.json": "ff6e3b7cb5ee472712057fd473701cccd8df5ff9d9f8f10a8f4b3ede0beeff7c",
+    "gbif-alcedo-atthis.json": "43925ac6ae7d87a6b6691a9691d2799af8877fab5bf2b81db269473f4f852057",
+    "col-316691-alcedo-atthis.json": "67d58150ad9847925867ca33f08b903b40518056d5b5411fbb6cf06f7b862ec1",
+    "ebird-invalid-version.json": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "col-alcedo-atthis.json": "8e77cc5f8cc7ef91ff0ab1e7cbe67df0db43c1d611a76072308c534991a541e2",
+    "ebird-zh-Hans.json": "f2de45e985664907868938583a166972d30e9b1b01d0a42696ce119839d54d12"
+  }
+}

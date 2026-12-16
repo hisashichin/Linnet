@@ -1,0 +1,314 @@
+import MapKit
+import NatureAtlasCore
+import SwiftUI
+
+/// The works wall's inspector pane: the chosen photo, or a quiet note asking for one while there are any. It stays open when the selection
+/// is let go. The scroll view around both is one and the same: swapping a scroll view for the empty note made the split
+/// view drop the pane for a frame, the wall widened and narrowed again under a still pointer, and the photos near it
+/// flew or flashed their names.
+struct PhotoWorkInspectorPane: View {
+    @EnvironmentObject private var model: AppModel
+    var body: some View {
+        ScrollView {
+            if let id = model.activeSelectedPhotoID, let photo = model.activePhotos.first(where: { $0.id == id }) {
+                PhotoWorkInspector(photo: photo, offersCover: true)
+            } else if !model.activePhotos.isEmpty {
+                // With no photo on the wall there is none to click: the wall itself says what to do.
+                AtlasInspectorEmpty(icon: "photo", title: "未选择照片", message: "单击一张照片\n查看鸟名、时间地点和相机参数")
+                    .containerRelativeFrame(.vertical)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// The viewer's inspector: the wall's, for the photo shown, without its small copy of the photo and with the way to make
+/// it the species' cover.
+struct PhotoViewerInspector: View {
+    @EnvironmentObject private var model: AppModel
+    var body: some View {
+        ScrollView {
+            if let photo = model.viewerPhoto { PhotoWorkInspector(photo: photo, showsPhoto: false, offersCover: true) }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// The works wall's inspector for the one photo chosen: the photo, what bird it is, when and where (with a small map and
+/// the way back to that day's outing), how it was taken, and, quietly at the foot, changing (or assigning) its species and showing it in
+/// Finder. Nothing here edits ratings, titles or links to observations: those are made in Lightroom, at the desk or not
+/// at all.
+struct PhotoWorkInspector: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.undoManager) private var undoManager
+    @AppStorage(SpeciesNamePreference.key) private var preference = SpeciesNamePreference.automatic
+    let photo: Photo
+    var showsPhoto = true
+    var offersCover = false
+    @State private var detail: PhotoDetail?
+    @State private var settingCover = false
+    @State private var picking = false
+
+    private var capture: PhotoCaptureSummary { PhotoCaptureSummary(json: photo.fields.exifJSON) }
+    private var aspect: CGFloat {
+        guard let w = photo.fields.pixelWidth, let h = photo.fields.pixelHeight, w > 0, h > 0 else { return 1.5 }
+        return CGFloat(w) / CGFloat(h)
+    }
+    private var captured: String? { photo.fields.correctedCaptureLocal ?? photo.fields.captureLocal }
+    private var belongs: PhotoOuting { model.outingsModel.outing(of: photo) }
+    /// The outing it was taken on, when that is clear; with several possible, none (the place line names them all).
+    private var outing: Outing? { belongs.outing }
+
+    var body: some View {
+        // Scrolled by the pane around it.
+        VStack(alignment: .leading, spacing: 20) {
+            // Framed to the photo's own shape, so a tall photo keeps its rounded corners instead of sitting in a
+            // wider box.
+            if showsPhoto {
+                StoredPhotoImage(photoID: photo.id, fill: true, targetPixelSize: 900)
+                    .aspectRatio(aspect, contentMode: .fit)
+                    .clipShape(.rect(cornerRadius: AtlasStyle.Radius.card))
+                    .frame(maxWidth: .infinity, maxHeight: 300)
+            }
+            species
+            whenAndWhere
+            cameraCard
+            actions
+        }
+        .padding(20).frame(maxWidth: .infinity, alignment: .leading)
+        .foregroundStyle(AtlasStyle.Palette.ink)
+        .task(id: photo.id.uuidString + ":" + String(photo.metadata.revision)) {
+            detail = try? await model.workspace.library().photoDetail(id: photo.id)
+        }
+        .accessibilityIdentifier("photos.inspector")
+    }
+
+    // MARK: What
+
+    private var species: some View { PhotoSpeciesTitle(detail: detail, hints: true) }
+
+    // MARK: When and where
+
+    private var whenAndWhere: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(Self.longDate(captured)).font(AtlasStyle.Scale.body).monospacedDigit()
+                if let outing {
+                    // The place as eBird names it; the name already holds the city, so no province follows.
+                    AtlasTypesetting.text(locationNameParts(outing.placeName).primary, region: outing.regionCode)
+                        .font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).lineLimit(2)
+                } else if case .several(let list) = belongs {
+                    // Two outings that day and nothing to tell them apart: both places, not the first of them.
+                    Text.run(list.map { AtlasTypesetting.text(locationNameParts($0.placeName).primary, region: $0.regionCode) }, separator: " 或 ")
+                        .font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).lineLimit(2)
+                        .atlasTooltip("当天有 \(list.count) 次出行，无法根据拍摄时间和位置判断所属出行；将照片关联到其中一次出行的观察即可确定。")
+                }
+            }
+            if let coordinate {
+                // The day's header on the wall already opens the outing; the map here opens the outings map at its place.
+                InspectorMap(coordinate: coordinate, opens: outing != nil) {
+                    guard let outing else { return }
+                    model.outingRequest = .place(outing.id.place); model.navigate(to: .outings)
+                }
+                .id(photo.id)
+            }
+        }
+    }
+    /// The photo's own GPS, else the outing's place.
+    private var coordinate: CLLocationCoordinate2D? {
+        if let latitude = capture.latitude, let longitude = capture.longitude { return CLLocationCoordinate2D(latitude: latitude, longitude: longitude) }
+        if let latitude = outing?.latitude, let longitude = outing?.longitude { return CLLocationCoordinate2D(latitude: latitude, longitude: longitude) }
+        return nil
+    }
+    /// "2026年11月19日 · 周四 · 16:01".
+    static func longDate(_ captured: String?) -> String {
+        guard let captured, captured.count >= 10 else { return "拍摄时间不明" }
+        let day = PhotoTimeline.fullDayTitle(String(captured.prefix(10)))
+        return captured.count >= 16 ? day + " · " + String(captured.dropFirst(11).prefix(5)) : day
+    }
+
+    // MARK: How
+
+    private var cameraCard: some View { PhotoCameraCard(photo: photo) }
+
+    // MARK: Rarely needed
+
+    private var actions: some View {
+        // One above the other: side by side they do not fit the inspector's width in Chinese.
+        VStack(spacing: 8) {
+            if offersCover { cover }
+            // "Change" when the photo has a species, "assign" when it has none yet.
+            quiet(detail?.taxa.isEmpty == false ? "更改物种" : "指定物种", symbol: "bird") { picking = true }
+                .atlasFloatingMenu(isPresented: $picking, width: 390) {
+                    PhotoAssociationPicker(onClose: { picking = false }, inheritedUndoManager: undoManager).environmentObject(model)
+                }
+                .accessibilityIdentifier("photos.inspector.species")
+            quiet("在 Finder 中显示", symbol: "folder") { Task { await model.revealPhoto(photo.id) } }
+        }
+    }
+    /// "设为物种封面" for a personal photo confirmed as a species; once it is, "已是物种封面". The atlas card and the
+    /// species page then show it. Only the library's link between photo and species changes; the file is not touched.
+    @ViewBuilder private var cover: some View {
+        if photo.fields.mediaRole == .personal, let identified = detail?.taxa.first(where: { $0.link.fields.status == .confirmed }) {
+            let isCover = model.personalLifeDex.cards.first { $0.taxon.id == identified.taxon.id }?.representativePhoto?.id == photo.id
+            Button {
+                settingCover = true
+                Task { await model.setSpeciesCover(taxonID: identified.taxon.id, photoID: photo.id); settingCover = false }
+            } label: {
+                HStack(spacing: 6) {
+                    AtlasIcon(symbol: isCover ? "checkmark.circle.fill" : "photo.badge.checkmark", size: 12.5)
+                    // The species is named just above; the button keeps to what it does.
+                    Text(isCover ? "已是物种封面" : "设为物种封面").lineLimit(1)
+                }
+                .font(AtlasStyle.Scale.supporting.weight(.semibold)).foregroundStyle(AtlasStyle.Palette.blue.opacity(isCover ? 0.7 : 1))
+                .frame(maxWidth: .infinity).frame(height: 32)
+                .background(AtlasStyle.Palette.blue.opacity(isCover ? 0.08 : 0.16), in: .rect(cornerRadius: AtlasStyle.Radius.control)).contentShape(.rect)
+            }
+            .buttonStyle(.plain).atlasHover(radius: 8).disabled(isCover || settingCover || model.isBusy)
+            .accessibilityIdentifier("photos.inspector.cover")
+        }
+    }
+    private func quiet(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) { AtlasIcon(symbol: symbol, size: 12); Text(title).lineLimit(1) }
+                .font(AtlasStyle.Scale.supporting.weight(.medium)).foregroundStyle(AtlasStyle.Palette.soft)
+                .frame(maxWidth: .infinity).frame(height: 32)
+                .background(AtlasStyle.Palette.raised, in: .rect(cornerRadius: AtlasStyle.Radius.control)).contentShape(.rect)
+        }
+        .buttonStyle(.plain).atlasHover(radius: 8)
+    }
+}
+
+/// A small map of where the photo was taken. When it belongs to an outing, a click opens the outings map there: under the
+/// pointer it lightens, takes a thin white edge and says so at its foot.
+private struct InspectorMap: View {
+    let coordinate: CLLocationCoordinate2D
+    let opens: Bool
+    let open: () -> Void
+    @State private var hovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var body: some View {
+        Map(initialPosition: .region(MKCoordinateRegion(center: coordinate, latitudinalMeters: 1800, longitudinalMeters: 1800))) {
+            Marker("", coordinate: coordinate).tint(AtlasStyle.Palette.blue)
+        }
+        .mapStyle(.standard(pointsOfInterest: .excludingAll))
+        .mapControlVisibility(.hidden)
+        .allowsHitTesting(false)
+        .overlay(alignment: .bottomTrailing) {
+            if opens && hovered {
+                Text("在出行地图中查看 →").font(AtlasStyle.Scale.supporting.weight(.semibold)).foregroundStyle(.white)
+                    .padding(.horizontal, 10).frame(height: 24).background(.black.opacity(0.55), in: .capsule)
+                    .padding(8).transition(.opacity)
+            }
+        }
+        .brightness(opens && hovered ? 0.04 : 0)
+        .frame(height: 140).clipShape(.rect(cornerRadius: AtlasStyle.Radius.card))
+        .overlay {
+            RoundedRectangle(cornerRadius: AtlasStyle.Radius.card)
+                .strokeBorder(Color.white.opacity(opens && hovered ? 0.6 : 0), lineWidth: 1.5).allowsHitTesting(false)
+        }
+        .contentShape(.rect(cornerRadius: AtlasStyle.Radius.card))
+        .onTapGesture { if opens { open() } }
+        .modifier(MapPress(enabled: opens))
+        .onHover { hovered = $0 }
+        .animation(AtlasStyle.Motion.curve(AtlasStyle.Motion.highlight, reduceMotion: reduceMotion), value: hovered)
+        .accessibilityElement().accessibilityLabel("拍摄地点地图").accessibilityAddTraits(opens ? .isButton : [])
+        .accessibilityIdentifier("photos.inspector.map")
+    }
+}
+
+/// The map darkens a little while pressed when a click opens the outings map.
+private struct MapPress: ViewModifier {
+    let enabled: Bool
+    func body(content: Content) -> some View {
+        if enabled { content.atlasPhotoPress() } else { content }
+    }
+}
+
+/// How a work was taken: camera, lens, size and format, then the exposure in one row. Shared by the works inspector and
+/// 整理's.
+struct PhotoCameraCard: View {
+    @EnvironmentObject private var model: AppModel
+    let photo: Photo
+    private var capture: PhotoCaptureSummary { PhotoCaptureSummary(json: photo.fields.exifJSON) }
+
+    var body: some View {
+        let camera = model.snapshot?.cameras.first { $0.id == photo.fields.cameraDeviceID }?.displayName ?? capture.camera
+        let size = [photo.fields.pixelWidth.flatMap { w in photo.fields.pixelHeight.map { "\(w) × \($0)" } },
+                    photo.fields.fileSize.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) }].compactMap { $0 }
+        let format = (photo.fields.originalFilename as NSString).pathExtension.uppercased()
+        let stem = (photo.fields.originalFilename as NSString).deletingPathExtension
+        return VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(camera ?? "相机未记录").font(AtlasStyle.Scale.body.weight(.semibold))
+                if let lens = capture.lens { Text(lens).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft) }
+                // The camera's own file name, which matches the RAW's; the format is the tag on the line under it.
+                if !stem.isEmpty {
+                    Text(stem).font(AtlasStyle.Scale.supporting).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft)
+                        .lineLimit(1).truncationMode(.middle).help(photo.fields.originalFilename)
+                }
+                HStack(spacing: 6) {
+                    Text(size.joined(separator: " · ")).font(AtlasStyle.Scale.supporting).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft)
+                    Spacer(minLength: 4)
+                    if !format.isEmpty {
+                        Text(["JPG": "JPEG", "TIF": "TIFF", "JXL": "JPEG XL", "HEIF": "HEIC"][format] ?? format).font(AtlasStyle.Scale.badge).foregroundStyle(AtlasStyle.Palette.soft)
+                            .padding(.horizontal, 5).frame(height: 16).background(AtlasStyle.Palette.ink.opacity(0.1), in: .rect(cornerRadius: AtlasStyle.Radius.photo))
+                            .fixedSize()
+                    }
+                }
+            }
+            .padding(14)
+            if !capture.exposure.isEmpty {
+                Rectangle().fill(AtlasStyle.Palette.ink.opacity(0.07)).frame(height: 1)
+                // From the card's own margins, spread between them: equal cells centred each value, so the row stood
+                // 10 points in on the left and 7 on the right under lines that stand 14 in.
+                HStack(spacing: 0) {
+                    ForEach(Array(capture.exposure.enumerated()), id: \.offset) { index, value in
+                        if index > 0 { Spacer(minLength: 6) }
+                        Text(value).font(AtlasStyle.Scale.supporting.weight(.medium)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
+                    }
+                }
+                .padding(.horizontal, 14).frame(height: 36)
+            }
+        }
+        .background(AtlasStyle.Palette.raised, in: .rect(cornerRadius: AtlasStyle.Radius.card))
+    }
+}
+
+/// What a work shows: its species (the name, the second name when one is chosen in 设置, the scientific name unless
+/// turned off, as on the species page), 非鸟类, or 未标物种 in amber. Shared by the photo inspector and 整理's, so a work
+/// named on 整理 reads the same there as on the wall.
+struct PhotoSpeciesTitle: View {
+    @EnvironmentObject private var model: AppModel
+    @AppStorage(SpeciesNamePreference.key) private var preference = SpeciesNamePreference.automatic
+    @AppStorage(SpeciesSecondNamePreference.key) private var secondPreference = SpeciesSecondNamePreference.off
+    @AppStorage(SpeciesSecondNamePreference.scientificKey) private var showScientific = true
+    let detail: PhotoDetail?
+    /// A line under 非鸟类 and 未标物种 on what to do about it (the photo inspector's own buttons are below).
+    var hints: Bool
+    /// Shows 未标物种 while the work is still being read, rather than nothing.
+    var unreadAsUnnamed = false
+
+    var body: some View {
+        if let taxon = detail?.taxa.first?.taxon {
+            let names = model.personalLifeDex.names(taxon, preference: preference)
+            let second = secondPreference.name(taxon.fields, primary: names.primary) { model.personalLifeDex.localName(taxon.id, language: $0) }
+            VStack(alignment: .leading, spacing: 4) {
+                AtlasTypesetting.text(names.primary).font(AtlasStyle.Scale.section)
+                if let second { AtlasTypesetting.text(second).font(AtlasStyle.Scale.body) }
+                if showScientific, !names.primaryIsScientific {
+                    AtlasTypesetting.text(taxon.fields.scientificName).font(AtlasStyle.Scale.body.italic()).foregroundStyle(AtlasStyle.Palette.soft)
+                }
+            }
+        } else if detail?.isNonBird == true {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("非鸟类").font(AtlasStyle.Scale.section).foregroundStyle(AtlasStyle.Palette.soft)
+                if hints { Text("指定物种后将取消此标记").font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft) }
+            }
+        } else if detail != nil || unreadAsUnnamed {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("未标物种").font(AtlasStyle.Scale.section).foregroundStyle(AtlasStyle.Palette.amberText)
+            }
+        }
+    }
+}

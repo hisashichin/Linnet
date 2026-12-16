@@ -1,0 +1,18 @@
+{
+  "name": "AviList: The Global Avian Checklist",
+  "version": "v2026",
+  "published": "2026-10-20",
+  "page": "https://www.avilist.org/checklist/v2026/",
+  "download": "https://www.avilist.org/wp-content/uploads/2026/10/AviList-v2026-20Oct2026-extended-version.xlsx",
+  "doi": "https://doi.org/10.2173/avilist.v2026",
+  "citation": "AviList Core Team. 2026. AviList: The Global Avian Checklist, v2026. https://doi.org/10.2173/avilist.v2026",
+  "license": "CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)",
+  "downloaded": "2026-12-08",
+  "note": "The spreadsheet is kept on this Mac only (the site refuses scripted downloads; fetch it from the page in a browser). Scripts/generate_avilist_iucn.py reads it and writes Sources/NatureAtlasApp/Resources/avilist-iucn.json.",
+  "files": [
+    {
+      "path": "AviList-v2026-20Oct2026-extended-version.xlsx",
+      "sha256": "df031d392b766673ce8a9eb37b8e57a91baabf9576b6b2bcfd6cf9aa4902797d"
+    }
+  ]
+}

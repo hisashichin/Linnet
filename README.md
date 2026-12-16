@@ -1,0 +1,99 @@
+# Nature Atlas Studio
+
+原生 macOS 应用，给用 eBird 记录、用相机拍鸟的人整理观鸟出行、照片和个人图鉴。
+
+*A native macOS app for birders who photograph: it builds outings from eBird checklists, identifies birds in RAW photos on your Mac, shares star ratings with Lightroom through .xmp, and keeps a personal life list. The interface is in Simplified Chinese.*
+
+> 0.1.0 是开发版本，没有签名公证，也没有现成的安装包，需要自己构建。请先备份资料再试用。
+
+## 它做什么
+
+1. 外出用 eBird 记清单，回来导入 eBird 的 MyEBirdData 文件，每份清单成为一次出行。
+2. 在鉴定台看 RAW 原片，由本机的识鸟模型给出候选，与清单核对后确认物种。
+3. 在选片台评星、留用或排除。结果写进原片旁的 .xmp，Lightroom 可以直接读到。
+4. 在 Lightroom 后期后导出成片，App 读取成片文件夹，照片进入照片墙、图鉴和统计。
+
+| 页面 | 内容 |
+|---|---|
+| 首页 | 当年作品封面、下一步、下一个里程碑、最近加入图鉴 |
+| 出行 | 列表、月历、地图；每次出行的鉴定与选片进度 |
+| 图鉴 | 拍到的物种，每种一个永久编号；物种页有 IUCN 等级、作品和出行 |
+| 照片 | 成片照片墙与大图，可按鸟名、地点、日期搜索 |
+| 统计 | 种数增长、按地区、按科 |
+| 整理 | 导入清单、原片和成片，处理未鉴定与找不到的照片 |
+
+## 你的照片和记录
+
+- 资料都在你的 Mac 上，没有账号，也没有服务器。识鸟在本机运行。
+- 原片不会被移动、改名或改写，App 只在旁边写 .xmp 的星级和旗标。成片文件夹里已有的文件只读。
+- 会联网的地方：向 eBird、IUCN、iNaturalist 等取得物种名称、地区名录和保护等级，只发送物种编号、学名和地区代码；以及用 Apple 地图显示地点。
+- eBird API 密钥和 IUCN 令牌由你自己申请，只存在本机钥匙串里。
+- “创建完整备份”不包含原片、.xmp 和成片文件夹，这些需要自己另外备份。
+
+## 构建
+
+需要 macOS 26 或更新版本，以及 Xcode。开发和测试使用 macOS 27.2、Xcode 27.2；没有在 macOS 26 上验证过。没有第三方依赖。
+
+在 Xcode 中打开 `NatureAtlasStudio.xcodeproj`，选择 scheme `NatureAtlasStudio`，按 ⌘R 运行。这样运行的是开发版，资料放在项目内的 `LocalLibraries/XcodeRun`，不会碰正式资料库。
+
+要得到日常使用的 App：
+
+```sh
+xcodebuild -project NatureAtlasStudio.xcodeproj -scheme NatureAtlasStudio \
+  -configuration Release -derivedDataPath .build/xcode build
+```
+
+产物在 `.build/xcode/Build/Products/Release/Nature Atlas Studio.app`。
+
+### 识鸟模型
+
+仓库不含识鸟模型。没有它也能构建和使用，只是没有自动识别，需要手动搜索物种。
+
+1. 从 [BirdTrace-FastViT-MA36-10K](https://huggingface.co/warden123/BirdTrace-FastViT-MA36-10K) 下载 `model.safetensors` 和 `classes.json`。模型使用 CC BY-NC 4.0，不得商用。
+2. 从 [Clements Checklist](https://www.birds.cornell.edu/clementschecklist/) 的下载页取得 eBird 分类 CSV（2025 版）。
+3. 在装有 `torch`、`numpy`、`coremltools` 9.0 的 Python 环境里转换：
+
+```sh
+python3 Scripts/convert_birdtrace.py model.safetensors classes.json eBird_taxonomy_v2025.csv \
+  LocalModels/BirdTrace --taxonomy 2025
+```
+
+之后重新构建，模型会打包进 App。也可以在“设置 › 出行与识别 › 识鸟模型”里直接选择转换好的文件夹。
+
+### 测试
+
+```sh
+bash Scripts/verify.sh
+```
+
+它运行 Swift 包测试和 Xcode 测试。少数测试需要本机的识鸟模型或示例资料库，没有时自动跳过。
+
+增删 Swift 文件或资源后，运行 `python3 -I Scripts/generate_project.py` 重新生成工程，不要手工编辑 `project.pbxproj`。
+
+## 目录
+
+| 目录 | 内容 |
+|---|---|
+| `Sources/NatureAtlasCore` | 数据与业务层，不依赖 SwiftUI / AppKit |
+| `Sources/NatureAtlasApp` | 界面，`Features/` 下每页一个目录 |
+| `Tests` | 核心测试与界面状态测试，样例数据均为虚构 |
+| `Scripts` | 生成工程、图标、地图和 AviList 数据，转换识鸟模型 |
+| `Docs` | [架构](Docs/ARCHITECTURE.md)、[数据模型](Docs/DATA_MODEL.md)、[设计规范](Docs/UI_DESIGN_SYSTEM.md)、[地图数据](Docs/MAP_DATA.md) |
+
+## 已知限制
+
+- 界面只有简体中文。
+- Lightroom 打开时会缓存星级，可能把 App 写的星级覆盖回旧值。选片结束后重启 Lightroom 即可读到新的星级。
+- 备份没有加密，也没有多台设备之间的同步。
+
+## 来源与许可
+
+| 内容 | 来源 | 许可 |
+|---|---|---|
+| 物种名称与分类 | [eBird](https://ebird.org) · 康奈尔鸟类学实验室 | 按 eBird 条款，仅限非商业使用 |
+| 保护等级 | IUCN 红色名录，经 [AviList v2026](https://www.avilist.org) | CC BY 4.0 |
+| 识鸟模型（不在仓库内） | [BirdTrace FastViT-MA36](https://huggingface.co/warden123/BirdTrace-FastViT-MA36-10K) · warden123 | CC BY-NC 4.0 |
+| 国家与省级边界 | [Natural Earth](https://www.naturalearthdata.com) | 公共领域 |
+| 图标 | [Lucide](https://lucide.dev) | ISC |
+
+本项目与 eBird、康奈尔鸟类学实验室、IUCN 和 Adobe 没有关联。

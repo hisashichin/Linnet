@@ -1,0 +1,38 @@
+[
+  {
+    "sciName": "Cygnus olor",
+    "comName": "疣鼻天鹅",
+    "speciesCode": "mutswa",
+    "category": "species",
+    "taxonOrder": 377.0,
+    "bandingCodes": [
+      "MUSW"
+    ],
+    "comNameCodes": [],
+    "sciNameCodes": [
+      "CYOL"
+    ],
+    "order": "Anseriformes",
+    "familyCode": "anatid1",
+    "familyComName": "Ducks, Geese, and Waterfowl",
+    "familySciName": "Anatidae"
+  },
+  {
+    "sciName": "Anas platyrhynchos",
+    "comName": "绿头鸭",
+    "speciesCode": "mallar3",
+    "category": "species",
+    "taxonOrder": 545.0,
+    "bandingCodes": [
+      "MALL"
+    ],
+    "comNameCodes": [],
+    "sciNameCodes": [
+      "ANPL"
+    ],
+    "order": "Anseriformes",
+    "familyCode": "anatid1",
+    "familyComName": "Ducks, Geese, and Waterfowl",
+    "familySciName": "Anatidae"
+  }
+]

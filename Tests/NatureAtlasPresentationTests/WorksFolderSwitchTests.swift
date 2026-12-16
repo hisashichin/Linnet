@@ -1,0 +1,102 @@
+import AppKit
+import Foundation
+import NatureAtlasCore
+import UniformTypeIdentifiers
+import XCTest
+
+/// A small generated picture, one plain colour each, taken at the given time.
+func writeTestPicture(_ url: URL, gray: CGFloat, date: String) throws {
+    try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    let context = try XCTUnwrap(CGContext(data: nil, width: 64, height: 48, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+    context.setFillColor(CGColor(srgbRed: gray, green: gray, blue: 0.4, alpha: 1)); context.fill(CGRect(x: 0, y: 0, width: 64, height: 48))
+    let destination = try XCTUnwrap(CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil))
+    CGImageDestinationAddImage(destination, try XCTUnwrap(context.makeImage()), [kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: date]] as CFDictionary)
+    XCTAssertTrue(CGImageDestinationFinalize(destination))
+}
+
+/// Opening a library, whichever way, gives it this Mac's works folders and leaves nothing of the last one behind.
+@MainActor final class WorksFolderSwitchTests: XCTestCase {
+    private var base: URL!
+    private var keys: [String] = []
+    override func setUp() async throws {
+        base = TestFolder.url.appendingPathComponent("Atlas-WorksFolders-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+    }
+    override func tearDown() async throws {
+        for key in keys { UserDefaults.standard.removeObject(forKey: key) }
+        keys = []; try? FileManager.default.removeItem(at: base)
+    }
+    private func setFolder(_ url: URL, _ model: AppModel) async throws -> UUID {
+        let person = try XCTUnwrap(model.selectedPersonID)
+        keys.append(AppModel.worksKey(library: model.snapshot?.manifest.libraryID, person: person))
+        await model.setWorksFolder(url, for: person)
+        return person
+    }
+    private func firstWork(_ store: LibraryStore, _ person: UUID) async throws -> UUID {
+        let works = try await store.readyPhotos(personID: person)
+        return try XCTUnwrap(works.first?.id)
+    }
+    private func readable(_ model: AppModel, _ id: UUID) async throws -> Bool {
+        let store = try await model.workspace.library()
+        return (try? await store.originalPhotoURL(id: id)) != nil
+    }
+
+    func testOpeningAnotherLibraryAndComingBackKeepsItsWorksReadable() async throws {
+        let works = base.appendingPathComponent("成片"), first = base.appendingPathComponent("First"), second = base.appendingPathComponent("Second")
+        for index in 0..<3 { try writeTestPicture(works.appendingPathComponent("DSC_000\(index).jpg"), gray: 0.2 + CGFloat(index) * 0.2, date: "2026:11:18 09:0\(index):00") }
+        let model = AppModel(); await model.activateWithFamily(first)
+        let person = try await setFolder(works, model)
+        let store = try await model.workspace.library(), id = try await firstWork(store, person)
+        // The folder read empty: its works wait for a word from the person.
+        for index in 0..<3 { try FileManager.default.moveItem(at: works.appendingPathComponent("DSC_000\(index).jpg"), to: base.appendingPathComponent("away\(index).jpg")) }
+        await model.scanWorksFolders(people: [person])
+        XCTAssertEqual(WorksFolderStatus.shared.held.count, 3)
+        await model.activateWithFamily(second)
+        XCTAssertTrue(WorksFolderStatus.shared.held.isEmpty, "nothing of the first library is shown in the second")
+        for index in 0..<3 { try FileManager.default.moveItem(at: base.appendingPathComponent("away\(index).jpg"), to: works.appendingPathComponent("DSC_000\(index).jpg")) }
+        await model.activate(first, mode: .existing)
+        var opened = try await readable(model, id); XCTAssertTrue(opened, "read from its folder at once")
+        await WorksFolderStatus.shared.firstLook?.value
+        XCTAssertNotNil(WorksFolderStatus.shared.entry(person).scannedAt, "looked through once opened")
+        XCTAssertNil(WorksFolderStatus.shared.entry(person).error)
+        opened = try await readable(model, id); XCTAssertTrue(opened)
+        try await model.workspace.close()
+    }
+
+    func testARestoredBackupFindsItsWorksOnTheSameMac() async throws {
+        let works = base.appendingPathComponent("成片"); try writeTestPicture(works.appendingPathComponent("DSC_1.jpg"), gray: 0.5, date: "2026:11:18 09:00:00")
+        let model = AppModel(); await model.activateWithFamily(base.appendingPathComponent("Library"))
+        let person = try await setFolder(works, model)
+        let store = try await model.workspace.library(), id = try await firstWork(store, person)
+        let backup = try await store.createBackup(at: base.appendingPathComponent("Backup"))
+        model.restoredLibrary = try LibraryBackup.restore(backup, to: base.appendingPathComponent("Restored"))
+        await model.openRestoredLibrary()
+        let opened = try await model.workspace.library(), check = try await opened.verifyLibrary()
+        XCTAssertEqual(check.issueCount, 0)
+        let found = try await readable(model, id); XCTAssertTrue(found)
+        try await model.workspace.close()
+    }
+
+    /// Another folder chosen in 设置 while the first is being looked through: only the one chosen last counts. The first
+    /// look is held inside its reading until the second is done, so no clock decides the order.
+    func testAnotherFolderChosenDuringALookIsTheOnlyOneRead() async throws {
+        let old = base.appendingPathComponent("旧"), new = base.appendingPathComponent("新")
+        try writeTestPicture(old.appendingPathComponent("DSC_1000.jpg"), gray: 0.2, date: "2026:11:18 08:00:00"); try writeTestPicture(new.appendingPathComponent("DSC_5000.jpg"), gray: 0.5, date: "2026:12:02 09:00:00")
+        let model = AppModel(); await model.activateWithFamily(base.appendingPathComponent("Library"))
+        await WorksFolderStatus.shared.firstLook?.value
+        let person = try XCTUnwrap(model.selectedPersonID), store = try await model.workspace.library()
+        keys.append(AppModel.worksKey(library: model.snapshot?.manifest.libraryID, person: person))
+        await model.setWorksFolder(old, for: person, scan: false)
+        let gate = DispatchSemaphore(value: 0), reading = AsyncStream<Void>.makeStream()
+        let first = Task { try await store.scanWorksFolder(personID: person) { _ in reading.continuation.yield(()); _ = gate.wait(timeout: .now() + 30) } }
+        for await _ in reading.stream { break }
+        await model.setWorksFolder(new, for: person)
+        gate.signal(); reading.continuation.finish()
+        do { _ = try await first.value; XCTFail("an answer about a folder no longer chosen") } catch { XCTAssertTrue(error is CancellationError) }
+        let works = try await store.readyPhotos(personID: person)
+        XCTAssertEqual(works.map(\.fields.originalFilename), ["DSC_5000.jpg"])
+        let entry = WorksFolderStatus.shared.entry(person)
+        XCTAssertEqual(entry.result?.added, 1); XCTAssertFalse(entry.scanning); XCTAssertNil(entry.error)
+        try await model.workspace.close()
+    }
+}
