@@ -136,7 +136,7 @@ struct AtlasNativeToolbar: NSViewRepresentable {
             window.backgroundColor = AtlasShellStyle.frameColor(scheme)
             reconcileItems()
             reportChromeHeight()
-            frameMemory = WindowFrameMemory(window)
+            frameMemory = WindowFrameMemory(window, held: model.opening.hold(window))
             #if DEBUG
                 auditObserver = NotificationCenter.default.addObserver(forName: NSWindow.didUpdateNotification, object: window, queue: .main) {
                     [weak self] _ in
@@ -199,6 +199,7 @@ struct AtlasNativeToolbar: NSViewRepresentable {
                     // Half the window's edge highlight lower, so the gap above (inside the highlight) and the gap below
                     // (to the content panel) read the same.
                     .offset(y: AtlasShellStyle.windowEdgeHighlight / 2)
+                    .openingChrome(model.opening)
                     .environmentObject(model).environmentObject(model.personalLifeDex)
                     .environment(\.colorScheme, scheme).environment(\.atlasInToolbar, true).tint(AtlasStyle.accent)
                     .labelStyle(.iconOnly).buttonStyle(AtlasButtonStyle(kind: .toolbar)).atlasInterfaceTypesetting())

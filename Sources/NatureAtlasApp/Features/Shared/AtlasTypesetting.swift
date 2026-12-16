@@ -76,7 +76,7 @@ extension View {
     /// The interface's own text in Simplified Chinese glyphs, at every root that draws text (the window, the toolbar's
     /// items, floating menus, tooltips, the works grid's squares). Left alone, the system picks a font per character by
     /// the Mac's languages: with Japanese first, 已、就 came from a Japanese font and 验、证 (which Japanese does not
-    /// write) from a Chinese one, so "已就绪" and "已验证" stood a size apart. Japanese and other names set their own.
+    /// write) from a Chinese one, so "已就绪" and "已保存" stood a size apart. Japanese and other names set their own.
     func atlasInterfaceTypesetting() -> some View { typesettingLanguage(Locale.Language(identifier: "zh-Hans")) }
 
     /// Sets the view's text in the language `text` is written in (see `AtlasTypesetting.language`).

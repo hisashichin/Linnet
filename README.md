@@ -1,4 +1,4 @@
-# Nature Atlas Studio
+# Linnet
 
 原生 macOS 应用，给用 eBird 记录、用相机拍鸟的人整理观鸟出行、照片和个人图鉴。
 
@@ -6,7 +6,21 @@
 
 ![首页：当年作品封面、下一步和最近加入图鉴的物种](Docs/Screenshots/home.jpg)
 
-> 0.1.0 是开发版本，没有签名公证，也没有现成的安装包，需要自己构建。请先备份资料再试用。
+Linnet 是赤胸朱顶雀的英文名，中文可以读作“林奈特”。
+
+## 安装
+
+需要 macOS 26 或更新版本。目前只在一台 Apple 芯片、macOS 27.2 的 Mac 上用过，没有在 macOS 26 和 Intel Mac 上验证过。
+
+1. 从[发布页](https://github.com/hisashichin/Linnet/releases/latest)下载 `Linnet-<版本>.dmg`，打开后把 Linnet 拖进“应用程序”。
+2. 第一次打开会被系统拦下，因为 App 没有经过 Apple 公证。到“系统设置 › 隐私与安全性”，点“仍要打开”。
+3. 按初次设置填好名字、选好照片文件夹，就可以导入第一份 eBird 清单。
+
+安装包内含识鸟模型 BirdTrace（CC BY-NC 4.0），只供非商业使用。
+
+以后有新版本，左下角会出现一个图标，点开可以看更新内容并下载。App 每天检查一次，可以在“设置 › 关于”关掉。
+
+![第一次打开时的欢迎页](Docs/Screenshots/welcome.jpg)
 
 ## 它做什么
 
@@ -48,13 +62,17 @@
 
 - 资料都在你的 Mac 上，没有账号，也没有服务器。识鸟在本机运行。
 - 原片不会被移动、改名或改写，App 只在旁边写 .xmp 的星级和旗标。成片文件夹里已有的文件只读。
-- 会联网的地方：向 eBird、IUCN、iNaturalist 等取得物种名称、地区名录和保护等级，只发送物种编号、学名和地区代码；以及用 Apple 地图显示地点。
+- 会联网的地方：向 eBird、IUCN、iNaturalist 等取得物种名称、地区名录和保护等级，只发送物种编号、学名和地区代码；用 Apple 地图显示地点；向 GitHub 查询和下载新版本，不发送资料库里的内容。
 - eBird API 密钥和 IUCN 令牌由你自己申请，只存在本机钥匙串里。
 - “创建完整备份”不包含原片、.xmp 和成片文件夹，这些需要自己另外备份。
 
 ## 构建
 
-需要 macOS 26 或更新版本，以及 Xcode。开发和测试使用 macOS 27.2、Xcode 27.2；没有在 macOS 26 上验证过。没有第三方依赖。
+需要 Xcode；开发和测试使用 macOS 27.2、Xcode 27.2。唯一的第三方依赖是 [Sparkle](https://sparkle-project.org)，第一次构建时由 Xcode 下载。开场动画用 Metal 绘制，构建时若报 “missing Metal Toolchain”，先装一次（约 840 MB）：
+
+```sh
+xcodebuild -downloadComponent MetalToolchain
+```
 
 在 Xcode 中打开 `NatureAtlasStudio.xcodeproj`，选择 scheme `NatureAtlasStudio`，按 ⌘R 运行。这样运行的是开发版，资料放在项目内的 `LocalLibraries/XcodeRun`，不会碰正式资料库。
 
@@ -65,11 +83,11 @@ xcodebuild -project NatureAtlasStudio.xcodeproj -scheme NatureAtlasStudio \
   -configuration Release -derivedDataPath .build/xcode build
 ```
 
-产物在 `.build/xcode/Build/Products/Release/Nature Atlas Studio.app`。
+产物在 `.build/xcode/Build/Products/Release/Linnet.app`。它与发布的版本共用同一个资料库位置，也会检查更新；更新后会换成发布的版本。
 
 ### 识鸟模型
 
-仓库不含识鸟模型。没有它也能构建和使用，只是没有自动识别，需要手动搜索物种。
+发布的安装包已带有识鸟模型，仓库里没有。没有它也能构建和使用，只是没有自动识别，需要手动搜索物种。要自己转换：
 
 1. 从 [BirdTrace-FastViT-MA36-10K](https://huggingface.co/warden123/BirdTrace-FastViT-MA36-10K) 下载 `model.safetensors` 和 `classes.json`。模型使用 CC BY-NC 4.0，不得商用。
 2. 从 [Clements Checklist](https://www.birds.cornell.edu/clementschecklist/) 的下载页取得 eBird 分类 CSV（2025 版）。
@@ -118,8 +136,9 @@ bash Scripts/verify.sh
 |---|---|---|
 | 物种名称与分类 | [eBird](https://ebird.org) · 康奈尔鸟类学实验室 | 按 eBird 条款，仅限非商业使用 |
 | 保护等级 | IUCN 红色名录，经 [AviList v2026](https://www.avilist.org) | CC BY 4.0 |
-| 识鸟模型（不在仓库内） | [BirdTrace FastViT-MA36](https://huggingface.co/warden123/BirdTrace-FastViT-MA36-10K) · warden123 | CC BY-NC 4.0 |
+| 识鸟模型（只在安装包里，不在仓库内；由原模型转换为 Core ML 格式） | [BirdTrace FastViT-MA36](https://huggingface.co/warden123/BirdTrace-FastViT-MA36-10K) · warden123 | CC BY-NC 4.0 |
 | 国家与省级边界 | [Natural Earth](https://www.naturalearthdata.com) | 公共领域 |
 | 图标 | [Lucide](https://lucide.dev) | ISC |
+| 自动更新 | [Sparkle](https://sparkle-project.org) 2.11.0 | MIT |
 
 本项目与 eBird、康奈尔鸟类学实验室、IUCN 和 Adobe 没有关联。

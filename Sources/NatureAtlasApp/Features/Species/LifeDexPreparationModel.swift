@@ -114,7 +114,7 @@ extension LifeDexReviewRecord {
     func chooseBackup(_ app: AppModel) async {
         let panel = NSSavePanel(); panel.title = "选择授号前完整备份的位置"; panel.canCreateDirectories = true
         panel.message = "将创建新目录并校验完整资料库。备份成功后才会应用已审核的图鉴预览。"
-        panel.nameFieldStringValue = "NatureAtlas-LifeDex-Backup-" + String(Int(Date().timeIntervalSince1970))
+        panel.nameFieldStringValue = "Linnet-LifeDex-Backup-" + String(Int(Date().timeIntervalSince1970))
         panel.directoryURL = app.snapshot?.root.deletingLastPathComponent()
         if await panel.begin() == .OK { backupURL = panel.url; permanentAcknowledged = false }
     }

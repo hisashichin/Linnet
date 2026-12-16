@@ -53,7 +53,7 @@ import XCTest
     }
 
     func testNamesAndFoldersArePutRightBeforeGoingOn() {
-        let setup = SetupModel(name: " "); setup.step = .members
+        let setup = SetupModel(); setup.step = .members
         setup.advance(); XCTAssertEqual(setup.step, .members); XCTAssertEqual(setup.problem?.text, "请填写名字")
         setup.members[0].name = "Helen Clark"; setup.add(); setup.members[1].name = "helen clark "
         setup.advance(); XCTAssertEqual(setup.problem?.text, "名字重复"); XCTAssertEqual(setup.problem?.member, setup.members[1].id)
@@ -65,9 +65,44 @@ import XCTest
 
     func testStandardFoldersFollowTheNameAndStayInsidePictures() {
         let pictures = URL(fileURLWithPath: "/Users/test/Pictures", isDirectory: true)
-        XCTAssertEqual(MemberFolders.standard(.originals, name: " Helen Clark ", in: pictures).path, "/Users/test/Pictures/Nature Atlas/Helen Clark/Originals")
-        XCTAssertEqual(MemberFolders.standard(.works, name: "../a/b", in: pictures).path, "/Users/test/Pictures/Nature Atlas/-a-b/Works")
+        XCTAssertEqual(MemberFolders.standard(.originals, name: " Helen Clark ", in: pictures).path, "/Users/test/Pictures/Linnet/Helen Clark/Originals")
+        XCTAssertEqual(MemberFolders.standard(.works, name: "../a/b", in: pictures).path, "/Users/test/Pictures/Linnet/-a-b/Works")
         XCTAssertEqual(MemberFolders.display(URL(fileURLWithPath: "/Volumes/照片/RAW")), "照片 › RAW")
+    }
+
+    /// The app was called Nature Atlas Studio until 2026-12-17: photos kept under that name are found where they are.
+    func testPhotosUnderTheAppsFirstNameStayWhereTheyAre() throws {
+        let pictures = folder.appendingPathComponent("图片-" + UUID().uuidString, isDirectory: true)
+        func works() -> String { String(MemberFolders.standard(.works, name: "Lin Mu", in: pictures).path.dropFirst(pictures.path.count)) }
+        XCTAssertEqual(works(), "/Linnet/Lin Mu/Works")
+        try FileManager.default.createDirectory(at: pictures.appendingPathComponent("Nature Atlas"), withIntermediateDirectories: true)
+        XCTAssertEqual(works(), "/Nature Atlas/Lin Mu/Works")
+        try FileManager.default.createDirectory(at: pictures.appendingPathComponent("Linnet"), withIntermediateDirectories: true)
+        XCTAssertEqual(works(), "/Linnet/Lin Mu/Works")
+    }
+    /// Nobody is named beforehand, and there is no code until there is a name.
+    func testTheFirstMemberIsLeftUnnamed() {
+        let setup = SetupModel()
+        XCTAssertEqual(setup.members.map(\.name), [""]); XCTAssertTrue(setup.codes.isEmpty)
+        setup.members[0].name = "Lin Mu"; XCTAssertEqual(setup.codes[setup.members[0].id], "LM")
+    }
+    /// The standard folder chosen by hand is not a folder of one's own: nothing to put back, and it follows the name.
+    func testChoosingTheStandardFolderIsNotAChoiceOfItsOwn() {
+        var member = SetupModel.Member(); member.name = "Lin Mu"
+        member.setFolder(.works, MemberFolders.standard(.works, name: "Lin Mu")); XCTAssertNil(member.works)
+        member.setFolder(.works, folder); XCTAssertEqual(member.works, folder)
+        XCTAssertEqual(MemberFolders.state(folder), "已有文件夹"); XCTAssertEqual(MemberFolders.state(folder.appendingPathComponent("none")), "将新建")
+    }
+    func testThePagesRememberWhichWayTheyWent() {
+        let setup = SetupModel(); setup.advance(); XCTAssertTrue(setup.forward)
+        setup.back(); XCTAssertFalse(setup.forward); setup.advance(); XCTAssertTrue(setup.forward)
+    }
+    /// The review copy and development builds never see, replace or delete the everyday app's keys.
+    func testEachCopyOfTheAppKeepsItsOwnKeys() {
+        XCTAssertEqual(KeychainScope.service("key", given: nil, bundleID: FormalLibrary.formalBundleID, isFormalBuild: true), "key")
+        XCTAssertEqual(KeychainScope.service("key", given: nil, bundleID: "org.natureatlasstudio.review", isFormalBuild: false), "key.review")
+        XCTAssertEqual(KeychainScope.service("key", given: nil, bundleID: FormalLibrary.formalBundleID, isFormalBuild: false), "key.development")
+        XCTAssertEqual(KeychainScope.service("key", given: "audit", bundleID: nil, isFormalBuild: false), "key.audit")
     }
 
     func testCodesComeFromNamesInAnyScriptAndAreNeverShared() {
@@ -121,7 +156,7 @@ import XCTest
         let family = AppModel(); await family.activateWithFamily(folder.appendingPathComponent("Family"))
         try await family.savePerson(PersonInput(displayName: "TEST Later", photographerCode: "TL"), existing: nil)
         let later = try XCTUnwrap(family.snapshot?.people.first { $0.photographerCode == "TL" }), first = try XCTUnwrap(family.snapshot?.people.first { $0.photographerCode == "HC" })
-        XCTAssertEqual(family.worksFolder(later.id)?.path, folder.appendingPathComponent("图片/Nature Atlas/TEST Later/Works").path)
+        XCTAssertEqual(family.worksFolder(later.id)?.path, folder.appendingPathComponent("图片/Linnet/TEST Later/Works").path)
         XCTAssertTrue(FileManager.default.fileExists(atPath: try XCTUnwrap(family.originalsFolder(later.id)).path))
         XCTAssertNil(family.worksFolder(first.id), "members already there keep what they have")
         let id = try XCTUnwrap(family.snapshot?.manifest.libraryID.uuidString)
@@ -141,7 +176,7 @@ import XCTest
     }
 
     func testOnlyAWholeReadableDownloadIsTaken() async throws {
-        let setup = SetupModel(name: "TEST"), id = setup.members[0].id
+        let setup = SetupModel(), id = setup.members[0].id; setup.members[0].name = "TEST"
         await setup.read(try download([("S1", "Alcedo atthis", "not a day")]), for: id)
         XCTAssertNil(setup.members[0].file); XCTAssertTrue(setup.members[0].fileProblem?.contains("1 行") == true)
         let other = folder.appendingPathComponent("other.csv"); try Data("a,b\n1,2\n".utf8).write(to: other)

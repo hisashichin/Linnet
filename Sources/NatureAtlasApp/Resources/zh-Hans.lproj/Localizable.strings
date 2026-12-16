@@ -1,4 +1,4 @@
-"app.shortName" = "Nature Atlas";
+"app.shortName" = "Linnet";
 "app.version" = "v0.1 · 本地自然档案";
 "nav.dashboard" = "首页";
 "nav.outings" = "出行";
@@ -78,7 +78,7 @@
 "library.openMessage" = "选择已有的资料库文件夹。";
 "library.newTitle" = "新建资料库";
 "library.newMessage" = "为新资料库选择名称与位置。";
-"library.newDefaultName" = "Nature Atlas 资料库";
+"library.newDefaultName" = "Linnet 资料库";
 "library.selectionNote" = "以后启动时会打开最近选择的资料库。切换资料库不会移动文件。";
 "library.launchOverrideNote" = "本次通过开发路径启动，资料库切换仅在当前会话生效。";
 "error.duplicate" = "该代码或对应关系已经存在，请检查后重试。";
@@ -87,7 +87,7 @@
 "error.notFound" = "记录已不存在，请刷新资料库。";
 "error.busy" = "另一项资料库操作正在进行，请稍后重试。";
 "error.invalidInput" = "填写内容不符合要求，请检查后重试。";
-"error.notLibrary" = "所选文件夹不是可打开的 Nature Atlas 资料库，或资料库已不在原位置。";
+"error.notLibrary" = "所选文件夹不是可打开的 Linnet 资料库，或资料库已不在原位置。";
 "error.missingDatabase" = "资料库的数据库文件缺失。现有文件已保留，请先检查或恢复资料库。";
 "error.nonemptyLibrary" = "新资料库需要空文件夹。请选择新名称，或使用“打开资料库”。";
 "error.newerLibrary" = "这个资料库由较新版本建立，请使用兼容版本打开。";

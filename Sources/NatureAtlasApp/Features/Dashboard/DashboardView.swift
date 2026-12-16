@@ -177,6 +177,7 @@ private struct HomePage: View {
         let trips = year.map { y in outings.outings.filter { $0.date.hasPrefix(y) }.count } ?? 0
         let finished = year.flatMap { photoYears[$0] } ?? 0
         return HomeCover(slides: slides, index: $slideIndex, height: coverHeight, title: year.map { "\($0) 年" } ?? "今年",
+                         coverShown: model.opening.pageIsReady,
                          // The works are counted once read: until then the number is left out, not shown as 0.
                          numbers: [(seen, "种"), (new, "种新增"), (trips, "次出行")] + (shownKey == memberKey ? [(finished, "张成片")] : []),
                          caption: caption, outing: outing(of:), open: { slide in
@@ -396,7 +397,8 @@ private struct HomePage: View {
     // MARK: Loading
 
     private func reload() async {
-        guard let snapshot = model.snapshot, !model.isBusy, !beginning else { return }
+        guard let snapshot = model.snapshot, !model.isBusy else { return }
+        if beginning { model.opening.pageIsReady(); return }
         browser.personID = model.selectedPersonID
         let key = memberKey
         // The outings list first, so the species and the cover need not wait for the open outing's photos, which the
@@ -429,7 +431,9 @@ private struct HomePage: View {
             guard key == memberKey else { return }
             storedYears = counts; storedSlides = today; shownKey = key; error = nil
             Self.shown = (key, counts, today)
-        } catch { if !Task.isCancelled { self.error = model.describe(error) } }
+            // With a cover the window opens on it (see `hero`).
+            if today.isEmpty { model.opening.pageIsReady() }
+        } catch { if !Task.isCancelled { self.error = model.describe(error); model.opening.pageIsReady() } }
         // The card's outing: read through the outings page's own state when it is the one open there, else on its own.
         guard !Task.isCancelled, key == memberKey, let outing = HomeNextStep.outing(in: outings.outings) else { return }
         if outing.id == outings.selectedID { await outings.loadDetail() }
@@ -497,6 +501,7 @@ private struct HomeCover: View {
     @Binding var index: Int
     let height: CGFloat
     let title: String
+    let coverShown: () -> Void
     let numbers: [(Int, String)]
     let caption: (HomeSlide) -> Text?
     let outing: (HomeSlide) -> Outing?
@@ -515,7 +520,7 @@ private struct HomeCover: View {
             ZStack {
                 if slides.isEmpty { if let backdrop { backdrop } else { AtlasStyle.Palette.card } }
                 ForEach(Array(slides.enumerated()), id: \.element.photo.id) { offset, slide in
-                    StoredPhotoImage(photoID: slide.photo.id, fill: true, targetPixelSize: 2400, focus: .cover)
+                    StoredPhotoImage(photoID: slide.photo.id, fill: true, targetPixelSize: 2400, focus: .cover, shown: offset == index ? coverShown : nil)
                         .opacity(offset == index ? 1 : 0)
                 }
             }

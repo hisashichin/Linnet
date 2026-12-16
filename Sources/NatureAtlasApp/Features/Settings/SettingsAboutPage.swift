@@ -4,6 +4,7 @@ import SwiftUI
 /// asks to be named with a link wherever its data is shown; BirdTrace and AviList are CC licensed and must be credited.
 struct SettingsAboutPage: View {
     @State private var showsLicenses = false
+    @Environment(\.dismiss) private var dismiss
     @ObservedObject private var iucn = IUCNSync.shared
 
     var body: some View {
@@ -11,10 +12,15 @@ struct SettingsAboutPage: View {
             HStack(spacing: 14) {
                 Image("AppPlate").resizable().interpolation(.high).frame(width: 56, height: 56).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Nature Atlas Studio").font(AtlasStyle.Scale.section).accessibilityAddTraits(.isHeader)
+                    Text("Linnet").font(AtlasStyle.Scale.section).accessibilityAddTraits(.isHeader)
                     Text("版本 " + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""))
                         .font(AtlasStyle.Scale.supporting).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft)
                 }
+            }
+            UpdateSettings(updates: .shared) {
+                dismiss()
+                // Once 设置 has gone: the card belongs to the window beneath.
+                Task { try? await Task.sleep(for: .milliseconds(350)); AppUpdates.shared.showsCard = true }
             }
             SettingsGroup(title: "来源与许可", identifier: "settings.about.sources") {
                 ForEach(AtlasCredit.all(aviList: iucn.aviList.version)) { credit in
@@ -51,14 +57,15 @@ struct AtlasCredit: Identifiable {
          ("识鸟模型", "BirdTrace FastViT-MA36 · warden123 · CC BY-NC 4.0 · 已转换为 Core ML 格式", "huggingface.co",
           "https://huggingface.co/warden123/BirdTrace-FastViT-MA36-10K"),
          ("国家与省级边界", "Natural Earth · 公共领域", "naturalearthdata.com", "https://www.naturalearthdata.com"),
-         ("图标", "Lucide · ISC 许可", "lucide.dev", "https://lucide.dev")]
+         ("图标", "Lucide · ISC 许可", "lucide.dev", "https://lucide.dev"),
+         ("更新组件", "Sparkle · MIT 许可", "sparkle-project.org", "https://sparkle-project.org")]
             .compactMap { title, detail, site, address in URL(string: address).map { AtlasCredit(title: title, detail: detail, site: site, url: $0) } }
     }
 }
 
 /// The license texts that come with the app, each as its publisher wrote it.
 enum AtlasLicense: String, CaseIterable {
-    case birdTrace = "BirdTrace", aviList = "AviList", lucide = "Lucide"
+    case birdTrace = "BirdTrace", aviList = "AviList", lucide = "Lucide", sparkle = "Sparkle"
     var text: String? {
         Bundle.main.url(forResource: rawValue + "-LICENSE", withExtension: "txt").flatMap { try? String(contentsOf: $0, encoding: .utf8) }
     }

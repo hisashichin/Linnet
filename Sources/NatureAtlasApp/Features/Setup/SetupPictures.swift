@@ -26,6 +26,7 @@ struct HeronPicture: View {
                     if marked {
                         RoundedRectangle(cornerRadius: 5 * place.scale).strokeBorder(AtlasStyle.Palette.blue, lineWidth: 2)
                             .frame(width: Self.bird.width * place.scale, height: Self.bird.height * place.scale)
+                            .openingPart(after: 0.42, rise: 0, scale: 1.35, lasting: 0.28)
                             .offset(x: Self.bird.minX * place.scale, y: Self.bird.minY * place.scale)
                     }
                 }

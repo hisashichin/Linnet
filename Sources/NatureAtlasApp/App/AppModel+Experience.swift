@@ -16,6 +16,17 @@ enum AtlasAppearance: String, CaseIterable, Identifiable {
         switch self { case .system: nil; case .light: NSAppearance(named: .aqua); case .dark: NSAppearance(named: .darkAqua) }
     }
     @MainActor func apply() { NSApp?.appearance = nsAppearance }
+    /// Chosen by the person: every window goes from the old look to the new in one fade, title bar and all. The Mac's own
+    /// change of look is faded by the system.
+    @MainActor func applyFading() {
+        for window in NSApp?.windows ?? [] where window.isVisible {
+            guard let layer = window.contentView?.superview?.layer else { continue }
+            let fade = CATransition()
+            fade.type = .fade; fade.duration = AtlasStyle.Motion.turn; fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            layer.add(fade, forKey: "atlas.appearance")
+        }
+        apply()
+    }
 }
 
 enum SpeciesPhotoScope: String, CaseIterable { case all = "全部", photographed = "已拍摄", unphotographed = "未拍摄" }

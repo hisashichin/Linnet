@@ -96,7 +96,7 @@ public enum LibraryBackup {
         let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
         let catalog: BackupCatalog
         do { catalog = try decoder.decode(BackupCatalog.self, from: data) }
-        catch { throw LibraryBackupError.invalid("未识别为完整的 Nature Atlas Studio 备份。") }
+        catch { throw LibraryBackupError.invalid("未识别为完整的 Linnet 备份。") }
         guard catalog.formatVersion == (catalog.photoIssues?.isEmpty == false ? 2 : 1), (1...SchemaMigrator.currentVersion).contains(catalog.schemaVersion),
               catalog.files.count >= 2, catalog.files.count <= 250_000, catalog.readyPhotos >= 0 else { throw LibraryBackupError.invalid("备份格式或数据库版本不受支持。") }
         let paths = catalog.files.map(\.relativePath)

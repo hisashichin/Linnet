@@ -328,7 +328,12 @@ struct OutingBanner: View {
                     if let photo {
                         Group {
                             if let work = coverWork { StoredPhotoImage(photoID: work, fill: true, targetPixelSize: 2000, focus: .banner) }
-                            else { OriginalBannerImage(outings: outings, photo: photo) }
+                            else {
+                                OriginalBannerImage(photoID: photo.id, area: outings.review?.identifications[photo.id]?.region) {
+                                    guard let url = outings.url(photo) else { return nil }
+                                    return await OriginalThumbnails.shared.image(url, region: nil, side: 2400)?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+                                } bird: { await outings.bannerSubject(photo) }
+                            }
                         }
                         .overlay { LinearGradient(colors: [.clear, .black.opacity(0.72)], startPoint: .top, endPoint: .bottom).allowsHitTesting(false) }
                     } else if let backdrop {
@@ -1080,12 +1085,18 @@ struct OutingBannerFrame: Layout {
 }
 
 /// An original filling the banner, cut around its bird as a work's banner is (`PhotoFocus.banner`): the whole bird where it
-/// fits, its head kept where it does not. Cut in the middle while the bird is not known.
-private struct OriginalBannerImage: View {
-    let outings: OutingsModel
-    let photo: OriginalPhoto
+/// fits, its head kept where it does not. Cut in the middle while the bird is not known, and once more when the model has
+/// read the photo: an outing opened for the first time shows its banner before that (`area` is where it read the bird).
+struct OriginalBannerImage: View {
+    let photoID: String
+    let area: CGRect?
+    let picture: @MainActor @Sendable () async -> CGImage?
+    let bird: @MainActor @Sendable () async -> CGRect?
+    private struct Key: Equatable { let photoID: String, area: CGRect? }
     @State private var image: CGImage?
     @State private var subject: CGRect?
+    /// The photo `image` is of: reading the bird later changes the cut, not the picture.
+    @State private var shown: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         Rectangle().fill(AtlasStyle.Palette.raised)
@@ -1099,15 +1110,19 @@ private struct OriginalBannerImage: View {
                 }
             }
             .animation(AtlasStyle.Motion.curve(AtlasStyle.Motion.change, reduceMotion: reduceMotion), value: image != nil)
+            .animation(AtlasStyle.Motion.curve(AtlasStyle.Motion.change, reduceMotion: reduceMotion), value: subject)
             .clipped()
-            .task(id: photo.id) {
-                image = nil; subject = nil
-                guard let url = outings.url(photo) else { return }
-                async let found = outings.bannerSubject(photo)
-                let value = await OriginalThumbnails.shared.image(url, region: nil, side: 2400)
-                let place = await found
+            .task(id: Key(photoID: photoID, area: area)) {
+                if shown == photoID, image != nil {
+                    // Not known for a moment, as while the folder is looked through again: the cut stays.
+                    if let place = await bird(), !Task.isCancelled { subject = place }
+                    return
+                }
+                image = nil; subject = nil; shown = nil
+                async let found = bird()
+                let value = await picture(), place = await found
                 guard !Task.isCancelled else { return }
-                subject = place; image = value?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+                subject = place; image = value; shown = photoID
             }
             .accessibilityHidden(true)
     }

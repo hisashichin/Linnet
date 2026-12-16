@@ -46,7 +46,7 @@ public struct URLSessionEBirdTransport: EBirdRegionTransport {
         guard url.scheme == "https", url.host == "api.ebird.org" else { throw EBirdRegionError.invalidResponse }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 25)
         if !key.isEmpty { request.setValue(key, forHTTPHeaderField: "X-eBirdApiToken") }
-        request.setValue("NatureAtlasStudio", forHTTPHeaderField: "User-Agent")
+        request.setValue("Linnet", forHTTPHeaderField: "User-Agent")
         let session = URLSession(configuration: .ephemeral); defer { session.finishTasksAndInvalidate() }
         let (data, response) = try await session.data(for: request, delegate: NoRedirect())
         guard let response = response as? HTTPURLResponse, data.count <= 5_000_000 else { throw EBirdRegionError.invalidResponse }

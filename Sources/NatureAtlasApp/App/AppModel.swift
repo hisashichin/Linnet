@@ -95,7 +95,7 @@ final class AppModel: ObservableObject {
     }
     @Published var searchFocusRequest = UUID()
     @Published var appearance = AtlasAppearance(rawValue: UserDefaults.standard.string(forKey: "workspace.appearance") ?? "system") ?? .system {
-        didSet { UserDefaults.standard.set(appearance.rawValue, forKey: "workspace.appearance"); appearance.apply() }
+        didSet { UserDefaults.standard.set(appearance.rawValue, forKey: "workspace.appearance"); appearance.applyFading() }
     }
     @Published var isBrowsingPhotos = false
     @Published var isBrowsingSpecies = false
@@ -237,6 +237,9 @@ final class AppModel: ObservableObject {
     var csvRequestID = UUID()
 
     let workspace = LibraryWorkspace()
+    /// What the window opens with; only the app's own model plays it.
+    let opening: OpeningModel
+    init(opens: Bool = false) { opening = OpeningModel(plays: opens) }
 
     var isBusy: Bool { isLoading || isSaving || isCheckingHealth || isImportingPhotos || isPreparingCSV || isImportingCSV || isEditingArchive || isMaintaining || isLifeDexWorking || isSyncingTaxonomy }
     /// The library given at launch: NATURE_ATLAS_LIBRARY_PATH, else the path the review copy carries in its Info.plist.
@@ -255,7 +258,7 @@ final class AppModel: ObservableObject {
         guard snapshot == nil, !isLoading else { return }
         isLoading = true
         errorMessage = nil
-        defer { isLoading = false }
+        defer { isLoading = false; opening.libraryIsRead() }
         do {
             let root: URL
             let mode: LibraryOpenMode
@@ -272,12 +275,14 @@ final class AppModel: ObservableObject {
                 mode = .openOrCreate
             }
             // Not the formal library unless this is the formal app (or the path was given at launch).
-            if FormalLibrary.refuses(root, explicit: usesLaunchOverride) { declinedFormalLibrary = true; return }
+            if FormalLibrary.refuses(root, explicit: usesLaunchOverride) { declinedFormalLibrary = true; opening.giveUp(); return }
             declinedFormalLibrary = false
             isRestoringBrowsePreferences = true
             defer { isRestoringBrowsePreferences = false }
             snapshot = try await workspace.activate(root: root, mode: mode)
             beginSetupIfNeeded()
+            opening.decide(setup == nil ? .daily : .first)
+            if setup != nil { opening.pageIsReady() }
             // A library opened with records this app never imported (copied, restored, or from before automatic
             // admission) gets its species admitted now, not only after the next import.
             let library = try await connectLibrary()
@@ -299,7 +304,7 @@ final class AppModel: ObservableObject {
             // The first import could not fetch the official table (no network then): tried again now.
             if (try? await library.needsEBirdReference()) == true { Task { await enrichImportedTaxonomyIfEnabled() } }
         } catch {
-            errorMessage = describe(error)
+            errorMessage = describe(error); opening.giveUp()
         }
     }
 

@@ -10,14 +10,15 @@ import AppKit
     private weak var window: NSWindow?
     private var fullScreen = false
 
-    init(_ window: NSWindow) {
+    /// `held`: the opening shows the window itself, once it is ready to play.
+    init(_ window: NSWindow, held: Bool = false) {
         self.window = window
         super.init()
         // Once SwiftUI has finished placing the window, which is not seen before: it would show a frame at the default size.
         window.alphaValue = 0
         DispatchQueue.main.async { [weak self, weak window] in
             self?.start()
-            window?.alphaValue = 1
+            if !held { window?.alphaValue = 1 }
         }
     }
 

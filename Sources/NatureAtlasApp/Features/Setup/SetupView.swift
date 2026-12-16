@@ -15,14 +15,23 @@ struct SetupView: View {
     @ObservedObject var setup: SetupModel
     @EnvironmentObject private var model: AppModel
     @Environment(\.colorScheme) private var scheme
+    /// The middle of the welcome page's icon, where the first opening's drawing comes to rest.
+    @State private var iconCenter: CGPoint?
 
     var body: some View {
         AtlasContentSurface {
             VStack(spacing: 0) {
-                page.frame(maxWidth: .infinity, maxHeight: .infinity)
-                Rectangle().fill(AtlasStyle.Palette.ink.opacity(0.07)).frame(height: 1)
-                SetupFooter(setup: setup).frame(height: 59).padding(.horizontal, 24)
+                ZStack { page.id(setup.step).transition(SetupTurn(setup: setup)) }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
+                    .animation(.easeOut(duration: AtlasStyle.Motion.turn), value: setup.step)
+                Group {
+                    Rectangle().fill(AtlasStyle.Palette.ink.opacity(0.07)).frame(height: 1)
+                    SetupFooter(setup: setup).frame(height: 59).padding(.horizontal, 24)
+                }
+                .openingPart(after: 0.34, rise: 0, lasting: 0.34)
             }
+            .overlay { OpeningOverWelcome(opening: model.opening, rest: iconCenter) }
+            .coordinateSpace(.named(Self.space))
         }
         .foregroundStyle(AtlasStyle.Palette.ink)
         .padding([.horizontal, .bottom], AtlasShellStyle.panelInset)
@@ -31,13 +40,44 @@ struct SetupView: View {
         .accessibilityElement(children: .contain).accessibilityIdentifier("setup." + String(describing: setup.step))
     }
 
+    private nonisolated static let space = "setup.surface"
+
     @ViewBuilder private var page: some View {
         switch setup.step {
-        case .welcome: SetupWelcomePage()
+        case .welcome:
+            SetupWelcomePage(opening: model.opening) { icon in
+                icon.onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { iconCenter = CGPoint(x: $0.midX, y: $0.midY) }
+            }
         case .members: SetupPage(title: "名字和照片文件夹", subtitle: "资料只保存在这台 Mac 上，无需注册账号") { SetupMembersPage(setup: setup) }
         case .display: SetupPage(title: "外观和物种名称", subtitle: "以后可在设置中更改") { SetupDisplayPage() }
         case .ebird: SetupPage(title: "导入 eBird 清单", subtitle: "出行和图鉴以 eBird 观鸟记录为基础") { SetupEBirdPage(setup: setup) }
         }
+    }
+}
+
+/// One page giving way to the next: both slide a little the way the person goes; the old one is all but gone before the new
+/// one shows, so their words never lie over each other. The direction is asked of the assistant as it turns: a page leaving
+/// would otherwise go the way it once came.
+private struct SetupTurn: Transition {
+    let setup: SetupModel
+    func body(content: Content, phase: TransitionPhase) -> some View { Turning(setup: setup, value: phase.value) { content } }
+    private struct Turning<Page: View>: View {
+        @ObservedObject var setup: SetupModel
+        let value: Double
+        @ViewBuilder var page: Page
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        var body: some View {
+            page.modifier(SetupTurnPlace(value: value, distance: reduceMotion ? 0 : setup.forward ? -28 : 28)).allowsHitTesting(value == 0)
+        }
+    }
+}
+/// Where a page is between coming (-1), being there (0) and gone (1).
+private struct SetupTurnPlace: ViewModifier, Animatable {
+    var value: Double
+    let distance: CGFloat
+    nonisolated var animatableData: Double { get { value } set { value = newValue } }
+    func body(content: Content) -> some View {
+        content.offset(x: value * distance).opacity(value > 0 ? max(0, 1 - value / 0.5) : max(0, (value + 0.6) / 0.6))
     }
 }
 
@@ -152,39 +192,44 @@ private struct SetupLanguageMenu: View {
 
 // MARK: - 欢迎
 
-private struct SetupWelcomePage: View {
+private struct SetupWelcomePage<Icon: View>: View {
+    let opening: OpeningModel
+    /// Tells the assistant where the icon stands.
+    @ViewBuilder var placed: (OpeningIcon) -> Icon
     var body: some View {
         let sample = SampleChecklist.current
         VStack(spacing: 0) {
-            // Its own picture rather than NSApp's icon, which follows the Mac's icon style: a black plate on a white page.
-            Image("AppPlate").resizable().interpolation(.high).frame(width: 84, height: 84).shadow(color: .black.opacity(0.12), radius: 3, y: 1).accessibilityHidden(true)
-            Text("Nature Atlas Studio").font(AtlasStyle.Scale.pageTitle).padding(.top, 16).accessibilityAddTraits(.isHeader)
-            Text("把观鸟清单和照片整理成自己的鸟类图鉴").font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.soft).padding(.top, 8)
+            placed(OpeningIcon(opening: opening))
+            VStack(spacing: 0) {
+                Text("Linnet").font(AtlasStyle.Scale.pageTitle).padding(.top, 16).accessibilityAddTraits(.isHeader)
+                Text("按每次出行，整理观鸟记录和照片").font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.soft).padding(.top, 8)
+            }
+            .openingPart(after: 0)
             HStack(alignment: .top, spacing: 14) {
-                part("eBird 清单", "每次外出见到的鸟") {
+                part("eBird 清单", "每份清单是一次出行", after: 0.08) {
                     ChecklistPicture(place: Text(sample.place), day: sample.day, birds: zip(sample.birds, SampleChecklist.counts).map { (Text($0), String($1)) })
                 }
-                arrow
-                part("原片", "识别照片中的鸟，选出好照片") { HeronPicture(kind: .original, marked: true) }
-                arrow
-                part("成片", "修好的照片收入图鉴") { HeronPicture(kind: .work) }
+                arrow.openingPart(after: 0.16, rise: 0)
+                part("原片", "归入当次出行，识别鸟种、挑选照片", after: 0.18) { HeronPicture(kind: .original, marked: true) }
+                arrow.openingPart(after: 0.26, rise: 0)
+                part("成片", "后期导出的照片，归入作品和图鉴", after: 0.28) { HeronPicture(kind: .work) }
             }
             .frame(width: 700).padding(.top, 32)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
-    private static let pictureHeight: CGFloat = 128
+    private var pictureHeight: CGFloat { 128 }
     private var arrow: some View {
-        AtlasIcon(symbol: "arrow.right", size: 16).foregroundStyle(AtlasStyle.Palette.faint).frame(height: Self.pictureHeight)
+        AtlasIcon(symbol: "arrow.right", size: 16).foregroundStyle(AtlasStyle.Palette.faint).frame(height: pictureHeight)
     }
-    private func part(_ title: String, _ line: String, @ViewBuilder picture: () -> some View) -> some View {
+    private func part(_ title: String, _ line: String, after delay: Double, @ViewBuilder picture: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            picture().frame(height: Self.pictureHeight)
+            picture().frame(height: pictureHeight)
             Text(title).font(AtlasStyle.Scale.cardTitle).padding(.top, 12)
             Text(line).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).padding(.top, 4)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .combine).openingPart(after: delay)
     }
 }
 
@@ -198,10 +243,8 @@ private struct SetupMembersPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(spacing: 12) {
-                ForEach(Array(setup.members.enumerated()), id: \.element.id) { index, member in card(member, first: index == 0) }
+                ForEach(setup.members) { card($0) }
             }
-            Text("已有照片文件夹时，点“更改…”选用，照片留在原处。").font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
-                .padding(.top, 8).padding(.horizontal, 2)
             HStack(spacing: 10) {
                 Button { setup.add(); focus = setup.members.last.map { .name($0.id) } } label: { SettingsIconLabel(title: "添加成员", symbol: "plus") }
                     .buttonStyle(SettingsButtonStyle()).accessibilityIdentifier("setup.member.add")
@@ -220,8 +263,8 @@ private struct SetupMembersPage: View {
     }
     private struct Picking: Identifiable { let id: UUID; let name: String; let code: String }
 
-    /// The first member's folders say what goes into them, each with its picture; the others' are the same two, shorter.
-    private func card(_ member: SetupModel.Member, first: Bool) -> some View {
+    /// Every member's card is the same: who they are, then the two folders, each with its picture and what goes into it.
+    private func card(_ member: SetupModel.Member) -> some View {
         SetupCard {
             HStack(spacing: 12) {
                 SetupAvatar(id: member.id, code: setup.codes[member.id] ?? "", picture: member.picture, size: 34)
@@ -249,33 +292,36 @@ private struct SetupMembersPage: View {
                     .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier("setup.problem")
                 Button { picking = member.id } label: { SettingsIconLabel(title: member.picture == nil ? "选择头像…" : "更换头像…", symbol: "photo") }
                     .buttonStyle(SettingsButtonStyle()).accessibilityIdentifier("setup.avatar")
-                if !first {
+                // On every card or on none, so the avatar buttons stand in one line.
+                if setup.members.count > 1 {
                     Button { setup.remove(member.id) } label: { AtlasIcon(symbol: "xmark", size: 14).foregroundStyle(AtlasStyle.Palette.soft).frame(width: 20, height: 26).contentShape(.rect) }
                         .buttonStyle(.plain).atlasTooltip("移除此成员").accessibilityLabel("移除成员" + member.trimmed)
                 }
             }
-            .padding(.horizontal, SettingsMetrics.rowInset).padding(.vertical, 9)
-            folder(.originals, member, first: first, what: "相机拍下的 RAW 或 JPEG") { HeronPicture(kind: .original, crop: HeronPicture.small, radius: AtlasStyle.Radius.thumbnail) }
-            folder(.works, member, first: first, what: "后期修好、导出的照片") { HeronPicture(kind: .work, radius: AtlasStyle.Radius.thumbnail) }
+            .padding(.horizontal, SettingsMetrics.rowInset).padding(.vertical, 8)
+            folder(.originals, member, what: "相机拍下的 RAW 或 JPEG") { HeronPicture(kind: .original, crop: HeronPicture.small, radius: AtlasStyle.Radius.thumbnail) }
+            folder(.works, member, what: "后期修好、导出的照片") { HeronPicture(kind: .work, radius: AtlasStyle.Radius.thumbnail) }
         }
     }
-    private func folder(_ kind: MemberFolders.Kind, _ member: SetupModel.Member, first: Bool, what: String, @ViewBuilder picture: () -> some View) -> some View {
+    private func folder(_ kind: MemberFolders.Kind, _ member: SetupModel.Member, what: String, @ViewBuilder picture: () -> some View) -> some View {
         let chosen = (kind == .originals ? member.originals : member.works) != nil
         // Until there is a name the standard place says where it will stand.
-        let place = chosen || !member.trimmed.isEmpty ? member.folder(kind) : MemberFolders.standard(kind, name: "名字")
+        let named = chosen || !member.trimmed.isEmpty
+        let place = named ? member.folder(kind) : MemberFolders.standard(kind, name: "名字")
         return VStack(alignment: .leading, spacing: 0) {
             SettingsDivider()
             HStack(spacing: 12) {
-                if first { picture().frame(width: 66, height: 44) } else { Text(kind.rawValue).font(AtlasStyle.Scale.body).frame(width: 34) }
+                picture().frame(width: 60, height: 40)
                 VStack(alignment: .leading, spacing: 4) {
-                    if first {
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text(kind.rawValue).font(AtlasStyle.Scale.body)
-                            Text(what).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
-                        }
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(kind.rawValue).font(AtlasStyle.Scale.body)
+                        Text(what).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
                     }
-                    Text(MemberFolders.display(place)).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
-                        .lineLimit(1).truncationMode(.middle).help(place.path)
+                    HStack(alignment: .firstTextBaseline, spacing: 0) {
+                        Text(MemberFolders.display(place)).lineLimit(1).truncationMode(.middle).help(place.path)
+                        if named { Text(" · " + MemberFolders.state(place)).fixedSize() }
+                    }
+                    .font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if chosen {
@@ -284,7 +330,7 @@ private struct SetupMembersPage: View {
                 Button("更改…") { Task { await choose(kind, member) } }.buttonStyle(SettingsButtonStyle())
                     .accessibilityLabel("更改" + member.trimmed + "的" + kind.rawValue + "文件夹").accessibilityIdentifier("setup.folder." + (kind == .originals ? "originals" : "works"))
             }
-            .padding(.horizontal, SettingsMetrics.rowInset).padding(.vertical, first ? 9 : 7)
+            .padding(.horizontal, SettingsMetrics.rowInset).padding(.vertical, 7)
         }
     }
     private func choose(_ kind: MemberFolders.Kind, _ member: SetupModel.Member) async {

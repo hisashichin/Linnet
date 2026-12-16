@@ -19,10 +19,10 @@ final class PhotoTimelineTests: XCTestCase {
         XCTAssertEqual(PhotoSpokenName.text(photo(nil), name: "白鹭"), "白鹭，日期不明")
     }
     func testTheSystemsMenuTitlesTakeASpaceBeforeTheAppsName() {
-        let app = "Nature Atlas Studio"
-        XCTAssertEqual(AtlasMenuTitles.spaced("关于Nature Atlas Studio", app: app), "关于 Nature Atlas Studio")
-        XCTAssertEqual(AtlasMenuTitles.spaced("退出 Nature Atlas Studio", app: app), "退出 Nature Atlas Studio")
-        XCTAssertEqual(AtlasMenuTitles.spaced("Nature Atlas Studio", app: app), "Nature Atlas Studio")
+        let app = "Linnet"
+        XCTAssertEqual(AtlasMenuTitles.spaced("关于Linnet", app: app), "关于 Linnet")
+        XCTAssertEqual(AtlasMenuTitles.spaced("退出 Linnet", app: app), "退出 Linnet")
+        XCTAssertEqual(AtlasMenuTitles.spaced("Linnet", app: app), "Linnet")
         XCTAssertEqual(AtlasMenuTitles.spaced("隐藏其他", app: app), "隐藏其他")
     }
 

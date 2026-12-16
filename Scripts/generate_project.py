@@ -30,7 +30,8 @@ def render(value, indent=0):
     return json.dumps(value, ensure_ascii=False)
 
 
-def file(path, file_type="sourcecode.swift"):
+def file(path, file_type=None):
+    file_type = file_type or ("sourcecode.metal" if path.endswith(".metal") else "sourcecode.swift")
     return add("file:" + path, "PBXFileReference", lastKnownFileType=file_type, path=path, sourceTree="SOURCE_ROOT")
 
 
@@ -38,19 +39,23 @@ def build_file(key, **fields):
     return add("build:" + key, "PBXBuildFile", **fields)
 
 
-app_paths = sorted(str(p.relative_to(ROOT)) for p in (ROOT / "Sources/NatureAtlasApp").rglob("*.swift"))
+app_paths = sorted(str(p.relative_to(ROOT)) for pattern in ("*.swift", "*.metal") for p in (ROOT / "Sources/NatureAtlasApp").rglob(pattern))
 core_paths = sorted(str(p.relative_to(ROOT)) for p in (ROOT / "Sources/NatureAtlasCore").rglob("*.swift"))
 test_paths = sorted(str(p.relative_to(ROOT)) for p in (ROOT / "Tests/NatureAtlasCoreTests").glob("*.swift"))
 app_sources = [file(path) for path in app_paths]
 core_sources = [file(path) for path in core_paths]
 test_sources = [file(path) for path in test_paths]
 presentation_paths = sorted(str(p.relative_to(ROOT)) for p in (ROOT / "Tests/NatureAtlasPresentationTests").glob("*.swift"))
-presentation_app_paths = [path for path in app_paths if not path.endswith("NatureAtlasStudioApp.swift")]
+# Sparkle is the app's alone: the tests give `AppUpdates` an engine of their own.
+presentation_app_paths = [path for path in app_paths if not path.endswith(("NatureAtlasStudioApp.swift", "SparkleUpdates.swift"))]
 presentation_sources = [file(path) for path in presentation_paths]
 package = add("local-package", "XCLocalSwiftPackageReference", relativePath=".")
+sparkle = add("sparkle-package", "XCRemoteSwiftPackageReference", repositoryURL="https://github.com/sparkle-project/Sparkle",
+              requirement={"kind": "exactVersion", "version": "2.11.0"})
+sparkle_product = add("sparkle-product", "XCSwiftPackageProductDependency", package=sparkle, productName="Sparkle")
 core_product = add("core-product", "XCSwiftPackageProductDependency", package=package, productName="NatureAtlasCore")
 app_product = add("app-product", "PBXFileReference", explicitFileType="wrapper.application",
-                  includeInIndex="0", path="Nature Atlas Studio.app", sourceTree="BUILT_PRODUCTS_DIR")
+                  includeInIndex="0", path="Linnet.app", sourceTree="BUILT_PRODUCTS_DIR")
 tests_product = add("tests-product", "PBXFileReference", explicitFileType="wrapper.cfbundle",
                     includeInIndex="0", path="NatureAtlasCoreTests.xctest", sourceTree="BUILT_PRODUCTS_DIR")
 presentation_product = add("presentation-product", "PBXFileReference", explicitFileType="wrapper.cfbundle", includeInIndex="0", path="NatureAtlasPresentationTests.xctest", sourceTree="BUILT_PRODUCTS_DIR")
@@ -65,8 +70,9 @@ lucide_license = file("Sources/NatureAtlasApp/Resources/Lucide-LICENSE.txt", "te
 avilist_resource = file("Sources/NatureAtlasApp/Resources/avilist-iucn.json", "text.json")
 avilist_license = file("Sources/NatureAtlasApp/Resources/AviList-LICENSE.txt", "text")
 birdtrace_license = file("Sources/NatureAtlasApp/Resources/BirdTrace-LICENSE.txt", "text")
+sparkle_license = file("Sources/NatureAtlasApp/Resources/Sparkle-LICENSE.txt", "text")
 info = file("Sources/NatureAtlasApp/Resources/Info.plist", "text.plist.xml")
-app_group = add("app-group", "PBXGroup", children=app_sources + [resources, map_resource, province_resource, app_icon, navigation_icons, lucide_license, avilist_resource, avilist_license, birdtrace_license, info], name="NatureAtlasApp", sourceTree="<group>")
+app_group = add("app-group", "PBXGroup", children=app_sources + [resources, map_resource, province_resource, app_icon, navigation_icons, lucide_license, avilist_resource, avilist_license, birdtrace_license, sparkle_license, info], name="NatureAtlasApp", sourceTree="<group>")
 core_group = add("core-group", "PBXGroup", children=core_sources, name="NatureAtlasCore", sourceTree="<group>")
 test_group = add("test-group", "PBXGroup", children=test_sources + presentation_sources, name="Tests", sourceTree="<group>")
 docs = [file(name, "net.daringfireball.markdown") for name in
@@ -83,11 +89,11 @@ tests_source_phase = add("test-sources", "PBXSourcesBuildPhase", buildActionMask
 presentation_phase = add("presentation-sources", "PBXSourcesBuildPhase", buildActionMask="2147483647", files=[build_file("presentation:" + path, fileRef=file(path)) for path in presentation_app_paths + presentation_paths], runOnlyForDeploymentPostprocessing="0")
 presentation_frameworks = add("presentation-frameworks", "PBXFrameworksBuildPhase", buildActionMask="2147483647", files=[build_file("presentation-core", productRef=core_product)], runOnlyForDeploymentPostprocessing="0")
 app_framework_phase = add("app-frameworks", "PBXFrameworksBuildPhase", buildActionMask="2147483647",
-                          files=[build_file("app-core", productRef=core_product)], runOnlyForDeploymentPostprocessing="0")
+                          files=[build_file("app-core", productRef=core_product), build_file("app-sparkle", productRef=sparkle_product)], runOnlyForDeploymentPostprocessing="0")
 tests_framework_phase = add("test-frameworks", "PBXFrameworksBuildPhase", buildActionMask="2147483647",
                             files=[build_file("test-core", productRef=core_product)], runOnlyForDeploymentPostprocessing="0")
 resource_phase = add("app-resources", "PBXResourcesBuildPhase", buildActionMask="2147483647",
-                     files=[build_file("localizations", fileRef=resources), build_file("world-map", fileRef=map_resource), build_file("world-provinces", fileRef=province_resource), build_file("app-icon", fileRef=app_icon), build_file("navigation-icons", fileRef=navigation_icons), build_file("lucide-license", fileRef=lucide_license), build_file("avilist-iucn", fileRef=avilist_resource), build_file("avilist-license", fileRef=avilist_license), build_file("birdtrace-license", fileRef=birdtrace_license)], runOnlyForDeploymentPostprocessing="0")
+                     files=[build_file("localizations", fileRef=resources), build_file("world-map", fileRef=map_resource), build_file("world-provinces", fileRef=province_resource), build_file("app-icon", fileRef=app_icon), build_file("navigation-icons", fileRef=navigation_icons), build_file("lucide-license", fileRef=lucide_license), build_file("avilist-iucn", fileRef=avilist_resource), build_file("avilist-license", fileRef=avilist_license), build_file("birdtrace-license", fileRef=birdtrace_license), build_file("sparkle-license", fileRef=sparkle_license)], runOnlyForDeploymentPostprocessing="0")
 
 # The bird model (LocalModels/BirdTrace, about 108 MB, CC BY-NC, kept out of Git) goes inside the app when this machine has
 # it; without it the app still builds, and looks for a model chosen by hand.
@@ -124,7 +130,7 @@ project_configs = configurations("project", {
     "ONLY_ACTIVE_ARCH": "YES"},
    {"DEBUG_INFORMATION_FORMAT": "dwarf-with-dsym", "SWIFT_OPTIMIZATION_LEVEL": "-O"})
 app_configs = configurations("app", {
-    "PRODUCT_NAME": "Nature Atlas Studio", "PRODUCT_BUNDLE_IDENTIFIER": "org.natureatlasstudio.mac",
+    "PRODUCT_NAME": "Linnet", "PRODUCT_BUNDLE_IDENTIFIER": "org.natureatlasstudio.mac",
     "INFOPLIST_FILE": "Sources/NatureAtlasApp/Resources/Info.plist", "GENERATE_INFOPLIST_FILE": "NO",
     "ENABLE_APP_SANDBOX": "NO", "ENABLE_HARDENED_RUNTIME": "YES",
     "LD_RUNPATH_SEARCH_PATHS": ["$(inherited)", "@executable_path/../Frameworks"],
@@ -140,8 +146,8 @@ tests_configs = configurations("test", {
 })
 app_target = add("app-target", "PBXNativeTarget", buildConfigurationList=app_configs,
                  buildPhases=[app_source_phase, app_framework_phase, resource_phase, bird_model_phase], buildRules=[], dependencies=[],
-                 name="NatureAtlasStudio", packageProductDependencies=[core_product],
-                 productName="Nature Atlas Studio", productReference=app_product, productType="com.apple.product-type.application")
+                 name="NatureAtlasStudio", packageProductDependencies=[core_product, sparkle_product],
+                 productName="Linnet", productReference=app_product, productType="com.apple.product-type.application")
 test_target = add("tests-target", "PBXNativeTarget", buildConfigurationList=tests_configs,
                   buildPhases=[tests_source_phase, tests_framework_phase], buildRules=[], dependencies=[],
                   name="NatureAtlasCoreTests", packageProductDependencies=[core_product],
@@ -159,7 +165,7 @@ project = add("project", "PBXProject", attributes={
     "TargetAttributes": {app_target: {"CreatedOnToolsVersion": "27.1"}, test_target: {"CreatedOnToolsVersion": "27.1"}}
 }, buildConfigurationList=project_configs, compatibilityVersion="Xcode 14.0", developmentRegion="zh-Hans",
    hasScannedForEncodings="0", knownRegions=["zh-Hans", "Base"], mainGroup=root_group,
-   packageReferences=[package], productRefGroup=products_group, projectDirPath="", projectRoot="", targets=[app_target, test_target, presentation_target])
+   packageReferences=[package, sparkle], productRefGroup=products_group, projectDirPath="", projectRoot="", targets=[app_target, test_target, presentation_target])
 project_path = ROOT / "NatureAtlasStudio.xcodeproj"
 project_path.mkdir(exist_ok=True)
 (project_path / "project.pbxproj").write_text("// !$*UTF8*$!\n" + render({
@@ -171,7 +177,7 @@ def buildable(target, name, product):
     return f'<BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="{target}" BuildableName="{product}" BlueprintName="{name}" ReferencedContainer="container:NatureAtlasStudio.xcodeproj"/>'
 
 
-app_ref = buildable(app_target, "NatureAtlasStudio", "Nature Atlas Studio.app")
+app_ref = buildable(app_target, "NatureAtlasStudio", "Linnet.app")
 test_ref = buildable(test_target, "NatureAtlasCoreTests", "NatureAtlasCoreTests.xctest")
 presentation_ref = buildable(presentation_target, "NatureAtlasPresentationTests", "NatureAtlasPresentationTests.xctest")
 scheme = f'''<?xml version="1.0" encoding="UTF-8"?>

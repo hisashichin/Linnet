@@ -200,6 +200,8 @@ struct StoredPhotoImage: View {
     var targetPixelSize: Int? = nil
     /// With `fill`, cut around the photo's main subject instead of its centre.
     var focus: PhotoFocus? = nil
+    /// The photo is on screen as it will stay, or could not be read.
+    var shown: (() -> Void)? = nil
     @State private var subject: CGRect?
     @State private var subjectSource: String?
     /// The bitmap itself, not an NSImage: drawn from an NSImage, every redraw asked it for a bitmap again (about a tenth
@@ -227,6 +229,7 @@ struct StoredPhotoImage: View {
             } else { ProgressView().controlSize(.small) }
         }
         .task(id: requestKey) {
+            defer { if !Task.isCancelled { shown?() } }
             guard let libraryID = model.snapshot?.manifest.libraryID else { return }
             let source = sourceKey, pixels = pixelSize
             if let cached = PhotoImageCache.cached(source: source, pixels: pixels), let cg = cached.cgImage(forProposedRect: nil, context: nil, hints: nil) {

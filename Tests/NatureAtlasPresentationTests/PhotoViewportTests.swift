@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 
 final class PhotoViewportTests: XCTestCase {
@@ -76,6 +77,36 @@ final class PhotoViewportTests: XCTestCase {
         let tiny = OriginalCover(originalID: UUID(), url: URL(fileURLWithPath: "/x.NEF"), subject: CGRect(x: 0.5, y: 0.5, width: 0.01, height: 0.01), size: size)
         XCTAssertEqual(tiny.around?.width ?? 0, 800, accuracy: 1)
         XCTAssertNil(OriginalCover(originalID: UUID(), url: URL(fileURLWithPath: "/x.NEF"), subject: nil, size: size).around)
+    }
+
+    /// An outing opened before its photos were read kept the banner cut in the middle, the bird's head off, until it was
+    /// opened again: once the bird is known the same picture is cut anew, without being read again.
+    @MainActor func testABannerIsCutAnewWhenTheBirdIsFoundAfterItIsShown() async throws {
+        // 800 × 600: a red band where the bird's head is (the top tenth), the rest blue. The banner shows a 250-high strip.
+        let context = try XCTUnwrap(CGContext(data: nil, width: 800, height: 600, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        context.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 1, alpha: 1)); context.fill(CGRect(x: 0, y: 0, width: 800, height: 600))
+        context.setFillColor(CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)); context.fill(CGRect(x: 0, y: 540, width: 800, height: 60))
+        let picture = try XCTUnwrap(context.makeImage())
+        @MainActor final class Reads { var pictures = 0, bird: CGRect? }
+        let reads = Reads()
+        func banner(_ photo: String, _ area: CGRect?) -> some View {
+            OriginalBannerImage(photoID: photo, area: area) { reads.pictures += 1; return picture } bird: { reads.bird }.frame(width: 800, height: 250)
+        }
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 800, height: 250), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; defer { window.close() }
+        let host = NSHostingView(rootView: banner("a", nil)); window.contentView = host; window.orderFront(nil)
+        func topIsRed() async throws -> Bool {
+            for _ in 0..<20 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(50)) }
+            let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds)); host.cacheDisplay(in: host.bounds, to: bitmap)
+            let color = try XCTUnwrap(bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 10)?.usingColorSpace(.sRGB)); return color.redComponent > color.blueComponent
+        }
+        var red = try await topIsRed(); XCTAssertFalse(red, "the middle while the bird is not known"); XCTAssertEqual(reads.pictures, 1)
+        reads.bird = CGRect(x: 0.3, y: 0, width: 0.4, height: 0.9); host.rootView = banner("a", CGRect(x: 240, y: 0, width: 320, height: 540))
+        red = try await topIsRed(); XCTAssertTrue(red, "the head is kept once the bird is found"); XCTAssertEqual(reads.pictures, 1, "the picture is not read again")
+        reads.bird = nil; host.rootView = banner("a", nil)
+        red = try await topIsRed(); XCTAssertTrue(red, "not known for a moment: the cut stays")
+        host.rootView = banner("b", nil)
+        red = try await topIsRed(); XCTAssertFalse(red, "another photo starts over"); XCTAssertEqual(reads.pictures, 2)
     }
 
     func testAnOutingCardIsASquareAboutTwoBirdsWideCentredOnTheBird() {

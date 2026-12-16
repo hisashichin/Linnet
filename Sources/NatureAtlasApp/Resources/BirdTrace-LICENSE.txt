@@ -4,7 +4,7 @@ BirdTrace FastViT-MA36, by BirdTrace (warden123). https://huggingface.co/warden1
 
 The model weights are licensed under CC BY-NC 4.0, for non-commercial use only. Commercial use requires separate authorization from the rights holders. To view a copy of this license, visit https://creativecommons.org/licenses/by-nc/4.0/
 
-Nature Atlas Studio changed the format of the model only: the published weights were converted to a 16-bit Core ML model by Scripts/convert_birdtrace.py, and its classes were matched to eBird species codes.
+Linnet changed the format of the model only: the published weights were converted to a 16-bit Core ML model by Scripts/convert_birdtrace.py, and its classes were matched to eBird species codes.
 
 The notices published with the model follow.
 

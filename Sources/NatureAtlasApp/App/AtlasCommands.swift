@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The system writes its own items as "关于Nature Atlas Studio", with no space before the app's Latin name. Only their
+/// The system writes its own items as "关于Linnet", with no space before the app's Latin name. Only their
 /// titles are corrected, after every change to a menu (the system builds them anew), so the items stay the system's, with
 /// everything they do ("退出并保留窗口" under ⌥ too).
 @MainActor enum AtlasMenuTitles {
@@ -70,11 +70,14 @@ struct AtlasCommands: Commands {
     var body: some Commands {
         // The app's own page names its sources; the system's panel stands in where 设置 cannot open (during the first setup).
         CommandGroup(replacing: .appInfo) {
-            Button("关于 Nature Atlas Studio") {
+            Button("关于 Linnet") {
                 if presentation?.showAbout(for: model) != true {
                     NSApp.orderFrontStandardAboutPanel(options: NSImage.appPlate.map { [.applicationIcon: $0] } ?? [:])
                 }
             }
+            // Answered on the same page; a version already found shows there.
+            Button("检查更新…") { if presentation?.showAbout(for: model) == true { AppUpdates.shared.check() } }
+                .disabled(presentation == nil || !model.allowsWorkspaceCommands || !AppUpdates.shared.isAvailable)
         }
         CommandGroup(replacing: .appSettings) {
             Button("设置…") { presentation?.showSettings(for: model) }

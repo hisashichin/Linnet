@@ -21,8 +21,8 @@ struct EBirdKeySettings: View {
         VStack(alignment: .leading, spacing: 0) {
             if hasKey {
                 // Titled by what it gives, as 保护等级's token row is; the key's state and the lists it fetched below.
-                SettingsRow(title: title, detail: "已保存密钥" + (regions.map { " · " + $0 } ?? "")) {
-                    SettingsStatus(text: "已验证")
+                SettingsRow(title: title, detail: ["密钥在钥匙串中", regions].compactMap { $0 }.joined(separator: " · ")) {
+                    SettingsStatus(text: "已保存")
                     Button("移除") { confirmsRemoval = true }
                         .buttonStyle(SettingsButtonStyle(destructive: true)).accessibilityIdentifier("ebird.key.remove")
                 }
@@ -55,7 +55,7 @@ struct EBirdKeySettings: View {
         let removed = EBirdKeychain.remove() && !EBirdKeychain.hasKey
         hasKey = !removed; failed = !removed
         message = removed ? "已从钥匙串移除。已取得的地区名录仍可使用。"
-            : "钥匙串拒绝移除此密钥。可在“钥匙串访问”中搜索“Nature Atlas Studio · eBird API”后手动删除。"
+            : "钥匙串拒绝移除此密钥。可在“钥匙串访问”中搜索“eBird API”后手动删除。"
     }
 
     private func save() {
@@ -125,7 +125,7 @@ struct IUCNKeySettings: View {
         let removed = IUCNKeychain.remove() && !IUCNKeychain.hasKey
         if removed { sync.stop() }
         hasKey = !removed
-        message = removed ? "已从钥匙串移除。" : "钥匙串拒绝移除此令牌。可在“钥匙串访问”中搜索“Nature Atlas Studio · IUCN Red List API”后手动删除。"
+        message = removed ? "已从钥匙串移除。" : "钥匙串拒绝移除此令牌。可在“钥匙串访问”中搜索“IUCN Red List API”后手动删除。"
     }
     /// "图鉴 163 种中 142 种有 IUCN 评估 · 无需令牌"
     private var aviListLine: String {

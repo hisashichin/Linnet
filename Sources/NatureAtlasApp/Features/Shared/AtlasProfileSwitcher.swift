@@ -31,9 +31,12 @@ struct AvatarLetters: View {
     let text: String
     let size: CGFloat
     var body: some View {
-        // Past four letters they are a little bolder, and on a small avatar reach almost to the edge, or they could not be read at 26 points.
-        Text(text).font(.system(size: size * (text.count > 3 ? 0.28 : 0.37), weight: text.count > 4 ? .semibold : .medium))
-            .foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.45).padding(.horizontal, size * (text.count > 4 && size < 40 ? 0.03 : 0.08))
+        // From four letters they are a little bolder; four keep some room at the sides, more reach almost to the edge on a
+        // small avatar, or they could not be read at 26 points.
+        let count = text.count
+        Text(text).font(.system(size: size * (count > 4 ? 0.28 : count > 3 ? 0.255 : 0.37), weight: count > 3 ? .semibold : .medium))
+            .foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.45)
+            .padding(.horizontal, size * (count > 4 && size < 40 ? 0.03 : count == 4 ? 0.11 : 0.08))
     }
 }
 

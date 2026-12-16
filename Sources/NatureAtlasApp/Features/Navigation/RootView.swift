@@ -36,6 +36,7 @@ struct RootView: View {
                     .allowsHitTesting(model.tourStep == nil)
                 }
             }
+            .overlay { OpeningCover(opening: model.opening) }
             .background {
                 AtlasNativeToolbar(model: model, browser: model.personalLifeDex, presentation: toolbarPresentation, showsDesk: showsDesk,
                                    onChromeHeightChange: { chromeBreadth = $0 })

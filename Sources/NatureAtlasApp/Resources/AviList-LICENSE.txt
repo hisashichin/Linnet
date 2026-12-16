@@ -4,4 +4,4 @@ AviList Core Team. 2026. AviList: The Global Avian Checklist, v2026. https://doi
 
 AviList: The Global Avian Checklist © 2026 by AviList Core Team is licensed under CC BY 4.0. To view a copy of this license, visit https://creativecommons.org/licenses/by/4.0/
 
-Nature Atlas Studio uses only the scientific name and IUCN Red List category columns, unchanged, converted to avilist-iucn.json by Scripts/generate_avilist_iucn.py.
+Linnet uses only the scientific name and IUCN Red List category columns, unchanged, converted to avilist-iucn.json by Scripts/generate_avilist_iucn.py.

@@ -2,7 +2,7 @@ import SwiftUI
 
 @main
 struct NatureAtlasStudioApp: App {
-    @StateObject private var model = AppModel()
+    @StateObject private var model = AppModel(opens: true)
 
     var body: some Scene {
         // Without a name SwiftUI calls the window after the type of its content, which holds an address that differs at every
@@ -12,7 +12,7 @@ struct NatureAtlasStudioApp: App {
                 .environmentObject(model)
                 .atlasInterfaceTypesetting()
                 .atlasWindowMinimum(model.setup == nil ? CGSize(width: 980, height: 640) : SetupMetrics.window)
-                .onAppear { AtlasMenuTitles.start() }
+                .onAppear { AtlasMenuTitles.start(); SparkleUpdates.startIfAllowed() }
         }
         .windowToolbarStyle(.unified(showsTitle: false))
         .defaultSize(width: 1280, height: 820)

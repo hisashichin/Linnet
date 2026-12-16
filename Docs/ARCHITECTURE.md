@@ -1,6 +1,6 @@
 # 架构
 
-两层：`NatureAtlasCore`（Swift 包，数据与业务）和 `NatureAtlasApp`（SwiftUI / AppKit 界面）。App 依赖 Core；Core 不引入 SwiftUI、AppKit，只用 Foundation、SQLite、ImageIO、CryptoKit、Core ML、Vision 等系统框架，没有第三方依赖。
+两层：`NatureAtlasCore`（Swift 包，数据与业务）和 `NatureAtlasApp`（SwiftUI / AppKit 界面）。App 依赖 Core；Core 不引入 SwiftUI、AppKit，只用 Foundation、SQLite、ImageIO、CryptoKit、Core ML、Vision 等系统框架，没有第三方依赖；App 只多用一个 Sparkle，用来更新自己。
 
 ```text
 SwiftUI 页面（Features/<页面>）
@@ -28,7 +28,7 @@ SwiftUI 页面（Features/<页面>）
 ## App 结构
 
 - `App/`：`NatureAtlasStudioApp`（入口）、`AppModel` 及扩展、`AtlasCommands`（菜单与快捷键）、`EBirdKeychain`（eBird 密钥只存钥匙串）、`IUCNSync`、`EBirdReleaseWatch`、`L10n`、`LibraryPreferences`。
-- `Features/<页面>/`：Setup（初次设置）、Dashboard（首页）、Outings（出行、鉴定台、地图）、Species（图鉴与物种页）、Photos（照片墙、大图、检查器）、Statistics、Organize（整理页）、Import（eBird 导入与名称对照）、Settings、Navigation（左栏、根视图）、Shared（设计系统 `AtlasStyle` 与公共控件）。
+- `Features/<页面>/`：Opening（开场动画，Metal 绘制）、Setup（初次设置）、Dashboard（首页）、Outings（出行、鉴定台、地图）、Species（图鉴与物种页）、Photos（照片墙、大图、检查器）、Statistics、Organize（整理页）、Import（eBird 导入与名称对照）、Settings、Update（检查和安装新版本，界面自绘，只有 `SparkleUpdates.swift` 接触 Sparkle）、Navigation（左栏、根视图）、Shared（设计系统 `AtlasStyle` 与公共控件）。
 - 页面只读取原片与记录；写入都经 AppModel 调用 Core。
 - 偏好（检查器显隐、排序、原片总目录、成片文件夹等）存 UserDefaults，跟本机走，不进资料库。
 
@@ -41,4 +41,5 @@ SwiftUI 页面（Features/<页面>）
 - **CSV**：只读普通文件，拒绝符号链接，核对读取前后的大小与修改时间；上限 50 MB、100,000 行、256 列、单字段 1 MB。预览是只读的，写入前在写锁内重新比对，有变化就要求重新预览。
 - **照片**：写入资料库的文件先暂存，核对长度与 SHA-256 并完整解码，再以不覆盖的方式发布。数据库只存相对路径。
 - **原片**：不移动、不改名、不改写 EXIF，只在旁边写 .xmp 的星级和旗标。
+- **更新**：更新信息和安装包都用 EdDSA 签名，App 核对不符就拒绝；更新只替换 App，不动资料库。
 - **备份**：用 SQLite online backup，包含已提交的 WAL 内容；全部文件列入清单并带 SHA-256。恢复只写到新目录，不覆盖现有资料库。备份没有加密。

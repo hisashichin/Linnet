@@ -19,7 +19,7 @@ extension AppModel {
         let panel = NSSavePanel(); panel.canCreateDirectories = true; panel.title = "创建完整备份"
         panel.message = "备份记录、以前导入的成片和缩略图，保存到新文件夹。原片与成片文件夹不在其中。"
         let formatter = DateFormatter(); formatter.dateFormat = "yyyyMMdd-HHmmss"
-        panel.nameFieldStringValue = "NatureAtlas-Backup-" + formatter.string(from: Date())
+        panel.nameFieldStringValue = "Linnet-Backup-" + formatter.string(from: Date())
         panel.directoryURL = snapshot?.root.deletingLastPathComponent()
         guard await panel.begin() == .OK, let target = panel.url else { return }
         beginMaintenance()
@@ -57,7 +57,7 @@ extension AppModel {
         guard !isBusy, let inspection = backupInspection else { return }
         let panel = NSSavePanel(); panel.canCreateDirectories = true; panel.title = "恢复到新文件夹"
         panel.message = "恢复的资料库放在新文件夹，当前资料库不变。"
-        panel.nameFieldStringValue = "NatureAtlas-Restored"; panel.directoryURL = snapshot?.root.deletingLastPathComponent()
+        panel.nameFieldStringValue = "Linnet-Restored"; panel.directoryURL = snapshot?.root.deletingLastPathComponent()
         guard await panel.begin() == .OK, let target = panel.url else { return }
         beginMaintenance()
         maintenanceTask = Task { [weak self] in

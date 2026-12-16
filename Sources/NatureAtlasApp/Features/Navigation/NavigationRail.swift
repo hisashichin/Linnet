@@ -34,6 +34,7 @@ struct NavigationRail: View {
             // usable while the rest is locked (the taxonomy filled in after an import is one of the things it lists).
             VStack(spacing: 4) {
                 BackgroundActivityButton(activity: model.backgroundActivity)
+                UpdateButton(updates: .shared)
                 Button(action: openSettings) {
                     Image("NavSettings").renderingMode(.template).resizable().scaledToFit()
                         .frame(width: 20, height: 20).frame(width: AtlasShellStyle.navigationTargetSize, height: AtlasShellStyle.navigationTargetSize).contentShape(.rect)

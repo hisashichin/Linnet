@@ -2,12 +2,16 @@ import Foundation
 import Security
 import os
 
-/// NATURE_ATLAS_KEYCHAIN_SCOPE, set at launch by the independent-audit copy, gives its keys keychain items of their own
-/// (the service name plus "." and the scope), so it never reads, replaces or deletes the everyday app's. Unset, nothing changes.
+/// Keys of the everyday app and of any other copy are kept apart: the review copy and development builds have keychain items
+/// of their own (the service name plus "." and the scope), so they neither show a key nobody gave them nor replace or delete
+/// the everyday app's. NATURE_ATLAS_KEYCHAIN_SCOPE, set at launch by the independent-audit copy, names another scope.
 enum KeychainScope {
     static func service(_ base: String) -> String {
-        guard let scope = ProcessInfo.processInfo.environment["NATURE_ATLAS_KEYCHAIN_SCOPE"], !scope.isEmpty else { return base }
-        return base + "." + scope
+        service(base, given: ProcessInfo.processInfo.environment["NATURE_ATLAS_KEYCHAIN_SCOPE"], bundleID: Bundle.main.bundleIdentifier, isFormalBuild: FormalLibrary.isFormalBuild)
+    }
+    static func service(_ base: String, given: String?, bundleID: String?, isFormalBuild: Bool) -> String {
+        if let given, !given.isEmpty { return base + "." + given }
+        return isFormalBuild ? base : base + (bundleID == "org.natureatlasstudio.review" ? ".review" : ".development")
     }
 }
 
@@ -30,7 +34,7 @@ enum EBirdKeychain {
     static func save(_ key: String) -> Bool {
         remove()
         var item = base
-        item[kSecValueData as String] = Data(key.utf8); item[kSecAttrLabel as String] = "Nature Atlas Studio · eBird API"
+        item[kSecValueData as String] = Data(key.utf8); item[kSecAttrLabel as String] = "Linnet · eBird API"
         item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
     }
@@ -69,7 +73,7 @@ enum IUCNKeychain {
         session.withLock { $0 = .some(key) }
         remove()
         var item = base
-        item[kSecValueData as String] = Data(key.utf8); item[kSecAttrLabel as String] = "Nature Atlas Studio · IUCN Red List API"
+        item[kSecValueData as String] = Data(key.utf8); item[kSecAttrLabel as String] = "Linnet · IUCN Red List API"
         item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
     }

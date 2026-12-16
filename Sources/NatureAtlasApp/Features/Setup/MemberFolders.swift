@@ -1,6 +1,6 @@
 import Foundation
 
-/// Where a member's photos are kept unless another folder is chosen: 图片/Nature Atlas/名字/Originals and Works.
+/// Where a member's photos are kept unless another folder is chosen: 图片/Linnet/名字/Originals and Works.
 enum MemberFolders {
     /// The raw value is what the pages call it; the folder's own name is English and the same in every language, because
     /// it is a place on disk that this app and Lightroom find photos by.
@@ -19,11 +19,23 @@ enum MemberFolders {
         let plain = name.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: CharacterSet(charactersIn: "/:\\").union(.controlCharacters)).joined(separator: "-")
         return String(plain.drop { $0 == "." }.prefix(80))
     }
+    /// The folder in 图片 that holds every member's: "Linnet", or where the app made it under its first name, "Nature Atlas",
+    /// that one, so photos already there are found and nobody's are split over two.
+    static func home(in pictures: URL) -> URL {
+        func exists(_ url: URL) -> Bool { var isFolder: ObjCBool = false; return FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder) && isFolder.boolValue }
+        let home = pictures.appendingPathComponent("Linnet", isDirectory: true), first = pictures.appendingPathComponent("Nature Atlas", isDirectory: true)
+        return !exists(home) && exists(first) ? first : home
+    }
     static func standard(_ kind: Kind, name: String, in pictures: URL = Self.pictures) -> URL {
-        pictures.appendingPathComponent("Nature Atlas", isDirectory: true).appendingPathComponent(folderName(name), isDirectory: true)
+        home(in: pictures).appendingPathComponent(folderName(name), isDirectory: true)
             .appendingPathComponent(kind.folderName, isDirectory: true)
     }
-    /// "图片 › Nature Atlas › Helen Clark › Originals": the folders as Finder names them, from the home folder or the disk down.
+    /// Whether the folder is there already; one that is not is made when the assistant ends.
+    static func state(_ url: URL) -> String {
+        var isFolder: ObjCBool = false
+        return FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder) && isFolder.boolValue ? "已有文件夹" : "将新建"
+    }
+    /// "图片 › Linnet › Helen Clark › Originals": the folders as Finder names them, from the home folder or the disk down.
     static func display(_ url: URL) -> String {
         let path = url.standardizedFileURL.path, pictures = Self.pictures.standardizedFileURL.path
         let manager = FileManager.default

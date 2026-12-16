@@ -15,7 +15,7 @@ public struct URLSessionTaxonomyTransport: TaxonomyHTTPTransport {
     public init() {}
     public func get(_ url: URL) async throws -> TaxonomyHTTPResponse {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 25)
-        request.setValue("NatureAtlasStudio/Phase4 (public taxonomy cache)", forHTTPHeaderField: "User-Agent")
+        request.setValue("Linnet (public taxonomy cache)", forHTTPHeaderField: "User-Agent")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let response = response as? HTTPURLResponse, data.count <= 5_000_000 else { throw TaxonomySyncError.invalidResponse("响应过大或不是 HTTP 数据") }

@@ -367,6 +367,8 @@ extension AtlasStyle {
         static let change = 0.15
         static let progress = 0.25
         static let zoom = 0.25
+        /// A page of the setup assistant giving way to the next, and the window going from light to dark.
+        static let turn = 0.2
         static func curve(_ duration: Double, reduceMotion: Bool) -> Animation? {
             reduceMotion ? nil : .easeOut(duration: duration)
         }

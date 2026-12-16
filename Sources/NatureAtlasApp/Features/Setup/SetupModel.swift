@@ -60,9 +60,15 @@ struct DownloadSummary: Equatable {
 
         var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
         func folder(_ kind: MemberFolders.Kind) -> URL { (kind == .originals ? originals : works) ?? MemberFolders.standard(kind, name: trimmed) }
-        mutating func setFolder(_ kind: MemberFolders.Kind, _ url: URL?) { if kind == .originals { originals = url } else { works = url } }
+        /// The standard place chosen by hand is the standard place, and goes on following the name.
+        mutating func setFolder(_ kind: MemberFolders.Kind, _ url: URL?) {
+            let own = url.flatMap { !trimmed.isEmpty && $0.standardizedFileURL.path == MemberFolders.standard(kind, name: trimmed).standardizedFileURL.path ? nil : $0 }
+            if kind == .originals { originals = own } else { works = own }
+        }
     }
     @Published var step = Step.welcome
+    /// Which way the pages last went, for how they slide.
+    @Published private(set) var forward = true
     @Published var members: [Member]
     /// What is missing for a member, beside their name.
     @Published var problem: Problem?
@@ -71,11 +77,8 @@ struct DownloadSummary: Equatable {
     @Published var progress: ObservationImportProgress?
     @Published var failure: String?
 
-    /// The account's own name to begin with; a login such as "macbook" is left for the person to write over.
-    init(name: String = NSFullUserName()) {
-        var first = Member(); first.name = name
-        members = [first]
-    }
+    /// Nobody is named beforehand: the Mac's account name is often not how a person writes their name.
+    init() { members = [Member()] }
 
     var hasDownload: Bool { members.contains { $0.file != nil } }
     /// Everyone is written, only an import is left to try again.
@@ -122,9 +125,9 @@ struct DownloadSummary: Equatable {
     func advance() {
         failure = nil
         if step == .members { problem = Self.problem(in: members); if problem != nil { return } }
-        if let next = Step(rawValue: step.rawValue + 1) { step = next }
+        if let next = Step(rawValue: step.rawValue + 1) { forward = true; step = next }
     }
-    func back() { failure = nil; problem = nil; if let previous = Step(rawValue: step.rawValue - 1) { step = previous } }
+    func back() { failure = nil; problem = nil; if let previous = Step(rawValue: step.rawValue - 1) { forward = false; step = previous } }
 
     func read(_ url: URL, for id: UUID) async {
         update(id) { $0.reading = true; $0.fileProblem = nil }
