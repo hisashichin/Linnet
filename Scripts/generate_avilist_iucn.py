@@ -18,7 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = json.loads((ROOT / "ThirdParty/AviList/SOURCE.json").read_text())
 XLSX = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "ThirdParty/AviList" / SOURCE["files"][0]["path"]
-OUT = ROOT / "Sources/NatureAtlasApp/Resources/avilist-iucn.json"
+OUT = ROOT / "Sources/LinnetApp/Resources/avilist-iucn.json"
 NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 CATEGORIES = {"LC", "NT", "VU", "EN", "CR", "EW", "EX", "DD"}
 

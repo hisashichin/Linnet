@@ -8,7 +8,7 @@
   "citation": "AviList Core Team. 2026. AviList: The Global Avian Checklist, v2026. https://doi.org/10.2173/avilist.v2026",
   "license": "CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)",
   "downloaded": "2026-12-08",
-  "note": "The spreadsheet is kept on this Mac only (the site refuses scripted downloads; fetch it from the page in a browser). Scripts/generate_avilist_iucn.py reads it and writes Sources/NatureAtlasApp/Resources/avilist-iucn.json.",
+  "note": "The spreadsheet is kept on this Mac only (the site refuses scripted downloads; fetch it from the page in a browser). Scripts/generate_avilist_iucn.py reads it and writes Sources/LinnetApp/Resources/avilist-iucn.json.",
   "files": [
     {
       "path": "AviList-v2026-20Oct2026-extended-version.xlsx",

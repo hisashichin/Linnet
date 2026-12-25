@@ -87,7 +87,7 @@ V2 采用增量事务迁移，保留 V1 的全部配置记录。所有实体以�
 
 - Checklist 唯一身份为来源账号 + Submission ID；Observation 为来源账号 + 平台 + 来源记录 ID + 行身份。不同账号可分别保留同一个平台 ID。
 - eBird Observation 的 Checklist、账号、平台、Submission ID 通过同一复合外键核对；iNaturalist Observation 的 Checklist 必须为空。
-- eBird 的行身份由 Phase 3 适配器提供，缺少物种行 ID 的 fallback 边界见 V4；不使用内部 Taxon UUID 充当平台记录 ID。
+- eBird 的行身份由导入适配器提供，缺少物种行 ID 的 fallback 边界见 V4；不使用内部 Taxon UUID 充当平台记录 ID。
 - `count_kind` 为 exact / unknown / not_recorded；只有 exact 可保存 count_value。原始 X 必须对应 unknown，不接受数字 1。
 - 已确认物种数按 species 等级内部 UUID 去重，候选、属级、数量为 0 的记录不计入；数字记录小计与未知记录数量分开返回。
 - 没有来源物种 ID 时不伪造 ID；confirmed 分类映射必须有内部 Taxon。不同平台的对应必须显式确认。
@@ -114,7 +114,7 @@ V2 采用增量事务迁移，保留 V1 的全部配置记录。所有实体以�
 - `origin_device_id`：创建配置的设备标识；当前来自资料库 Manifest，迁移资料库不会产生新的同步设备身份。
 - `deleted_at`：可空的软删除标记。
 
-Phase 1 已提供人物、设备和别名编辑命令。在同一事务中校验预期 revision，维护 updated_at 与 revision，保留人物 / 设备的 UUID 和历史引用。停用不是删除。
+人物、设备和别名有编辑命令。在同一事务中校验预期 revision，维护 updated_at 与 revision，保留人物 / 设备的 UUID 和历史引用。停用不是删除。
 
 ```mermaid
 erDiagram

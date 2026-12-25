@@ -10,7 +10,7 @@
     <img src="https://img.shields.io/badge/macOS-26%2B-59636e?style=flat-square&logo=apple&logoColor=white" alt="macOS 26 or later">
     <a href="LICENSE"><img src="https://img.shields.io/badge/code-MIT-59636e?style=flat-square" alt="Code under the MIT licence"></a>
   </p>
-  <p><b>English</b> · <a href="README.ja.md">日本語</a> · <a href="README.zh-CN.md">简体中文</a></p>
+  <p><b>English</b> · <a href="Docs/README.ja.md">日本語</a> · <a href="Docs/README.zh-CN.md">简体中文</a></p>
   <p><b>The installer is coming soon.</b> Choose <b>Watch › Custom › Releases</b> at the top of this page to be told.</p>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="Docs/Images/en/home-dark.webp">
@@ -168,7 +168,7 @@ Something else, or something wrong? [Open an issue](https://github.com/hisashich
 
 Swift and SwiftUI, SQLite, Core ML and Metal. [Sparkle](https://sparkle-project.org), for updates, is the only dependency.
 
-[Build it yourself](Docs/BUILDING.md) · [Architecture](Docs/ARCHITECTURE.md) · [Contributing](CONTRIBUTING.md) · [Changes](CHANGELOG.md)
+[Build it yourself](Docs/BUILDING.md) · [Architecture](Docs/ARCHITECTURE.md) · [Contributing](.github/CONTRIBUTING.md) · [Changes](CHANGELOG.md)
 
 In Chinese: [Data model](Docs/DATA_MODEL.md) · [Design guide](Docs/UI_DESIGN_SYSTEM.md) · [Map data](Docs/MAP_DATA.md)
 

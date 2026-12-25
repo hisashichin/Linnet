@@ -8,10 +8,10 @@
   "license": "CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)",
   "downloaded": "2026-12-24",
   "changes": "Only which species are recorded in which country, and whether with more than a few records; names replaced by eBird species codes.",
-  "note": "Scripts/generate_region_species.py asks GBIF for the names recorded in each country (about 5 MB, not kept in the repository) and writes Sources/NatureAtlasApp/Resources/region-species.json. eBird withholds the records of sensitive species.",
+  "note": "Scripts/generate_region_species.py asks GBIF for the names recorded in each country (about 5 MB, not kept in the repository) and writes Sources/LinnetApp/Resources/region-species.json. eBird withholds the records of sensitive species.",
   "files": [
     {
-      "path": "../../Sources/NatureAtlasApp/Resources/region-species.json",
+      "path": "../../Sources/LinnetApp/Resources/region-species.json",
       "sha256": "cbe834d3f80659eae75b358fd56a6caa378d662fb47ce760a9b8a16b856ecf30"
     }
   ]

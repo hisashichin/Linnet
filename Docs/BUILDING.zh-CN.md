@@ -10,12 +10,12 @@ xcodebuild -downloadComponent MetalToolchain
 
 ## 在 Xcode 里运行
 
-打开 `NatureAtlasStudio.xcodeproj`（工程沿用 App 以前的名字），选择 scheme `NatureAtlasStudio`，按 ⌘R。这样运行的是开发版，资料放在项目内的 `LocalLibraries/XcodeRun`，不会碰你平时用的资料库。
+打开 `Linnet.xcodeproj`，选择 scheme `Linnet`，按 ⌘R。这样运行的是开发版，资料放在项目内的 `LocalLibraries/XcodeRun`，不会碰你平时用的资料库。
 
 ## 构建日常使用的 App
 
 ```sh
-xcodebuild -project NatureAtlasStudio.xcodeproj -scheme NatureAtlasStudio \
+xcodebuild -project Linnet.xcodeproj -scheme Linnet \
   -configuration Release -derivedDataPath .build/xcode build
 ```
 
@@ -50,8 +50,8 @@ bash Scripts/verify.sh
 
 | 目录 | 内容 |
 |---|---|
-| `Sources/NatureAtlasCore` | 数据与业务层，不依赖 SwiftUI / AppKit |
-| `Sources/NatureAtlasApp` | 界面，`Features/` 下每页一个目录 |
+| `Sources/LinnetCore` | 数据与业务层，不依赖 SwiftUI / AppKit |
+| `Sources/LinnetApp` | 界面，`Features/` 下每页一个目录 |
 | `Tests` | 核心测试与界面状态测试，样例数据均为虚构 |
 | `Scripts` | 生成工程、图标、地图和 AviList 数据，转换识鸟模型 |
 | `Docs` | 架构、数据模型、设计规范、地图数据 |

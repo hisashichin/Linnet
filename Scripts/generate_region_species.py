@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Makes Sources/NatureAtlasApp/Resources/region-species.json: which birds are recorded in which country, for ordering the
+"""Makes Sources/LinnetApp/Resources/region-species.json: which birds are recorded in which country, for ordering the
 bird model's candidates without an eBird API key.
 
 From the eBird Observation Dataset as the Cornell Lab of Ornithology publishes it on GBIF (CC BY 4.0, which allows passing it on
@@ -74,7 +74,7 @@ def packed(numbers):
     return " ".join(text)
 result = {"source": "eBird Observation Dataset, Cornell Lab of Ornithology, via GBIF.org", "doi": "10.15468/aomfnb", "license": "CC BY 4.0", "published": about["pubDate"][:10],
           "retrieved": datetime.date.today().isoformat(), "species": " ".join(order), "countries": {c: packed(a) + ("|" + packed(b) if b else "") for c, (a, b) in lists.items()}}
-out = ROOT / "Sources/NatureAtlasApp/Resources/region-species.json"
+out = ROOT / "Sources/LinnetApp/Resources/region-species.json"
 data = (json.dumps(result, ensure_ascii=False, indent=0, sort_keys=True) + "\n").encode(); out.write_bytes(data)
 print(f"{len(lists)} 个国家和地区，{len(order)} 种，{len(data) // 1024} KB，sha256 {hashlib.sha256(data).hexdigest()}")
 print("没有对上的名字", len(unknown), sorted(unknown.items(), key=lambda x: -x[1])[:12])

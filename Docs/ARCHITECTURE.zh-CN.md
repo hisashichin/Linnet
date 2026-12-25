@@ -2,7 +2,9 @@
 
 [English](ARCHITECTURE.md) · 简体中文
 
-两层：`NatureAtlasCore`（Swift 包，数据与业务）和 `NatureAtlasApp`（SwiftUI / AppKit 界面）。App 依赖 Core；Core 不引入 SwiftUI、AppKit，只用 Foundation、SQLite、ImageIO、CryptoKit、Core ML、Vision 等系统框架，没有第三方依赖；App 只多用一个 Sparkle，用来更新自己。
+两层：`LinnetCore`（Swift 包，数据与业务）和 `LinnetApp`（SwiftUI / AppKit 界面）。App 依赖 Core；Core 不引入 SwiftUI、AppKit，只用 Foundation、SQLite、ImageIO、CryptoKit、Core ML、Vision 等系统框架，没有第三方依赖；App 只多用一个 Sparkle，用来更新自己。
+
+App 最初叫 Nature Atlas Studio。包名和资料库所在的文件夹仍用旧名，这样已有的资料库和密钥不会失联。
 
 ```text
 SwiftUI 页面（Features/<页面>）
@@ -29,7 +31,7 @@ SwiftUI 页面（Features/<页面>）
 
 ## App 结构
 
-- `App/`：`NatureAtlasStudioApp`（入口）、`AppModel` 及扩展、`AtlasCommands`（菜单与快捷键）、`EBirdKeychain`（eBird 密钥只存钥匙串）、`IUCNSync`、`EBirdReleaseWatch`、`L10n`、`LibraryPreferences`。
+- `App/`：`LinnetApp`（入口）、`AppModel` 及扩展、`AtlasCommands`（菜单与快捷键）、`EBirdKeychain`（eBird 密钥只存钥匙串）、`IUCNSync`、`EBirdReleaseWatch`、`L10n`、`LibraryPreferences`。
 - `Features/<页面>/`：Opening（开场动画，Metal 绘制）、Setup（初次设置）、Dashboard（首页）、Outings（出行、鉴定台、地图）、Species（图鉴与物种页）、Photos（照片墙、大图、检查器）、Statistics、Organize（整理页）、Import（eBird 导入与名称对照）、Settings、Update（检查和安装新版本，界面自绘，只有 `SparkleUpdates.swift` 接触 Sparkle）、Navigation（左栏、根视图）、Shared（设计系统 `AtlasStyle` 与公共控件）。
 - 页面只读取原片与记录；写入都经 AppModel 调用 Core。
 - 偏好（检查器显隐、排序、原片文件夹、成片文件夹等）存 UserDefaults，跟本机走，不进资料库。

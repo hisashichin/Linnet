@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Make Sources/NatureAtlasApp/Resources/world-provinces.json from Natural Earth's 1:10m states and provinces (public
+"""Make Sources/LinnetApp/Resources/world-provinces.json from Natural Earth's 1:10m states and provinces (public
 domain). Development tool; the app never runs Python. See Docs/MAP_DATA.md.
 
   prepare_province_data.py UNZIPPED/ne_10m_admin_1_states_provinces OUTPUT.json 0.03

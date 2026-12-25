@@ -10,7 +10,7 @@ from pathlib import Path
 import sys
 
 source = Path(sys.argv[1])
-target = Path(__file__).resolve().parent.parent / "Sources/NatureAtlasApp/Resources/world-regions.json"
+target = Path(__file__).resolve().parent.parent / "Sources/LinnetApp/Resources/world-regions.json"
 features = json.loads(source.read_bytes())["features"]
 regions = {}
 for feature in features:

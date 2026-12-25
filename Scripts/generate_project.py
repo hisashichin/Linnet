@@ -39,43 +39,43 @@ def build_file(key, **fields):
     return add("build:" + key, "PBXBuildFile", **fields)
 
 
-app_paths = sorted(str(p.relative_to(ROOT)) for pattern in ("*.swift", "*.metal") for p in (ROOT / "Sources/NatureAtlasApp").rglob(pattern))
-core_paths = sorted(str(p.relative_to(ROOT)) for p in (ROOT / "Sources/NatureAtlasCore").rglob("*.swift"))
-test_paths = sorted(str(p.relative_to(ROOT)) for p in (ROOT / "Tests/NatureAtlasCoreTests").glob("*.swift"))
+app_paths = sorted(str(p.relative_to(ROOT)) for pattern in ("*.swift", "*.metal") for p in (ROOT / "Sources/LinnetApp").rglob(pattern))
+core_paths = sorted(str(p.relative_to(ROOT)) for p in (ROOT / "Sources/LinnetCore").rglob("*.swift"))
+test_paths = sorted(str(p.relative_to(ROOT)) for p in (ROOT / "Tests/LinnetCoreTests").glob("*.swift"))
 app_sources = [file(path) for path in app_paths]
 core_sources = [file(path) for path in core_paths]
 test_sources = [file(path) for path in test_paths]
-presentation_paths = sorted(str(p.relative_to(ROOT)) for p in (ROOT / "Tests/NatureAtlasPresentationTests").glob("*.swift"))
+presentation_paths = sorted(str(p.relative_to(ROOT)) for p in (ROOT / "Tests/LinnetPresentationTests").glob("*.swift"))
 # Sparkle is the app's alone: the tests give `AppUpdates` an engine of their own.
-presentation_app_paths = [path for path in app_paths if not path.endswith(("NatureAtlasStudioApp.swift", "SparkleUpdates.swift"))]
+presentation_app_paths = [path for path in app_paths if not path.endswith(("LinnetApp.swift", "SparkleUpdates.swift"))]
 presentation_sources = [file(path) for path in presentation_paths]
 package = add("local-package", "XCLocalSwiftPackageReference", relativePath=".")
 sparkle = add("sparkle-package", "XCRemoteSwiftPackageReference", repositoryURL="https://github.com/sparkle-project/Sparkle",
               requirement={"kind": "exactVersion", "version": "2.11.0"})
 sparkle_product = add("sparkle-product", "XCSwiftPackageProductDependency", package=sparkle, productName="Sparkle")
-core_product = add("core-product", "XCSwiftPackageProductDependency", package=package, productName="NatureAtlasCore")
+core_product = add("core-product", "XCSwiftPackageProductDependency", package=package, productName="LinnetCore")
 app_product = add("app-product", "PBXFileReference", explicitFileType="wrapper.application",
                   includeInIndex="0", path="Linnet.app", sourceTree="BUILT_PRODUCTS_DIR")
 tests_product = add("tests-product", "PBXFileReference", explicitFileType="wrapper.cfbundle",
-                    includeInIndex="0", path="NatureAtlasCoreTests.xctest", sourceTree="BUILT_PRODUCTS_DIR")
-presentation_product = add("presentation-product", "PBXFileReference", explicitFileType="wrapper.cfbundle", includeInIndex="0", path="NatureAtlasPresentationTests.xctest", sourceTree="BUILT_PRODUCTS_DIR")
-localization = file("Sources/NatureAtlasApp/Resources/zh-Hans.lproj/Localizable.strings", "text.plist.strings")
+                    includeInIndex="0", path="LinnetCoreTests.xctest", sourceTree="BUILT_PRODUCTS_DIR")
+presentation_product = add("presentation-product", "PBXFileReference", explicitFileType="wrapper.cfbundle", includeInIndex="0", path="LinnetPresentationTests.xctest", sourceTree="BUILT_PRODUCTS_DIR")
+localization = file("Sources/LinnetApp/Resources/zh-Hans.lproj/Localizable.strings", "text.plist.strings")
 objects[localization]["name"] = "zh-Hans"
 resources = add("localizations", "PBXVariantGroup", children=[localization], name="Localizable.strings", sourceTree="<group>")
-map_resource = file("Sources/NatureAtlasApp/Resources/world-regions.json", "text.json")
-province_resource = file("Sources/NatureAtlasApp/Resources/world-provinces.json", "text.json")
-translations = file("Sources/NatureAtlasApp/Resources/Translations.json", "text.json")
-app_icon = file("Sources/NatureAtlasApp/Resources/AppIcon.icon", "folder.iconcomposer.icon")
-navigation_icons = file("Sources/NatureAtlasApp/Resources/NavigationIcons.xcassets", "folder.assetcatalog")
-lucide_license = file("Sources/NatureAtlasApp/Resources/Lucide-LICENSE.txt", "text")
-avilist_resource = file("Sources/NatureAtlasApp/Resources/avilist-iucn.json", "text.json")
-region_resource = file("Sources/NatureAtlasApp/Resources/region-species.json", "text.json")
-avilist_license = file("Sources/NatureAtlasApp/Resources/AviList-LICENSE.txt", "text")
-birdtrace_license = file("Sources/NatureAtlasApp/Resources/BirdTrace-LICENSE.txt", "text")
-sparkle_license = file("Sources/NatureAtlasApp/Resources/Sparkle-LICENSE.txt", "text")
-info = file("Sources/NatureAtlasApp/Resources/Info.plist", "text.plist.xml")
-app_group = add("app-group", "PBXGroup", children=app_sources + [resources, map_resource, province_resource, translations, app_icon, navigation_icons, lucide_license, avilist_resource, region_resource, avilist_license, birdtrace_license, sparkle_license, info], name="NatureAtlasApp", sourceTree="<group>")
-core_group = add("core-group", "PBXGroup", children=core_sources, name="NatureAtlasCore", sourceTree="<group>")
+map_resource = file("Sources/LinnetApp/Resources/world-regions.json", "text.json")
+province_resource = file("Sources/LinnetApp/Resources/world-provinces.json", "text.json")
+translations = file("Sources/LinnetApp/Resources/Translations.json", "text.json")
+app_icon = file("Sources/LinnetApp/Resources/AppIcon.icon", "folder.iconcomposer.icon")
+navigation_icons = file("Sources/LinnetApp/Resources/NavigationIcons.xcassets", "folder.assetcatalog")
+lucide_license = file("Sources/LinnetApp/Resources/Lucide-LICENSE.txt", "text")
+avilist_resource = file("Sources/LinnetApp/Resources/avilist-iucn.json", "text.json")
+region_resource = file("Sources/LinnetApp/Resources/region-species.json", "text.json")
+avilist_license = file("Sources/LinnetApp/Resources/AviList-LICENSE.txt", "text")
+birdtrace_license = file("Sources/LinnetApp/Resources/BirdTrace-LICENSE.txt", "text")
+sparkle_license = file("Sources/LinnetApp/Resources/Sparkle-LICENSE.txt", "text")
+info = file("Sources/LinnetApp/Resources/Info.plist", "text.plist.xml")
+app_group = add("app-group", "PBXGroup", children=app_sources + [resources, map_resource, province_resource, translations, app_icon, navigation_icons, lucide_license, avilist_resource, region_resource, avilist_license, birdtrace_license, sparkle_license, info], name="LinnetApp", sourceTree="<group>")
+core_group = add("core-group", "PBXGroup", children=core_sources, name="LinnetCore", sourceTree="<group>")
 test_group = add("test-group", "PBXGroup", children=test_sources + presentation_sources, name="Tests", sourceTree="<group>")
 docs = [file(name, "net.daringfireball.markdown") for name in
         ["README.md", "CHANGELOG.md", "Docs/ARCHITECTURE.md", "Docs/DATA_MODEL.md", "Docs/UI_DESIGN_SYSTEM.md", "Docs/MAP_DATA.md"]]
@@ -133,7 +133,7 @@ project_configs = configurations("project", {
    {"DEBUG_INFORMATION_FORMAT": "dwarf-with-dsym", "SWIFT_OPTIMIZATION_LEVEL": "-O"})
 app_configs = configurations("app", {
     "PRODUCT_NAME": "Linnet", "PRODUCT_BUNDLE_IDENTIFIER": "org.natureatlasstudio.mac",
-    "INFOPLIST_FILE": "Sources/NatureAtlasApp/Resources/Info.plist", "GENERATE_INFOPLIST_FILE": "NO",
+    "INFOPLIST_FILE": "Sources/LinnetApp/Resources/Info.plist", "GENERATE_INFOPLIST_FILE": "NO",
     "ENABLE_APP_SANDBOX": "NO", "ENABLE_HARDENED_RUNTIME": "YES",
     "LD_RUNPATH_SEARCH_PATHS": ["$(inherited)", "@executable_path/../Frameworks"],
     "COMBINE_HIDPI_IMAGES": "YES", "SWIFT_EMIT_LOC_STRINGS": "NO",
@@ -148,19 +148,19 @@ tests_configs = configurations("test", {
 })
 app_target = add("app-target", "PBXNativeTarget", buildConfigurationList=app_configs,
                  buildPhases=[app_source_phase, app_framework_phase, resource_phase, bird_model_phase], buildRules=[], dependencies=[],
-                 name="NatureAtlasStudio", packageProductDependencies=[core_product, sparkle_product],
+                 name="Linnet", packageProductDependencies=[core_product, sparkle_product],
                  productName="Linnet", productReference=app_product, productType="com.apple.product-type.application")
 test_target = add("tests-target", "PBXNativeTarget", buildConfigurationList=tests_configs,
                   buildPhases=[tests_source_phase, tests_framework_phase], buildRules=[], dependencies=[],
-                  name="NatureAtlasCoreTests", packageProductDependencies=[core_product],
-                  productName="NatureAtlasCoreTests", productReference=tests_product, productType="com.apple.product-type.bundle.unit-test")
+                  name="LinnetCoreTests", packageProductDependencies=[core_product],
+                  productName="LinnetCoreTests", productReference=tests_product, productType="com.apple.product-type.bundle.unit-test")
 presentation_configs = configurations("presentation-test", {
     "PRODUCT_NAME": "$(TARGET_NAME)", "PRODUCT_BUNDLE_IDENTIFIER": "org.natureatlasstudio.presentationtests",
     "GENERATE_INFOPLIST_FILE": "YES", "LD_RUNPATH_SEARCH_PATHS": ["$(inherited)", "@loader_path/../Frameworks"],
 })
 presentation_target = add("presentation-target", "PBXNativeTarget", buildConfigurationList=presentation_configs,
                           buildPhases=[presentation_phase, presentation_frameworks], buildRules=[], dependencies=[],
-                          name="NatureAtlasPresentationTests", packageProductDependencies=[core_product], productName="NatureAtlasPresentationTests",
+                          name="LinnetPresentationTests", packageProductDependencies=[core_product], productName="LinnetPresentationTests",
                           productReference=presentation_product, productType="com.apple.product-type.bundle.unit-test")
 project = add("project", "PBXProject", attributes={
     "BuildIndependentTargetsInParallel": "YES", "LastSwiftUpdateCheck": "2700", "LastUpgradeCheck": "2700",
@@ -168,7 +168,7 @@ project = add("project", "PBXProject", attributes={
 }, buildConfigurationList=project_configs, compatibilityVersion="Xcode 14.0", developmentRegion="zh-Hans",
    hasScannedForEncodings="0", knownRegions=["zh-Hans", "en", "ja", "Base"], mainGroup=root_group,
    packageReferences=[package, sparkle], productRefGroup=products_group, projectDirPath="", projectRoot="", targets=[app_target, test_target, presentation_target])
-project_path = ROOT / "NatureAtlasStudio.xcodeproj"
+project_path = ROOT / "Linnet.xcodeproj"
 project_path.mkdir(exist_ok=True)
 (project_path / "project.pbxproj").write_text("// !$*UTF8*$!\n" + render({
     "archiveVersion": "1", "classes": {}, "objectVersion": "56", "objects": objects, "rootObject": project
@@ -176,12 +176,12 @@ project_path.mkdir(exist_ok=True)
 
 
 def buildable(target, name, product):
-    return f'<BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="{target}" BuildableName="{product}" BlueprintName="{name}" ReferencedContainer="container:NatureAtlasStudio.xcodeproj"/>'
+    return f'<BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="{target}" BuildableName="{product}" BlueprintName="{name}" ReferencedContainer="container:Linnet.xcodeproj"/>'
 
 
-app_ref = buildable(app_target, "NatureAtlasStudio", "Linnet.app")
-test_ref = buildable(test_target, "NatureAtlasCoreTests", "NatureAtlasCoreTests.xctest")
-presentation_ref = buildable(presentation_target, "NatureAtlasPresentationTests", "NatureAtlasPresentationTests.xctest")
+app_ref = buildable(app_target, "Linnet", "Linnet.app")
+test_ref = buildable(test_target, "LinnetCoreTests", "LinnetCoreTests.xctest")
+presentation_ref = buildable(presentation_target, "LinnetPresentationTests", "LinnetPresentationTests.xctest")
 scheme = f'''<?xml version="1.0" encoding="UTF-8"?>
 <Scheme LastUpgradeVersion="2700" version="1.3">
   <BuildAction parallelizeBuildables="YES" buildImplicitDependencies="YES">
@@ -195,7 +195,7 @@ scheme = f'''<?xml version="1.0" encoding="UTF-8"?>
   <LaunchAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.IDEFoundation.Launcher.LLDB" launchStyle="0" useCustomWorkingDirectory="NO" ignoresPersistentStateOnLaunch="NO" debugDocumentVersioning="YES" debugServiceExtension="internal" allowLocationSimulation="YES">
     <BuildableProductRunnable runnableDebuggingMode="0">{app_ref}</BuildableProductRunnable>
     <EnvironmentVariables>
-      <EnvironmentVariable key="NATURE_ATLAS_LIBRARY_PATH" value="$(SRCROOT)/LocalLibraries/XcodeRun" isEnabled="YES"/>
+      <EnvironmentVariable key="LINNET_LIBRARY_PATH" value="$(SRCROOT)/LocalLibraries/XcodeRun" isEnabled="YES"/>
     </EnvironmentVariables>
   </LaunchAction>
   <ProfileAction buildConfiguration="Release" shouldUseLaunchSchemeArgsEnv="YES" savedToolIdentifier="" useCustomWorkingDirectory="NO" debugDocumentVersioning="YES">
@@ -207,5 +207,5 @@ scheme = f'''<?xml version="1.0" encoding="UTF-8"?>
 '''
 scheme_path = project_path / "xcshareddata/xcschemes"
 scheme_path.mkdir(parents=True, exist_ok=True)
-(scheme_path / "NatureAtlasStudio.xcscheme").write_text(scheme)
+(scheme_path / "Linnet.xcscheme").write_text(scheme)
 print(f"Generated {project_path.name}: {len(app_paths)} app sources, {len(test_paths)} core test sources.")

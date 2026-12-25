@@ -11,7 +11,7 @@ import shutil
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "ThirdParty/Lucide"
-RESOURCES = ROOT / "Sources/NatureAtlasApp/Resources"
+RESOURCES = ROOT / "Sources/LinnetApp/Resources"
 ASSETS = RESOURCES / "NavigationIcons.xcassets"
 ICONS = {
     "house": "NavHouse", "bird": "NavBird", "calendar-days": "NavCalendarDays",

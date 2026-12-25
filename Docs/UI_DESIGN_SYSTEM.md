@@ -1,6 +1,6 @@
 # Linnet 设计规范
 
-全 App 只用这一套，换页面不换风格。这份只写原则和通用组件。要改规范，先改文档再改代码。数值定义在 `Sources/NatureAtlasApp/Features/Shared/AtlasStyle.swift`，文档里写常量名、不抄数字的地方以代码为准。
+全 App 只用这一套，换页面不换风格。这份只写原则和通用组件。要改规范，先改文档再改代码。数值定义在 `Sources/LinnetApp/Features/Shared/AtlasStyle.swift`，文档里写常量名、不抄数字的地方以代码为准。
 
 ## 原则
 

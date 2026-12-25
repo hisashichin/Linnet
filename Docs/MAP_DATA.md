@@ -8,7 +8,7 @@ App 自带国家与省级轮廓，离线绘制，用在三处：出行页的地�
 
 数据来自 [Natural Earth 1:50m admin-0 map units](https://github.com/nvkelso/natural-earth-vector/blob/master/geojson/ne_50m_admin_0_map_units.geojson)，属于 [官方 50m cultural vectors](https://www.naturalearthdata.com/downloads/50m-cultural-vectors/)。[Natural Earth 使用条款](https://www.naturalearthdata.com/about/terms-of-use/)将其置于公共领域。边界按该数据集绘制，不能用于精确测绘、街道或导航。
 
-2026-10-23 下载原始 GeoJSON，保留多边形、岛屿与内部孔洞，坐标取五位小数。按 `ISO_A2_EH` 合并同代码 map units，未提供有效代码的单元保留独立 NE 标识。界面地区名称使用系统本地化名称。`Scripts/prepare_map_data.py` 可从下载文件重新生成 `Sources/NatureAtlasApp/Resources/world-regions.json`；正常构建与运行无下载步骤。
+2026-10-23 下载原始 GeoJSON，保留多边形、岛屿与内部孔洞，坐标取五位小数。按 `ISO_A2_EH` 合并同代码 map units，未提供有效代码的单元保留独立 NE 标识。界面地区名称使用系统本地化名称。`Scripts/prepare_map_data.py` 可从下载文件重新生成 `Sources/LinnetApp/Resources/world-regions.json`；正常构建与运行无下载步骤。
 
 | 项目 | 数值 |
 | --- | --- |

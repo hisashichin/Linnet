@@ -2,9 +2,9 @@
 
 English · [简体中文](ARCHITECTURE.zh-CN.md)
 
-There are two layers: `NatureAtlasCore`, a Swift package with the data and the logic, and `NatureAtlasApp`, the interface in SwiftUI and AppKit. The app depends on the core. The core imports neither SwiftUI nor AppKit and has no third-party dependencies, only system frameworks such as Foundation, SQLite, ImageIO, CryptoKit, Core ML and Vision. The app adds one dependency, Sparkle, to update itself.
+There are two layers: `LinnetCore`, a Swift package with the data and the logic, and `LinnetApp`, the interface in SwiftUI and AppKit. The app depends on the core. The core imports neither SwiftUI nor AppKit and has no third-party dependencies, only system frameworks such as Foundation, SQLite, ImageIO, CryptoKit, Core ML and Vision. The app adds one dependency, Sparkle, to update itself.
 
-The code keeps the app's former name, Nature Atlas Studio.
+The app was called Nature Atlas Studio at first. Its bundle identifier and the folder of its library still carry that name, so that libraries and keys stay where they are.
 
 ```text
 SwiftUI pages (Features/<page>)
@@ -31,7 +31,7 @@ SwiftUI pages (Features/<page>)
 
 ## Structure of the app
 
-- `App/`: `NatureAtlasStudioApp` (entry), `AppModel` and its extensions, `AtlasCommands` (menus and shortcuts), `EBirdKeychain` (the eBird key is kept in the keychain only), `IUCNSync`, `EBirdReleaseWatch`, `L10n`, `LibraryPreferences`.
+- `App/`: `LinnetApp` (entry), `AppModel` and its extensions, `AtlasCommands` (menus and shortcuts), `EBirdKeychain` (the eBird key is kept in the keychain only), `IUCNSync`, `EBirdReleaseWatch`, `L10n`, `LibraryPreferences`.
 - `Features/<page>/`: Opening (animation, drawn with Metal), Setup, Dashboard, Outings (with the identification desk and the maps), Species (life list and species pages), Photos (wall, viewer, inspector), Statistics, Organize, Import (eBird import and name mapping), Settings, Update (only `SparkleUpdates.swift` touches Sparkle), Navigation (sidebar and root view), Shared (the design system `AtlasStyle` and common controls).
 - Pages only read originals and records. Everything written goes through AppModel to the core.
 - Preferences such as sorting and folders are in UserDefaults. They belong to the Mac and not to the library.

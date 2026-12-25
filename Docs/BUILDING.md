@@ -10,12 +10,12 @@ xcodebuild -downloadComponent MetalToolchain
 
 ## Run it from Xcode
 
-Open `NatureAtlasStudio.xcodeproj`, choose the scheme `NatureAtlasStudio` and press ⌘R. The project keeps the app's former name. This development copy has its own library in `LocalLibraries/XcodeRun` and does not touch the one you use every day.
+Open `Linnet.xcodeproj`, choose the scheme `Linnet` and press ⌘R. This development copy has its own library in `LocalLibraries/XcodeRun` and does not touch the one you use every day.
 
 ## Build the everyday app
 
 ```sh
-xcodebuild -project NatureAtlasStudio.xcodeproj -scheme NatureAtlasStudio \
+xcodebuild -project Linnet.xcodeproj -scheme Linnet \
   -configuration Release -derivedDataPath .build/xcode build
 ```
 
@@ -50,8 +50,8 @@ After adding or removing Swift files or resources, run `python3 -I Scripts/gener
 
 | Folder | What is in it |
 |---|---|
-| `Sources/NatureAtlasCore` | Data and logic, without SwiftUI or AppKit |
-| `Sources/NatureAtlasApp` | The interface, one folder for each page under `Features/` |
+| `Sources/LinnetCore` | Data and logic, without SwiftUI or AppKit |
+| `Sources/LinnetApp` | The interface, one folder for each page under `Features/` |
 | `Tests` | Tests of both, with made-up data |
 | `Scripts` | The project file, icons, map and AviList data, and the model's conversion |
 | `Docs` | [Architecture](ARCHITECTURE.md); in Chinese also the data model, the design guide and the map data |

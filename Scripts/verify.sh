@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-trap 'zsh Scripts/unregister_builds.sh .build/xcode; python3 -I Scripts/forget_test_settings.py' EXIT
+trap 'zsh Scripts/unregister_builds.sh .build/xcode' EXIT
 
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 export CLANG_MODULE_CACHE_PATH="$PWD/.build/ModuleCache"
@@ -12,8 +12,8 @@ swift test --scratch-path .build/swiftpm \
   --config-path .build/swiftpm-config \
   --security-path .build/swiftpm-security --disable-sandbox
 
-xcodebuild -project NatureAtlasStudio.xcodeproj \
-  -scheme NatureAtlasStudio -configuration Debug \
+xcodebuild -project Linnet.xcodeproj \
+  -scheme Linnet -configuration Debug \
   -destination 'platform=macOS,arch=arm64' \
   -derivedDataPath .build/xcode \
   -clonedSourcePackagesDirPath .build/SourcePackages \
