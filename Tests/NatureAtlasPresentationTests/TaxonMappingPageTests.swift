@@ -32,8 +32,8 @@ final class TaxonMappingPageTests: XCTestCase {
     func testTheSourceIDIsTriedBeforeTheName() {
         let index = NameCheckIndex.build([row("Old name", "abc1", automatic: false, reason: "renamed_since_release")])
         XCTAssertEqual(NameCheckIndex.check(index, name("New name", id: "ABC1"))?.reason, "renamed_since_release")
-        XCTAssertEqual(NameCheckIndex.title("renamed_since_release"), "官方学名已变更")
-        XCTAssertEqual(NameCheckIndex.title("something new"), "需人工核对")
+        XCTAssertEqual(NameCheckIndex.title("renamed_since_release"), "eBird 已更改此学名")
+        XCTAssertEqual(NameCheckIndex.title("something new"), "需人工确认")
     }
 
     func testANewTaxonStartsFromTheShapeOfItsName() {
@@ -50,6 +50,8 @@ final class TaxonMappingPageTests: XCTestCase {
         XCTAssertFalse(TaxonMappingRow.differs(taxon, from: source), "the same name twice is not said")
         source.originalCommonName = "原鸽 (野化家鸽)"
         XCTAssertFalse(TaxonMappingRow.differs(taxon, from: source), "a form in brackets is still the same species name")
+        source.originalCommonName = "カワラバト"; taxon.japaneseName = "カワラバト"; taxon.englishName = "Rock Pigeon"
+        XCTAssertFalse(TaxonMappingRow.differs(taxon, from: source), "a file in another language names the same species")
         var renamed = TaxonMappingFields(source: .ebird, originalScientificName: "Larus ridibundus"); renamed.originalCommonName = "红嘴鸥"
         var current = TaxonFields(scientificName: "Chroicocephalus ridibundus"); current.chineseName = "红嘴鸥"
         XCTAssertTrue(TaxonMappingRow.differs(current, from: renamed), "a species under another scientific name is said")

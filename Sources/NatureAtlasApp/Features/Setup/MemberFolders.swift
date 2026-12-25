@@ -1,11 +1,13 @@
 import Foundation
+import NatureAtlasCore
 
 /// Where a member's photos are kept unless another folder is chosen: 图片/Linnet/名字/Originals and Works.
 enum MemberFolders {
-    /// The raw value is what the pages call it; the folder's own name is English and the same in every language, because
+    /// The title is what the pages call it; the folder's own name is English and the same in every language, because
     /// it is a place on disk that this app and Lightroom find photos by.
     enum Kind: String, CaseIterable {
         case originals = "原片", works = "成片"
+        var title: String { L(text: rawValue) }
         var folderName: String { self == .originals ? "Originals" : "Works" }
     }
 
@@ -33,7 +35,7 @@ enum MemberFolders {
     /// Whether the folder is there already; one that is not is made when the assistant ends.
     static func state(_ url: URL) -> String {
         var isFolder: ObjCBool = false
-        return FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder) && isFolder.boolValue ? "已有文件夹" : "将新建"
+        return FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder) && isFolder.boolValue ? L("已有文件夹") : L("将新建")
     }
     /// "图片 › Linnet › Helen Clark › Originals": the folders as Finder names them, from the home folder or the disk down.
     static func display(_ url: URL) -> String {

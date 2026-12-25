@@ -13,12 +13,13 @@ struct LibraryMaintenanceView: View {
     }
 
     var body: some View {
-        SettingsSheet(title: "备份与恢复", subtitle: "备份和恢复都在新目录中进行，不会覆盖或切换当前资料库", width: panelSize.width, height: panelSize.height) {
+        SettingsSheet(title: L("备份与恢复"), width: panelSize.width, height: panelSize.height) {
             VStack(alignment: .leading, spacing: SettingsMetrics.groupGap) {
                 MaintenanceProgressCard()
                 LibraryBackupGroup { dismiss() }
-                SettingsGroup(title: "完整检查", note: LibraryFullCheckRows.note) { LibraryFullCheckRows() }
-                MaintenanceMessages()
+                MaintenanceMessages(check: false)
+                SettingsGroup(title: L("完整检查"), note: LibraryFullCheckRows.note) { LibraryFullCheckRows() }
+                MaintenanceMessages(check: true)
             }
         } footer: {
             SettingsDoneFooter(disabled: model.isMaintaining) { dismiss() }
@@ -32,12 +33,12 @@ struct MaintenanceProgressCard: View {
     @EnvironmentObject private var model: AppModel
     var body: some View {
         if let progress = model.maintenanceProgress {
-            SettingsGroup(title: "正在进行") {
+            SettingsGroup(title: L("正在进行")) {
                 VStack(alignment: .leading, spacing: 9) {
                     HStack {
-                        Text(progress.stage + " · \(progress.completed) / \(progress.total)").font(AtlasStyle.Scale.body).monospacedDigit()
+                        Text(progress.stage + " · \(progress.completed.grouped) / \(progress.total.grouped)").font(AtlasStyle.Scale.body).monospacedDigit()
                         Spacer()
-                        if model.isMaintaining { Button("取消") { model.cancelMaintenance() }.buttonStyle(SettingsButtonStyle()) }
+                        if model.isMaintaining { Button(L("取消")) { model.cancelMaintenance() }.buttonStyle(SettingsButtonStyle()) }
                     }
                     Text(progress.filename).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).lineLimit(1).truncationMode(.middle)
                     GeometryReader { proxy in
@@ -54,12 +55,14 @@ struct MaintenanceProgressCard: View {
     }
 }
 
-/// What the last backup, restore or check said, and why one failed.
+/// What the last backup, restore or check said, and why one failed, right under the card it was started from: at the
+/// foot of the page a refused backup was out of sight.
 struct MaintenanceMessages: View {
     @EnvironmentObject private var model: AppModel
+    let check: Bool
     var body: some View {
-        if let error = model.maintenanceError { SettingsError(text: error) }
-        if let message = model.maintenanceMessage {
+        if model.maintenanceIsCheck == check, let error = model.maintenanceError { SettingsError(text: error) }
+        if model.maintenanceIsCheck == check, let message = model.maintenanceMessage {
             Text(message).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).textSelection(.enabled)
         }
     }
@@ -71,40 +74,45 @@ struct LibraryBackupGroup: View {
     @EnvironmentObject private var model: AppModel
     /// Called once the restored library is open (a window showing this closes).
     var opened: () -> Void = {}
+    /// What a backup holds. Works kept in the works folder are not in it: "0 张成片" read as if they were lost.
+    private static func contents(_ backup: BackupInspection) -> String {
+        (backup.readyPhotos > 0 ? L("\(backup.readyPhotos) 张成片 · ") : "") + L("\(backup.fileCount) 个文件 · ") + ByteCountFormatter.string(fromByteCount: backup.totalBytes, countStyle: .file)
+    }
+
     var body: some View {
-        SettingsGroup(title: "备份", note: "备份与恢复都写入新目录，不会覆盖或切换当前资料库。") {
-            SettingsRow(title: "创建完整备份", detail: "将数据库、资料库中的成片、导入记录和缩略图保存到新目录；成片文件夹与原片不在其中") {
-                Button("创建备份…") { Task { await model.chooseBackupDestination() } }.buttonStyle(SettingsButtonStyle()).disabled(model.isBusy)
+        SettingsGroup(title: L("备份")) {
+            SettingsRow(title: L("创建完整备份"), detail: L("不含原片和成片文件夹，需另行备份")) {
+                Button(L("创建备份…")) { Task { await model.chooseBackupDestination() } }.buttonStyle(SettingsButtonStyle()).disabled(model.isBusy)
                     .accessibilityIdentifier("settings.library.backup")
             }
             if let backup = model.createdBackup {
                 SettingsDivider()
-                SettingsRow(title: "已创建备份",
-                            detail: "\(backup.readyPhotos) 张已校验的成片 · \(backup.fileCount) 个文件 · " + ByteCountFormatter.string(fromByteCount: backup.totalBytes, countStyle: .file)) {
-                    if backup.photoIssues.isEmpty { SettingsStatus(text: "完成") }
-                    Button { model.revealMaintenanceResult(backup.root) } label: { SettingsIconLabel(title: "在 Finder 中显示", symbol: "folder") }
+                SettingsRow(title: L("已创建备份"),
+                            detail: Self.contents(backup)) {
+                    if backup.photoIssues.isEmpty { SettingsStatus(text: L("完成")) }
+                    Button { model.revealMaintenanceResult(backup.root) } label: { SettingsIconLabel(title: L("在 Finder 中显示"), symbol: "folder") }
                         .buttonStyle(SettingsButtonStyle()).disabled(model.isMaintaining)
                 }
                 LibraryPhotoIssues(issues: backup.photoIssues)
             }
             SettingsDivider()
-            SettingsRow(title: "从备份恢复", detail: "先检查备份内容（备份时间、成片数量），再恢复到新目录") {
-                Button("选择备份…") { Task { await model.chooseBackupToInspect() } }.buttonStyle(SettingsButtonStyle()).disabled(model.isBusy)
+            SettingsRow(title: L("从备份恢复"), detail: L("恢复到新文件夹，当前资料库不变")) {
+                Button(L("选择备份…")) { Task { await model.chooseBackupToInspect() } }.buttonStyle(SettingsButtonStyle()).disabled(model.isBusy)
                     .accessibilityIdentifier("settings.library.restore")
             }
             if let backup = model.backupInspection {
                 SettingsDivider()
-                SettingsRow(title: "备份于 " + OutingText.fullTime(backup.createdAt),
-                            detail: "\(backup.readyPhotos) 张成片 · 资料库 \(backup.libraryID.uuidString.prefix(8))") {
-                    Button("恢复到新目录…") { Task { await model.chooseRestoreDestination() } }.buttonStyle(SettingsButtonStyle()).disabled(model.isBusy)
+                SettingsRow(title: L("备份于 ") + OutingText.fullTime(backup.createdAt),
+                            detail: Self.contents(backup)) {
+                    Button(L("恢复到新文件夹…")) { Task { await model.chooseRestoreDestination() } }.buttonStyle(SettingsButtonStyle()).disabled(model.isBusy)
                 }
                 LibraryPhotoIssues(issues: backup.photoIssues)
             }
             if let restored = model.restoredLibrary {
                 SettingsDivider()
-                SettingsRow(title: "已恢复", detail: "\(restored.readyPhotos) 张成片 · \(restored.verifiedFiles) 个文件已校验") {
-                    SettingsStatus(text: "完成")
-                    Button("打开恢复的资料库") {
+                SettingsRow(title: L("已恢复"), detail: (restored.readyPhotos > 0 ? L("\(restored.readyPhotos) 张成片 · ") : "") + L("\(restored.verifiedFiles) 个文件已校验")) {
+                    SettingsStatus(text: L("完成"))
+                    Button(L("打开恢复的资料库")) {
                         Task {
                             await model.openRestoredLibrary()
                             if model.snapshot?.root.standardizedFileURL == restored.root.standardizedFileURL { opened() }
@@ -120,17 +128,17 @@ struct LibraryBackupGroup: View {
 /// 完整检查: the database and every work's content against its fingerprint, with the result and any problems under it.
 struct LibraryFullCheckRows: View {
     @EnvironmentObject private var model: AppModel
-    static let note = "检查只读取，不修改或删除任何记录。成片文件夹中的照片也逐张核对；找不到的成片放回成片文件夹后，扫描时按内容自动对上。"
+    static var note: String { L("检查不会修改或删除任何内容。") }
     var body: some View {
-        SettingsRow(title: "完整检查", detail: model.verification.map(summary) ?? "在快速检查之外逐张核对成片内容 · 照片多时需数分钟",
-                    detailColor: model.verification?.isHealthy == false ? AtlasStyle.Palette.amberText : AtlasStyle.Palette.soft) {
-            if model.verification?.isHealthy == true { SettingsStatus(text: "通过") }
-            Button("开始检查") { model.runVerification() }.buttonStyle(SettingsButtonStyle()).disabled(model.isBusy)
+        SettingsRow(title: L("完整检查"), detail: model.verification.map(summary) ?? L("另逐张核对成片文件 · 照片较多时需数分钟"),
+                    detailColor: model.verification?.isHealthy == false ? AtlasStyle.Palette.red : AtlasStyle.Palette.soft) {
+            if model.verification?.isHealthy == true { SettingsStatus(text: L("通过")) }
+            Button(L("开始检查")) { model.runVerification() }.buttonStyle(SettingsButtonStyle()).disabled(model.isBusy)
                 .accessibilityIdentifier("settings.library.fullCheck")
         }
         if let report = model.verification, report.databaseMessages != ["ok"] || !report.issues.isEmpty {
             SettingsDivider()
-            SettingsDisclosure(title: "问题明细", detail: "\(report.issueCount) 项") {
+            SettingsDisclosure(title: L("问题明细"), detail: L("\(report.issueCount) 项")) {
                 VStack(alignment: .leading, spacing: 8) {
                     if report.databaseMessages != ["ok"] {
                         Text(report.databaseMessages.joined(separator: "\n")).font(AtlasStyle.Scale.supporting.monospaced()).textSelection(.enabled)
@@ -143,7 +151,7 @@ struct LibraryFullCheckRows: View {
                         .textSelection(.enabled)
                     }
                     if report.issueCount > report.issues.count {
-                        Text("仅显示前 \(report.issues.count) 项。").font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
+                        Text(L("仅显示前 \(report.issues.count) 项。")).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
                     }
                 }
             }
@@ -151,8 +159,8 @@ struct LibraryFullCheckRows: View {
     }
     /// "已核对 57 张 · 文件问题 0 项 · 记录关联问题 0 项"
     private func summary(_ report: LibraryVerification) -> String {
-        "已核对 \(report.checkedPhotos) 张 · 待导入 \(report.pendingPhotos) 张 · 文件问题 \(report.issueCount) 项 · 记录关联问题 \(report.foreignKeyErrors) 项"
-            + (report.unregisteredPhotoFiles > 0 ? " · 另有 \(report.unregisteredPhotoFiles) 个未登记文件（保留在完整备份中）" : "")
+        L("已核对 \(report.checkedPhotos) 张 · 待导入 \(report.pendingPhotos) 张 · 文件问题 \(report.issueCount) 项 · 记录关联问题 \(report.foreignKeyErrors) 项")
+            + (report.unregisteredPhotoFiles > 0 ? L(" · 另有 \(report.unregisteredPhotoFiles) 个未登记文件（保留在完整备份中）") : "")
     }
 }
 
@@ -162,11 +170,12 @@ struct LibraryPhotoIssues: View {
     var body: some View {
         if !issues.isEmpty {
             SettingsDivider()
-            SettingsDisclosure(title: "缺失或损坏的成片", detail: "\(issues.count) 张") {
+            SettingsDisclosure(title: L("缺失或损坏的成片"), detail: L("\(issues.count) 张")) {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(issues.prefix(200)) { issue in
-                        Text(issue.relativePath + " · " + issue.reason).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.amberText).textSelection(.enabled)
+                        Text(issue.relativePath + " · " + issue.reason).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.red).textSelection(.enabled)
                     }
+                    if issues.count > 200 { Text(L("仅显示前 \(200) 项。")).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft) }
                 }
             }
         }

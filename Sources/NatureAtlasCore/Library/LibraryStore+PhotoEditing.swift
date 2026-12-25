@@ -23,19 +23,19 @@ extension LibraryStore {
     @discardableResult
     public func editPhotos(_ targets: [PhotoEditToken], edit: PhotoEdit) throws -> Int {
         guard !targets.isEmpty, targets.count <= 500, Set(targets.map(\.photoID)).count == targets.count else {
-            throw PhotoEditingError.invalid("每批请选择 1–500 张不同照片。")
+            throw PhotoEditingError.invalid(L("每批请选择 1–500 张不同照片。"))
         }
         guard !edit.isEmpty, edit.taxa.count <= 100,
               Set(edit.taxa.map(\.taxonID)).count == edit.taxa.count,
               edit.addObservations.isDisjoint(with: edit.removeObservations),
               edit.addObservations.count + edit.removeObservations.count <= 500 else {
-            throw PhotoEditingError.invalid("请选择修改内容；同一关联不能同时添加和移除。")
+            throw PhotoEditingError.invalid(L("请选择要修改的项目。"))
         }
         guard edit.title.applying(to: "").count <= 500, edit.description.applying(to: "").count <= 50_000 else {
-            throw PhotoEditingError.invalid("标题限 500 字，描述限 50,000 字。")
+            throw PhotoEditingError.invalid(L("标题限 500 字，描述限 50,000 字。"))
         }
         if case .set(let value?) = edit.correctedCaptureLocal {
-            guard (try? DataValidation.localTimestamp(value)) != nil else { throw PhotoEditingError.invalid("拍摄时间须为 yyyy-MM-ddTHH:mm:ss。") }
+            guard (try? DataValidation.localTimestamp(value)) != nil else { throw PhotoEditingError.invalid(L("拍摄时间须为 yyyy-MM-ddTHH:mm:ss。")) }
         }
         let db = try connection()
         return try DataValidation.translateConstraints {
@@ -44,25 +44,35 @@ extension LibraryStore {
                 let photos = try targets.map { token -> Photo in
                     let photo = try ArchiveRepository.record(PhotoFields.self, id: token.photoID, in: db)
                     guard try photoEditToken(photo, database: db) == token else { throw PhotoEditingError.stale }
-                    guard photo.fields.fileState == .ready else { throw PhotoEditingError.invalid("只能编辑已完成导入的照片。") }
+                    guard photo.fields.fileState == .ready else { throw PhotoEditingError.invalid(L("只能编辑已完成导入的照片。")) }
                     if photo.fields.mediaRole == .externalReference && (edit.photographerID.isChanged || edit.personalRepresentative.applying(to: false) || !edit.addObservations.isEmpty) {
-                        throw PhotoEditingError.invalid("所选包含外部参考图片，不能指定个人摄影师、个人代表作或观察证据。请调整选择后重试。")
+                        throw PhotoEditingError.invalid(L("所选包含外部参考图片，不能更改成员或关联观察记录。"))
+                    }
+                    // A folder work is looked for in its photographer's works folder: given to another, its file is not found.
+                    if case .set(let person) = edit.photographerID, photo.fields.storage == .folder, photo.fields.photographerPersonID != person {
+                        throw PhotoEditingError.invalid(L("照片在成员的成片文件夹中，不能更改成员。"))
                     }
                     return photo
                 }
                 if case .set(let id) = edit.photographerID {
                     guard try ConfigurationRepository.people(db).contains(where: { $0.id == id && $0.isActive }) else {
-                        throw PhotoEditingError.invalid("请选择有效的摄影师。")
+                        throw PhotoEditingError.invalid(L("请选择成员。"))
                     }
                 }
                 if case .set(let id?) = edit.cameraDeviceID {
                     guard try ConfigurationRepository.cameras(db).contains(where: { $0.id == id && $0.isActive }) else {
-                        throw PhotoEditingError.invalid("请选择有效的设备。")
+                        throw PhotoEditingError.invalid(L("请选择相机。"))
                     }
                 }
                 for change in edit.taxa { _ = try ArchiveRepository.record(TaxonFields.self, id: change.taxonID, in: db) }
                 for id in edit.addObservations { _ = try ArchiveRepository.record(ObservationFields.self, id: id, in: db) }
                 for photo in photos {
+                    if edit.replacesTaxa {
+                        let named = Set(edit.taxa.map(\.taxonID))
+                        for row in try db.query("SELECT taxon_id FROM photo_taxa WHERE photo_id=? AND deleted_at IS NULL", [.text(photo.id.uuidString)]) where try !named.contains(row.uuid("taxon_id")) {
+                            try removePhotoLink(table: "photo_taxa", column: "taxon_id", photoID: photo.id, targetID: row.uuid("taxon_id"), database: db)
+                        }
+                    }
                     for change in edit.taxa {
                         switch change {
                         case .identify(let id, let status):
@@ -100,7 +110,7 @@ extension LibraryStore {
                     fields.correctedOffsetMinutes = edit.correctedOffsetMinutes.applying(to: fields.correctedOffsetMinutes)
                     if fields.correctedCaptureLocal == nil { fields.correctedOffsetMinutes = nil }
                     do { try DataValidation.offset(fields.correctedOffsetMinutes, timePresent: fields.correctedCaptureLocal != nil) }
-                    catch { throw PhotoEditingError.invalid("时区偏移须为 −840 至 840 分钟。") }
+                    catch { throw PhotoEditingError.invalid(L("时区偏移须为 −840 至 840 分钟。")) }
                     fields.cameraDeviceID = edit.cameraDeviceID.applying(to: fields.cameraDeviceID)
                     fields.identificationStatus = try photoIdentificationStatus(photoID: photo.id, database: db)
                     _ = try updateImportedFields(fields, id: photo.id, revision: photo.metadata.revision, database: db)
@@ -112,6 +122,52 @@ extension LibraryStore {
         }
     }
 
+    /// Gives photos a species: in place of the ones they have, or beside them for a photo with several birds in it.
+    public func identifyPhotos(_ targets: [PhotoEditToken], as taxonID: UUID, status: AssociationStatus = .confirmed, keepingOthers: Bool) throws -> PhotoIdentification {
+        let db = try connection()
+        var before: [UUID: PhotoIdentification.Before] = [:]
+        for target in targets { before[target.photoID] = try .init(links: photoLinks(target.photoID, database: db), isNonBird: isMarkedNonBird(target.photoID, database: db)) }
+        var edit = PhotoEdit(); edit.taxa = [.identify(taxonID, status)]; edit.replacesTaxa = !keepingOthers
+        try editPhotos(targets, edit: edit)
+        let tokens = try targets.map { try photoEditToken(ArchiveRepository.record(PhotoFields.self, id: $0.photoID, in: db), database: db) }
+        return PhotoIdentification(tokens: tokens, before: before)
+    }
+
+    /// Puts the species, the covers and the "not a bird" marks back as they were; all of it, or none when a photo changed since.
+    public func undoIdentification(_ done: PhotoIdentification) throws {
+        let db = try connection()
+        try DataValidation.translateConstraints {
+            try db.transaction {
+                for token in done.tokens {
+                    let photo = try ArchiveRepository.record(PhotoFields.self, id: token.photoID, in: db)
+                    guard try photoEditToken(photo, database: db) == token, let before = done.before[token.photoID] else { throw PhotoEditingError.stale }
+                    let kept = Set(before.links.map(\.fields.taxonID))
+                    for link in try photoLinks(photo.id, database: db) where !kept.contains(link.fields.taxonID) {
+                        try removePhotoLink(table: "photo_taxa", column: "taxon_id", photoID: photo.id, targetID: link.fields.taxonID, database: db)
+                    }
+                    for link in before.links {
+                        var fields = link.fields
+                        // Another photo may have been made the cover meanwhile: that one stays.
+                        if fields.isRepresentative, try !db.query("SELECT 1 FROM photo_taxa WHERE taxon_id=? AND photo_id!=? AND is_representative=1 AND deleted_at IS NULL", [.text(fields.taxonID.uuidString), .text(photo.id.uuidString)]).isEmpty { fields.isRepresentative = false }
+                        let back = try revivePhotoLink(fields, keys: ["photo_id", "taxon_id"], database: db)
+                        try keepInheritance(link: link.id, was: link.metadata.revision, now: back.metadata.revision, database: db)
+                    }
+                    if before.isNonBird { try db.execute("INSERT OR IGNORE INTO photo_non_birds (photo_id, marked_at) VALUES (?, ?)", [.text(photo.id.uuidString), .text(RecordTimestamp.encode(Date()))]) }
+                    var fields = photo.fields
+                    fields.identificationStatus = try photoIdentificationStatus(photoID: photo.id, database: db)
+                    _ = try updateImportedFields(fields, id: photo.id, revision: photo.metadata.revision, database: db)
+                }
+            }
+        }
+    }
+    private func photoLinks(_ photoID: UUID, database db: SQLiteConnection) throws -> [PhotoTaxon] {
+        try db.query("SELECT * FROM photo_taxa WHERE photo_id=? AND deleted_at IS NULL ORDER BY id", [.text(photoID.uuidString)]).map { try ArchiveRepository.decode(PhotoTaxonFields.self, $0) }
+    }
+
+    /// The photo marked as a species' cover, if any: one for the whole library, whoever took it.
+    public func markedSpeciesCover(taxonID: UUID) throws -> UUID? {
+        try connection().query("SELECT photo_id FROM photo_taxa WHERE taxon_id=? AND is_representative=1 AND deleted_at IS NULL", [.text(taxonID.uuidString)]).first?.uuid("photo_id")
+    }
     /// Only a ready personal photo with a confirmed Taxon link may be a species cover.
     public func setSpeciesCover(taxonID: UUID, photoID: UUID?, expectedCoverStamp: String) throws {
         let db = try connection()
@@ -124,7 +180,7 @@ extension LibraryStore {
                     let photo = try ArchiveRepository.record(PhotoFields.self, id: photoID, in: db)
                     guard photo.fields.mediaRole == .personal, photo.fields.fileState == .ready,
                           let row = try db.query("SELECT * FROM photo_taxa WHERE photo_id=? AND taxon_id=? AND status='confirmed' AND deleted_at IS NULL", [.text(photoID.uuidString), .text(taxonID.uuidString)]).first else {
-                        throw PhotoEditingError.invalid("封面须为已确认该物种的成片。")
+                        throw PhotoEditingError.invalid(L("封面须为已确认该物种的成片。"))
                     }
                     link = try ArchiveRepository.decode(PhotoTaxonFields.self, row)
                 }

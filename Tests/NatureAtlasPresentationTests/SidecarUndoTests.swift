@@ -105,17 +105,40 @@ import XCTest
         // The sidecar goes while the page is open.
         let away = base.appendingPathComponent("away"); try manager.moveItem(at: card.appendingPathComponent("DSC_1.xmp"), to: away)
         var done = try await run()
-        XCTAssertEqual(done.summary, "已复制原片 2 张 · 1 个 .xmp 未能复制，再次添加这些原片可补上"); XCTAssertEqual(done.record?.originals.count, 2)
+        XCTAssertEqual(done.summary, "已复制原片 2 张 · 1 个 .xmp 未能复制，重新添加这些原片即可补全"); XCTAssertEqual(done.record?.originals.count, 2)
         try manager.moveItem(at: away, to: card.appendingPathComponent("DSC_1.xmp"))
         await app.offerPhotoCopy([card], kind: .originals)
         XCTAssertEqual(copy.pending?.onlySidecars, true); XCTAssertEqual(copy.pending?.amount, "1 个 .xmp"); XCTAssertEqual(copy.pending?.alreadyIn, 2)
         done = try await run()
-        XCTAssertEqual(done.summary, "已补上 1 个 .xmp"); XCTAssertNil(done.record)
+        XCTAssertEqual(done.summary, "已补全 1 个 .xmp"); XCTAssertNil(done.record)
         let day = try XCTUnwrap(try manager.contentsOfDirectory(atPath: root.path).first)
         XCTAssertEqual(Set(try manager.contentsOfDirectory(atPath: root.appendingPathComponent(day).path)), ["DSC_1.NEF", "DSC_2.NEF", "DSC_1.xmp"])
         // A third time there is nothing to do, and that is all that is said.
         await app.offerPhotoCopy([card], kind: .originals)
-        XCTAssertNil(copy.pending); XCTAssertEqual(copy.notice, "这 2 张照片都已添加过，无需再复制。")
+        XCTAssertNil(copy.pending); XCTAssertEqual(copy.notice, "此 2 张照片均已添加过，无需再次添加。")
+        try await app.workspace.close()
+    }
+
+    /// 移动: said on the page and remembered, done on the same disk without the Trash, and kept in the record.
+    func testMovingOriginalsLeavesNothingBehindAndSaysSo() async throws {
+        let manager = FileManager.default, base = TestFolder.url.appendingPathComponent("Atlas-Moving-" + UUID().uuidString)
+        let from = base.appendingPathComponent("下载"), root = base.appendingPathComponent("原片"); try manager.createDirectory(at: from, withIntermediateDirectories: true)
+        let app = AppModel(); await app.activateWithFamily(base.appendingPathComponent("Library"))
+        let person = try XCTUnwrap(app.addingPersonID), key = OutingsModel.originalsKey(library: app.snapshot?.manifest.libraryID, person: person), copy = PhotoCopyStatus.shared, choice = PhotoCopyStatus.movesKey(true)
+        UserDefaults.standard.set(root.path, forKey: key); UserDefaults.standard.removeObject(forKey: choice)
+        defer { for key in [key, choice] { UserDefaults.standard.removeObject(forKey: key) }; copy.pending = nil; copy.run = nil; try? manager.removeItem(at: base) }
+        for name in ["DSC_1.NEF", "DSC_2.NEF", "DSC_2.xmp"] { try Data(name.utf8).write(to: from.appendingPathComponent(name)) }
+        await app.offerPhotoCopy([from], kind: .originals)
+        XCTAssertEqual(copy.pending?.moves, false, "copying until told otherwise"); XCTAssertEqual(copy.pending?.places, [.sameDisk])
+        copy.choose(moving: true); XCTAssertEqual(copy.pending?.moves, true)
+        app.startPendingCopy(); XCTAssertEqual(copy.run?.moving, true)
+        for _ in 0..<1000 { if copy.run?.finished == true { break }; try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(copy.run?.summary, "已移动原片 2 张"); XCTAssertEqual(copy.run?.record?.moved, true); XCTAssertTrue(copy.run?.record?.detail.hasPrefix("新增 2 张 · 移至原片文件夹 · ") == true)
+        XCTAssertEqual(try manager.contentsOfDirectory(atPath: from.path), [])
+        // The next time it is chosen already; photos in a photo folder are only copied, whatever was chosen.
+        try Data("three".utf8).write(to: from.appendingPathComponent("DSC_3.NEF")); await app.offerPhotoCopy([from], kind: .originals); XCTAssertEqual(copy.pending?.moves, true)
+        let day = root.appendingPathComponent("elsewhere"); try manager.createDirectory(at: day, withIntermediateDirectories: true); try Data("four".utf8).write(to: day.appendingPathComponent("DSC_4.NEF"))
+        await app.offerPhotoCopy([day], kind: .originals); XCTAssertEqual(copy.pending?.moves, false); XCTAssertEqual(copy.pending?.canMove, false)
         try await app.workspace.close()
     }
 }

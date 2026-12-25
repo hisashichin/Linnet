@@ -31,6 +31,7 @@ import NatureAtlasCore
     /// A failure reading the works folders' state or moving copies away, shown on 整理's works folder page.
     @Published var notice: String?
     fileprivate var activation: AnyCancellable?
+    fileprivate var disks: AnyCancellable?
     /// The look a library starts with; called off when another library is opened.
     fileprivate(set) var firstLook: Task<Void, Never>?
     /// A look when the app comes to the front waits at least this long after the last one.
@@ -67,13 +68,13 @@ extension AppModel {
     func chooseWorksFolder(for person: UUID, scan: Bool = true) async {
         let panel = NSOpenPanel()
         let name = snapshot?.people.first { $0.id == person }?.displayName ?? ""
-        panel.title = "选择 \(name) 的成片文件夹"
-        panel.message = "其中的照片会出现在“待鉴定成片”。"
-        panel.prompt = "使用此文件夹"
+        panel.title = L("选择 \(name) 的成片文件夹")
+        panel.message = L("其中的照片将列入“待鉴定成片”。")
+        panel.prompt = L("使用此文件夹")
         panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = false
         guard await panel.begin() == .OK, let url = panel.url else { return }
         if let snapshot, url.standardizedFileURL.path.hasPrefix(snapshot.root.standardizedFileURL.path + "/") || url.standardizedFileURL == snapshot.root.standardizedFileURL {
-            let alert = NSAlert.atlas(); alert.messageText = "不能使用此文件夹"; alert.informativeText = "成片文件夹不能在资料库之内。"; alert.runModal(); return
+            let alert = NSAlert.atlas(); alert.messageText = L("不能使用此文件夹"); alert.informativeText = L("成片文件夹不能在资料库之内。"); alert.runModal(); return
         }
         await setWorksFolder(url, for: person, scan: scan)
     }
@@ -95,6 +96,7 @@ extension AppModel {
                 guard await isOpen(library) else { return }
                 // Finished just before another folder was chosen, it still changed the library: the pages are read again.
                 if result.added + result.relinked + result.adopted + result.updated + result.missing > 0 { changed = true }
+                PhotoContents.shared.changed(result.updatedIDs)
                 guard worksFolder(person) == folder else { continue }
                 status.update(person) { $0 = .init(scanning: false, scannedAt: Date(), result: result, error: nil) }
             } catch {
@@ -105,9 +107,13 @@ extension AppModel {
             }
         }
         if changed {
+            // A work exported again stands for its species again only once it has been confirmed anew (its content is part of
+            // what was confirmed): without this the species lost its photo, and with it its date, until the next refresh.
+            await admitNewSpecies(library)
             await reloadPhotoLibrary()
             await reloadSpecies()
             await reloadReviewData()
+            archiveDisplayRevision = UUID()
         }
         await reloadWorksFolderInfo()
     }
@@ -152,7 +158,7 @@ extension AppModel {
         WorksFolderStatus.shared.notice = nil
         do {
             let moved = try await library.trashLeftoverCopies(paths)
-            if moved < paths.count { WorksFolderStatus.shared.notice = "\(paths.count - moved) 张未移走：成片文件夹中的照片已不在原处或有改动，旧副本保留。" }
+            if moved < paths.count { WorksFolderStatus.shared.notice = L("\(paths.count - moved) 张未移到废纸篓：成片文件夹中的照片已移动或有改动。") }
         } catch { WorksFolderStatus.shared.notice = describe(error) }
         await reloadWorksFolderInfo()
     }
@@ -170,8 +176,8 @@ extension AppModel {
         do {
             var tokens: [PhotoEditToken] = []
             for id in ids { tokens.append(try await library.photoDetail(id: id).editToken) }
-            try await library.removePhotos(tokens, reason: "成片文件找不到")
-            PhotoCopyStatus.shared.show((ids.count == 1 ? "已移除 \(names.first ?? "1 张成片")" : "已移除 \(ids.count) 张找不到的成片") + " · 可在 设置 → 已作废与已移除 中恢复")
+            try await library.removePhotos(tokens, reason: L("找不到成片文件"))
+            PhotoCopyStatus.shared.show((ids.count == 1 ? L("已移除 \(names.first ?? L("1 张成片"))") : L("已移除 \(ids.count) 张缺失的成片")) + L(" · 可在“设置 › 资料库”中恢复"))
         } catch { WorksFolderStatus.shared.notice = describe(error) }
         isEditingArchive = false
         await reloadWorksFolderInfo()
@@ -184,27 +190,46 @@ extension AppModel {
 
     /// The first step after a library becomes the open one, however it was opened (at launch, from 打开资料库…, a restored
     /// backup, the setup assistant), before any page reads it: it is told this Mac's works folders, so the works kept
-    /// there can be read, and what 整理 said of the library before is gone. `watchWorksFolders` follows once the pages
+    /// there can be read, and what 整理 said of the library before is gone. `watchPhotoFolders` follows once the pages
     /// are read.
     func connectLibrary() async throws -> LibraryStore {
         let library = try await workspace.library()
+        // What is read of the originals is kept in the library that is open.
+        OriginalsCache.keep(in: snapshot?.root)
         WorksFolderStatus.shared.reset()
         PhotoCopyStatus.shared.loadRecords(library: snapshot?.manifest.libraryID)
         await syncWorksFolders(library)
         return library
     }
 
-    /// Called once the library is open: a first look now, and again whenever the app comes to the front.
-    func watchWorksFolders() {
+    /// Looks through every member's originals folder, so photos put there in Finder show up by themselves.
+    private func lookForOriginals() async {
+        guard let snapshot else { return }
+        await outingsModel.lookForOriginals(library: snapshot.manifest.libraryID, people: snapshot.people.map(\.id))
+    }
+
+    /// Called once the library is open: a first look through the works and originals folders now, and again whenever the
+    /// app comes to the front, each at most once a minute.
+    func watchPhotoFolders() {
         let status = WorksFolderStatus.shared
         if status.activation == nil {
             status.activation = NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification).sink { [weak self] _ in
                 guard let self else { return }
-                let recent = status.entries.values.compactMap(\.scannedAt).max()
-                if let recent, Date().timeIntervalSince(recent) < WorksFolderStatus.activationInterval { return }
-                Task { await self.scanWorksFolders() }
+                let interval = WorksFolderStatus.activationInterval
+                func due(_ last: Date?) -> Bool { last.map { Date().timeIntervalSince($0) >= interval } ?? true }
+                if due(status.entries.values.compactMap(\.scannedAt).max()) { Task { await self.scanWorksFolders() } }
+                if due(self.outingsModel.originalsLookedAt) { Task { await self.lookForOriginals() } }
+                Task { await self.outingsModel.foldersMayHaveChanged() }
+            }
+            let disks = NSWorkspace.shared.notificationCenter
+            status.disks = disks.publisher(for: NSWorkspace.didMountNotification).merge(with: disks.publisher(for: NSWorkspace.didUnmountNotification)).receive(on: RunLoop.main).sink { [weak self] _ in
+                // Pictures of any page: the works' folder may be on it, whatever the open outing needs.
+                PhotoContents.shared.disksChanged()
+                guard let self else { return }
+                Task { await self.outingsModel.foldersMayHaveChanged() }
             }
         }
         status.firstLook = Task { await scanWorksFolders() }
+        Task { await lookForOriginals() }
     }
 }

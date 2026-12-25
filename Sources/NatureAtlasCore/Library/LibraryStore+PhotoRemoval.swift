@@ -21,7 +21,7 @@ extension LibraryStore {
     @discardableResult
     public func removePhotos(_ targets: [PhotoEditToken], reason: String) throws -> Int {
         try DataValidation.nonempty(reason, "reason")
-        guard !targets.isEmpty, targets.count <= 500, !isImportingPhotos else { throw PhotoEditingError.invalid("每批请选择 1–500 张照片。") }
+        guard !targets.isEmpty, targets.count <= 500, !isImportingPhotos else { throw PhotoEditingError.invalid(L("每批请选择 1–500 张照片。")) }
         let db = try connection()
         return try db.transaction {
             for target in targets {

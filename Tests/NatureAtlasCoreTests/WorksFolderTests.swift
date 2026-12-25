@@ -16,6 +16,24 @@ final class WorksFolderTests: XCTestCase {
         return id
     }
 
+    /// Its file is looked for in its member's folder: given to another, it would be found nowhere.
+    func testAWorkInAMembersFolderStaysThatMembers() async throws {
+        let temp = try TemporaryDirectory(); defer { temp.remove() }
+        let works = temp.url.appendingPathComponent("成片"), file = works.appendingPathComponent("DSC_1983.jpg")
+        try JPEGFixture.write(file, date: "2026:11:18 16:23:24")
+        let store = try await LibraryStore.openWithFamily(root: temp.url.appendingPathComponent("Library"))
+        let people = try await store.snapshot().people
+        let id = try await folderWork(store, person: people[0].id, path: "DSC_1983.jpg", file: file)
+        let token = try await store.photoDetail(id: id).editToken
+        var edit = PhotoEdit(); edit.photographerID = .set(people[1].id)
+        do { try await store.editPhotos([token], edit: edit); XCTFail("Its file would be lost") } catch PhotoEditingError.invalid { }
+        edit.photographerID = .set(people[0].id); edit.rating = .set(4)
+        try await store.editPhotos([token], edit: edit)
+        let after = try await store.photoDetail(id: id).photo
+        XCTAssertEqual(after.fields.photographerPersonID, people[0].id); XCTAssertEqual(after.fields.rating, 4)
+        try await store.close()
+    }
+
     func testAWorkInItsFolderIsReadThereCheckedThereAndLeftOutOfBackups() async throws {
         let temp = try TemporaryDirectory(); defer { temp.remove() }
         let library = temp.url.appendingPathComponent("Library"), works = temp.url.appendingPathComponent("成片")
@@ -114,6 +132,9 @@ final class WorksFolderScanTests: XCTestCase {
         scan = try await store.scanWorksFolder(personID: person)
         XCTAssertEqual(scan.relinked, 1); XCTAssertEqual(scan.missing, 1); XCTAssertEqual(scan.added, 0)
         XCTAssertEqual(scan.updated, 1)
+        // Exported again it is the same photo, with another content for what is kept of its picture.
+        let again = try XCTUnwrap(photos.first { $0.fields.originalFilename == "DSC_0003.jpg" }), key = try await store.photoContentKey(id: again.id)
+        XCTAssertEqual(scan.updatedIDs, [again.id]); XCTAssertFalse(again.fields.sha256.hasPrefix(key)); XCTAssertEqual(key.count, 12)
         photos = try await store.readyPhotos(personID: person)
         XCTAssertEqual(Set(photos.map(\.fields.folderPath)), ["2026-11-18/白鹡鸰.jpg", "2026-11-18/DSC_0003.jpg"])
         check = try await store.verifyLibrary()
@@ -149,6 +170,8 @@ final class WorksFolderScanTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: dropped.appendingPathComponent("new.jpg").path), "the original stays")
         scan = try await store.scanWorksFolder(personID: person)
         XCTAssertEqual(scan.added, 1)
+        let waiting = try await store.unidentifiedWorkCount(personID: person, paths: copy.copied), none = try await store.unidentifiedWorkCount(personID: person, paths: ["2026-12-01/other.jpg"])
+        XCTAssertEqual(waiting, 1, "of the copied ones"); XCTAssertEqual(none, 0)
         // A photo with no shooting time goes under the day it was dropped; the plan says where before anything is copied.
         try JPEGFixture.write(dropped.appendingPathComponent("undated.jpg"), color: 77)
         let plan = try await store.planWorksFolderCopy([dropped], today: day)
@@ -177,7 +200,7 @@ final class WorksFolderScanTests: XCTestCase {
         XCTAssertEqual(scan.missing, 1)
         var missing = try await store.missingWorks(personIDs: [person]); XCTAssertEqual(missing.map(\.id), [id])
 
-        try await store.removePhotos([try await store.photoDetail(id: id).editToken], reason: "成片文件找不到")
+        try await store.removePhotos([try await store.photoDetail(id: id).editToken], reason: "找不到成片文件")
         missing = try await store.missingWorks(personIDs: [person]); XCTAssertEqual(missing, [])
         let removed = try await store.removedPhotos(); XCTAssertEqual(removed.map(\.id), [id])
         let thumbnail = try await store.removedPhotoThumbnail(id: id); XCTAssertFalse(thumbnail.isEmpty, "the kept thumbnail, though the file is gone")

@@ -275,12 +275,19 @@ import NatureAtlasCore
         model.selectedPhotoIDs = ids
         let manager = UndoManager()
         try await model.associateSelectedPhotos(taxonID: taxon.id, status: .candidate, undoManager: manager)
-        for id in ids { let detail = try await store.photoDetail(id: id); XCTAssertTrue(detail.taxa.contains { $0.taxon.id == taxon.id }) }
+        for id in ids { let detail = try await store.photoDetail(id: id); XCTAssertEqual(detail.taxa.map(\.taxon.id), [taxon.id], "in place of what it was, not beside it") }
         if manager.groupingLevel > 0 { manager.endUndoGrouping() }
         XCTAssertTrue(manager.canUndo); manager.undo()
-        try await waitForFeedback("已撤销物种关联。")
+        try await waitForFeedback("已撤销物种指定。")
         for id in ids { let detail = try await store.photoDetail(id: id); XCTAssertEqual(Set(detail.taxa.map(\.taxon.id)), before[id]) }
         XCTAssertEqual(model.selectedPhotoIDs, ids)
+        // A photo with several birds: the second joins the first, and choosing one of them makes it the only one.
+        let one = try XCTUnwrap(ids.first { before[$0]?.isEmpty == false } ?? ids.first), first = try await store.saveTaxon(TaxonFields(scientificName: "Undo Fixture first"))
+        try await model.associateSelectedPhotos(taxonID: first.id, status: .confirmed, undoManager: nil, ids: [one])
+        try await model.associateSelectedPhotos(taxonID: taxon.id, status: .confirmed, keepingOthers: true, undoManager: nil, ids: [one])
+        var now = Set(try await store.photoDetail(id: one).taxa.map(\.taxon.id)); XCTAssertEqual(now, [first.id, taxon.id])
+        try await model.associateSelectedPhotos(taxonID: first.id, status: .confirmed, undoManager: nil, ids: [one])
+        now = Set(try await store.photoDetail(id: one).taxa.map(\.taxon.id)); XCTAssertEqual(now, [first.id])
     }
 
     func testUndoRefusesToOverwriteSubsequentPhotoChanges() async throws {
@@ -358,7 +365,7 @@ import NatureAtlasCore
         XCTAssertEqual(model.selectedPhotoIDs, ids)
         XCTAssertEqual(model.photoScrollAnchorID, scrollAnchor)
         if manager.groupingLevel > 0 { manager.endUndoGrouping() }; manager.undo()
-        try await waitForFeedback("已撤销观察关联。")
+        try await waitForFeedback("已撤销观察记录的关联。")
         for id in ids { let detail = try await store.photoDetail(id: id); XCTAssertFalse(detail.observations.contains { $0.observation.id == observation }) }
     }
 

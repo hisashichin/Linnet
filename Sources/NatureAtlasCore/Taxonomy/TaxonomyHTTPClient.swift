@@ -18,7 +18,7 @@ public struct URLSessionTaxonomyTransport: TaxonomyHTTPTransport {
         request.setValue("Linnet (public taxonomy cache)", forHTTPHeaderField: "User-Agent")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         let (data, response) = try await URLSession.shared.data(for: request)
-        guard let response = response as? HTTPURLResponse, data.count <= 5_000_000 else { throw TaxonomySyncError.invalidResponse("响应过大或不是 HTTP 数据") }
+        guard let response = response as? HTTPURLResponse, data.count <= 5_000_000 else { throw TaxonomySyncError.invalidResponse(L("返回的资料无法识别")) }
         let retry: TimeInterval?
         if let header = response.value(forHTTPHeaderField: "Retry-After"), let seconds = TimeInterval(header) { retry = max(0, seconds) }
         else if let header = response.value(forHTTPHeaderField: "Retry-After") {
@@ -43,7 +43,7 @@ public actor TaxonomyHTTPClient {
         self.transport = transport; self.interval = max(0, interval); self.sleep = sleep
     }
     public func json(at url: URL) async throws -> Data {
-        guard url.scheme == "https", ["api.ebird.org", "api.inaturalist.org", "api.gbif.org", "api.checklistbank.org", "www.birds.cornell.edu"].contains(url.host ?? "") else { throw TaxonomySyncError.invalidResponse("不支持的分类服务地址") }
+        guard url.scheme == "https", ["api.ebird.org", "api.inaturalist.org", "api.gbif.org", "api.checklistbank.org", "www.birds.cornell.edu"].contains(url.host ?? "") else { throw TaxonomySyncError.invalidResponse(L("不支持的服务地址")) }
         if let pending = inFlight[url] { return try await pending.value }
         let task = Task { try await self.perform(url) }
         inFlight[url] = task
@@ -74,7 +74,7 @@ public actor TaxonomyHTTPClient {
                 try await sleep(delay); continue
             }
             guard (200..<300).contains(response.status) else { throw TaxonomySyncError.http(response.status) }
-            guard !response.data.isEmpty, response.data.count <= 5_000_000 else { throw TaxonomySyncError.invalidResponse("空响应或超过缓存大小限制") }
+            guard !response.data.isEmpty, response.data.count <= 5_000_000 else { throw TaxonomySyncError.invalidResponse(L("未返回资料，或资料过大")) }
             return response.data
         }
         throw TaxonomySyncError.throttled

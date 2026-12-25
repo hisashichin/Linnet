@@ -44,7 +44,7 @@ enum FormalLibrary {
         #endif
     }
     /// What this copy is called when it declines: 测试版 for the review copy, 开发版 for any other build.
-    static var buildName: String { Bundle.main.bundleIdentifier == "org.natureatlasstudio.review" ? "测试版" : "开发版" }
+    static var buildName: String { Bundle.main.bundleIdentifier == "org.natureatlasstudio.review" ? L("测试版") : L("开发版") }
 
     static func refuses(_ root: URL, formalRoot: URL?, isFormalBuild: Bool, explicit: Bool) -> Bool {
         guard !isFormalBuild, !explicit, let formalRoot else { return false }
@@ -53,5 +53,5 @@ enum FormalLibrary {
     static func refuses(_ root: URL, explicit: Bool) -> Bool {
         refuses(root, formalRoot: try? LibraryLayout.defaultRoot(), isFormalBuild: isFormalBuild, explicit: explicit)
     }
-    static var message: String { "\(buildName)不打开正式资料库（~/Library/Application Support/NatureAtlasStudio），它只由正式版打开。" }
+    static var message: String { L("\(buildName)不打开正式资料库（~/Library/Application Support/NatureAtlasStudio），它只由正式版打开。") }
 }

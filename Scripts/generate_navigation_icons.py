@@ -18,7 +18,7 @@ ICONS = {
     "images": "NavImages", "map": "NavMap", "chart-no-axes-column": "NavChartNoAxesColumn",
     "inbox": "NavInbox", "file-input": "NavFileInput", "settings": "NavSettings",
     "hard-drive": "IconHardDrive", "download": "IconDownload", "user-round": "IconUser",
-    "panel-right": "IconInspector", "sliders-horizontal": "IconFilters", "layout-grid": "IconGrid",
+    "panel-right": "IconInspector", "funnel": "IconFunnel", "layout-grid": "IconGrid",
     "list": "IconList", "search": "IconSearch", "x": "IconClose", "ellipsis": "IconMore",
     "zoom-in": "IconZoomIn", "zoom-out": "IconZoomOut", "maximize": "IconMaximize",
     "minimize": "IconMinimize", "info": "IconInfo", "heart": "IconHeart", "star": "IconStar",
@@ -42,10 +42,10 @@ ICONS = {
     "square": "IconSquare", "grid-2x2": "IconGrid2", "grid-3x3": "IconGrid3", "mouse-pointer-2": "IconPointer",
     "arrow-up": "IconArrowUp", "arrow-down": "IconArrowDown", "chevron-up": "IconChevronUp",
     "arrow-up-down": "IconSort", "image-off": "IconImageOff", "image-minus": "IconImageMinus",
-    "file-exclamation-point": "IconFileWarning", "file-diff": "IconFileDiff", "film": "IconFilm",
+    "file-exclamation-point": "IconFileWarning", "file-diff": "IconFileDiff",
 }
-# The same upstream geometry filled as well as stroked, for an "on" state (a given star).
-FILLED = {"star": "IconStarFill"}
+# The same upstream geometry filled as well as stroked, for an "on" state (a given star) or another sense (stop).
+FILLED = {"star": "IconStarFill", "square": "IconStop"}
 
 
 def write_json(path, value):

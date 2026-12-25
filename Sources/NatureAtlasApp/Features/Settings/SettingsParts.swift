@@ -1,3 +1,4 @@
+import NatureAtlasCore
 import SwiftUI
 
 /// The pieces every page of 设置 is made of, written as the rest of the app is: a title row, then titled cards of rows
@@ -9,15 +10,13 @@ enum SettingsMetrics {
     static let groupGap: CGFloat = 22
 }
 
-/// A page: its title (17) and a line under it saying what it is for, then the groups.
+/// A page: its title (17), then the groups, whose own titles say what is in it.
 struct SettingsPage<Content: View>: View {
     let title: String
-    let subtitle: String
     @ViewBuilder var content: Content
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(title).font(AtlasStyle.Scale.section).accessibilityAddTraits(.isHeader)
-            Text(subtitle).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).padding(.top, 6)
             VStack(alignment: .leading, spacing: SettingsMetrics.groupGap) { content }.padding(.top, SettingsMetrics.groupGap)
         }
         .foregroundStyle(AtlasStyle.Palette.ink)
@@ -89,6 +88,13 @@ extension SettingsRow where Leading == EmptyView, Trailing == EmptyView {
     }
 }
 
+/// The words of a button that opens a web page: an arrow out after them.
+struct SettingsLinkLabel: View {
+    let title: String
+    init(_ title: String) { self.title = title }
+    var body: some View { HStack(spacing: 5) { Text(title); AtlasIcon(symbol: "arrow.up.right", size: 10) } }
+}
+
 /// A quiet pill: raised fill, 26 high; blue-tinted when it is the step to take.
 struct SettingsButtonStyle: ButtonStyle {
     var prominent = false
@@ -110,16 +116,16 @@ struct SettingsButtonStyle: ButtonStyle {
                 .font(AtlasStyle.Scale.supporting.weight(.medium)).lineLimit(1)
                 .foregroundStyle(destructive ? AtlasStyle.Palette.red : prominent ? AtlasStyle.Palette.blue : AtlasStyle.Palette.ink)
                 .padding(.horizontal, compact ? 9 : 11).frame(height: compact ? 22 : 26)
-                .background(background, in: .rect(cornerRadius: compact ? 6 : 7))
-                .contentShape(.rect(cornerRadius: compact ? 6 : 7))
+                .background(background, in: .rect(cornerRadius: compact ? AtlasStyle.Radius.thumbnail : AtlasStyle.Radius.control))
+                .contentShape(.rect)
                 .opacity(enabled ? 1 : 0.45)
-                .onHover { hovered = $0 }
+                .atlasToolbarHover { hovered = $0 }
                 .animation(AtlasStyle.Motion.curve(AtlasStyle.Motion.highlight, reduceMotion: reduceMotion), value: hovered)
         }
         private var background: Color {
             if destructive { return AtlasStyle.Palette.red.opacity(configuration.isPressed ? 0.22 : hovered ? 0.16 : 0.1) }
-            if prominent { return AtlasStyle.Palette.blue.opacity(configuration.isPressed ? 0.28 : hovered ? 0.22 : 0.16) }
-            return AtlasStyle.Palette.ink.opacity(configuration.isPressed ? 0.16 : hovered ? 0.12 : 0.08)
+            if prominent { return AtlasStyle.Palette.blue.opacity(configuration.isPressed ? 0.28 : hovered ? 0.22 : 0.14) }
+            return AtlasStyle.Palette.ink.opacity(configuration.isPressed ? AtlasStyle.Fill.press : hovered ? AtlasStyle.Fill.hover : AtlasStyle.Fill.rest)
         }
     }
 }
@@ -159,6 +165,8 @@ struct SettingsMenu<Menu: View>: View {
     let value: String
     var width: CGFloat = 220
     var identifier = ""
+    /// Off for a menu that scrolls by itself.
+    var scrolls = true
     @ViewBuilder var menu: (_ close: @escaping () -> Void) -> Menu
     @State private var presented = false
     var body: some View {
@@ -170,7 +178,7 @@ struct SettingsMenu<Menu: View>: View {
         }
         .buttonStyle(SettingsButtonStyle())
         .atlasFloatingMenu(isPresented: $presented, width: width) {
-            VStack(spacing: 0) { menu { presented = false } }.padding(AtlasPopoverStyle.inset)
+            Group { if scrolls { AtlasMenuList(rowHeight: AtlasPopoverStyle.rowHeight) { menu { presented = false } } } else { menu { presented = false } } }.padding(AtlasPopoverStyle.inset)
         }
         .accessibilityLabel(value).accessibilityIdentifier(identifier)
     }
@@ -182,7 +190,7 @@ struct SettingsStatus: View {
     var tint: Color = AtlasStyle.Palette.blue
     var symbol = "checkmark.circle"
     var body: some View {
-        HStack(spacing: 5) { AtlasIcon(symbol: symbol, size: 13); Text(text).lineLimit(1) }
+        HStack(spacing: 5) { AtlasIcon(symbol: symbol, size: 12); Text(text).lineLimit(1) }
             .font(AtlasStyle.Scale.supporting.weight(.medium)).foregroundStyle(tint)
     }
 }
@@ -196,19 +204,21 @@ struct SettingsDisclosure<Content: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Button { withAnimation(AtlasStyle.Motion.curve(AtlasStyle.Motion.change, reduceMotion: reduceMotion)) { open.toggle() } } label: {
+            Button { withAnimation(AtlasStyle.Motion.curve(AtlasStyle.Motion.unfold, reduceMotion: reduceMotion)) { open.toggle() } } label: {
                 HStack(spacing: 8) {
                     AtlasIcon(symbol: "chevron.right", size: 10).foregroundStyle(AtlasStyle.Palette.faint).rotationEffect(.degrees(open ? 90 : 0))
                     Text(title).font(AtlasStyle.Scale.body)
                     Spacer(minLength: 8)
                     if let detail { Text(detail).font(AtlasStyle.Scale.supporting).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft) }
                 }
-                .padding(.horizontal, SettingsMetrics.rowInset).frame(minHeight: SettingsMetrics.rowMinHeight).contentShape(.rect)
+                .padding(.horizontal, SettingsMetrics.rowInset).frame(minHeight: SettingsMetrics.rowMinHeight).atlasHover().contentShape(.rect)
             }
             .buttonStyle(.plain)
-            if open {
-                SettingsDivider()
-                content.padding(.horizontal, SettingsMetrics.rowInset).padding(.vertical, 12)
+            AtlasDrawer(open: open) {
+                VStack(alignment: .leading, spacing: 0) {
+                    SettingsDivider()
+                    content.padding(.horizontal, SettingsMetrics.rowInset).padding(.vertical, 12)
+                }
             }
         }
     }
@@ -220,11 +230,13 @@ struct SettingsTextField: View {
     @Binding var text: String
     var width: CGFloat = 220
     var monospaced = false
+    /// Grows to this many lines as the text does.
+    var lines = 1
     var onSubmit: () -> Void = {}
     var body: some View {
-        TextField(placeholder, text: $text).textFieldStyle(.plain)
+        TextField(placeholder, text: $text, axis: lines > 1 ? .vertical : .horizontal).lineLimit(1...lines).textFieldStyle(.plain)
             .font(monospaced ? AtlasStyle.Scale.body.monospacedDigit() : AtlasStyle.Scale.body)
-            .padding(.horizontal, 10).frame(width: width, height: 28)
+            .padding(.horizontal, 10).padding(.vertical, lines > 1 ? 5 : 0).frame(width: width).frame(minHeight: 28, maxHeight: lines > 1 ? nil : 28)
             .background(AtlasStyle.Palette.ink.opacity(0.06), in: .rect(cornerRadius: AtlasStyle.Radius.control))
             .onSubmit(onSubmit)
     }
@@ -238,20 +250,32 @@ struct SettingsSheet<Content: View, Footer: View>: View {
     var width: CGFloat = 460
     /// Set for a window whose content is long (a list, a log); short forms size to their content and do not scroll.
     var height: CGFloat? = nil
+    /// Set for a form that may be long: as high as its content, up to this, and then it scrolls.
+    var maxHeight: CGFloat? = nil
+    /// What the window is about, beside its title (the photo being edited).
+    var picture: AnyView? = nil
     @ViewBuilder var content: Content
     @ViewBuilder var footer: Footer
     @Environment(\.colorScheme) private var scheme
     var body: some View { sheetBody.atlasLetsAppQuit() }
     private var sheetBody: some View {
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(title).font(AtlasStyle.Scale.section).accessibilityAddTraits(.isHeader)
-                if let subtitle { Text(subtitle).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).fixedSize(horizontal: false, vertical: true) }
+            HStack(spacing: 14) {
+                picture
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(title).font(AtlasStyle.Scale.section).accessibilityAddTraits(.isHeader)
+                    if let subtitle { Text(subtitle).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).fixedSize(horizontal: false, vertical: true) }
+                }
             }
             .padding(.horizontal, 24).padding(.top, 22).padding(.bottom, 4)
             if height != nil {
                 ScrollView { content.padding(.horizontal, 24).padding(.top, 14).padding(.bottom, 20).frame(maxWidth: .infinity, alignment: .leading) }
                     .frame(maxHeight: .infinity)
+            } else if let maxHeight {
+                FittingHeight(limit: maxHeight) {
+                    ScrollView { content.padding(.horizontal, 24).padding(.top, 14).padding(.bottom, 22).frame(maxWidth: .infinity, alignment: .leading) }
+                        .scrollBounceBehavior(.basedOnSize)
+                }
             } else {
                 content.padding(.horizontal, 24).padding(.top, 14).padding(.bottom, 22).frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -273,9 +297,9 @@ struct SettingsSaveFooter: View {
     let cancel: () -> Void
     let save: () -> Void
     var body: some View {
-        Button("取消", action: cancel).buttonStyle(SettingsButtonStyle()).keyboardShortcut(.cancelAction).disabled(saving)
+        Button(L("取消"), action: cancel).buttonStyle(SettingsButtonStyle()).keyboardShortcut(.cancelAction).disabled(saving)
         Spacer()
-        Button(saving ? "正在保存…" : "保存", action: save).buttonStyle(SettingsButtonStyle(prominent: true))
+        Button(saving ? L("正在保存…") : L("保存"), action: save).buttonStyle(SettingsButtonStyle(prominent: true))
             .keyboardShortcut(.return, modifiers: .command).disabled(saving || !canSave)
             .accessibilityIdentifier("settings.sheet.save")
     }
@@ -287,7 +311,7 @@ struct SettingsDoneFooter: View {
     let done: () -> Void
     var body: some View {
         Spacer()
-        Button("完成", action: done).buttonStyle(SettingsButtonStyle()).keyboardShortcut(.cancelAction).disabled(disabled)
+        Button(L("完成"), action: done).buttonStyle(SettingsButtonStyle()).keyboardShortcut(.cancelAction).disabled(disabled)
             .accessibilityIdentifier("settings.sheet.done")
     }
 }

@@ -98,7 +98,7 @@ final class RestoreDrillTests: XCTestCase {
             XCTAssertEqual(try JPEGInspector.digest(file).hash, photo.fields.sha256, name)
             if name != "DSC_0900" { XCTAssertTrue(file.resolvingSymlinksInPath().path.hasPrefix(works.resolvingSymlinksInPath().path), name) }
         }
-        let numbers = try await store.personalLifeDex(personID: archive.a); XCTAssertEqual(numbers.total, 3); XCTAssertEqual(numbers.nextNumber, 4)
+        let numbers = try await store.personalLifeDex(personID: archive.a); XCTAssertEqual(numbers.total, 3)
         let avatar = try await store.personAvatar(personID: archive.b); XCTAssertNotNil(avatar)
         // The originals at their (other) place meet their decisions and their stars.
         let shots = try OriginalScanner.scan(originals).sorted { $0.path < $1.path }, decisions = try await store.originalDecisions(personID: archive.a)
@@ -106,6 +106,25 @@ final class RestoreDrillTests: XCTestCase {
         let files = shots.map { originals.appendingPathComponent($0.path) }, marks = XMPRating.marks(for: files)
         XCTAssertEqual(files.map { marks[$0] }, [XMPMarks(rating: 4, flag: .picked), XMPMarks(flag: .rejected), nil])
         let check = try await store.verifyLibrary(); XCTAssertEqual(check.issueCount, 0); XCTAssertTrue(check.isHealthy)
+    }
+
+    /// What was read of the originals goes with the library: in the backup, and on another Mac, where the originals folder is
+    /// somewhere else, found again by its folders without identifying a photo anew.
+    func testWhatWasReadOfTheOriginalsComesAlongToAnotherMac() async throws {
+        let archive = try await makeArchive(); defer { archive.temp.remove() }
+        let bare = try await restored(archive, name: "尚未识别"); XCTAssertFalse(FileManager.default.fileExists(atPath: LibraryLayout(root: bare).readings.path))
+        let cache = OriginalsCache(root: archive.originals, directory: LibraryLayout(root: archive.library).readings), shots = try await cache.rescan(); XCTAssertEqual(shots.count, 3)
+        let reading = BirdPhotoReading(imageSize: CGSize(width: 100, height: 80), areas: [])
+        for shot in shots { await cache.record(reading, for: shot, model: "m") }
+        try await cache.save()
+        let target = try await restored(archive, name: "换机")
+        let catalog = try String(contentsOf: archive.temp.url.appendingPathComponent("备份 换机/backup.json"), encoding: .utf8)
+        XCTAssertTrue(catalog.contains("\"formatVersion\" : 3"), "an app that does not know of them refuses the backup by its number")
+        let other = archive.temp.url.appendingPathComponent("另一台/原片"); try FileManager.default.createDirectory(at: other.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: archive.originals, to: other)
+        for shot in shots { try FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: other.appendingPathComponent(shot.path).path) }
+        let there = OriginalsCache(root: other, directory: LibraryLayout(root: target).readings), found = try await there.rescan(), readings = await there.readings(found, model: "m")
+        XCTAssertEqual(found.count, 3); XCTAssertEqual(readings.count, 3)
     }
 
     /// On the same Mac: every row as it was, after opening and after another look through the folder too, and nothing done

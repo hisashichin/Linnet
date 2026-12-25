@@ -6,9 +6,9 @@ import XCTest
 @testable import NatureAtlasCore
 
 final class OutingTests: XCTestCase, @unchecked Sendable {
-    private static func row(_ name: String, id: String, date: String = "2026-11-19", place: String = "L1", lat: String = "35.64", lon: String = "139.76", count: String = "3", time: String = "01:00 PM") -> [String: String] {
+    private static func row(_ name: String, id: String, date: String = "2026-11-19", place: String = "L1", lat: String = "35.64", lon: String = "139.76", count: String = "3", time: String = "01:00 PM", minutes: String = "60") -> [String: String] {
         var row = CSVFixture.row(name: name, id: id)
-        row["Date"] = date; row["Location ID"] = place; row["Location"] = "[TEST] " + place; row["Latitude"] = lat; row["Longitude"] = lon; row["Count"] = count; row["Time"] = time
+        row["Date"] = date; row["Location ID"] = place; row["Location"] = "[TEST] " + place; row["Latitude"] = lat; row["Longitude"] = lon; row["Count"] = count; row["Time"] = time; row["Duration (Min)"] = minutes
         return row
     }
 
@@ -25,7 +25,7 @@ final class OutingTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(morning.id.place, afternoon.id.place, "the same eBird place, two outings")
         XCTAssertEqual(morning.checklists.map(\.submissionID), ["S1"])
         XCTAssertEqual(morning.species.map(\.scientificName), ["Alcedo atthis", "Ardea cinerea"], "a zero count is not a sighting")
-        XCTAssertEqual(morning.species.map(\.countText), ["3", "X"])
+        XCTAssertEqual(morning.species.map(\.countText), ["3", "未计数"])
         XCTAssertEqual(afternoon.species.map(\.countText), ["2"])
         let person = try await f.store.outings(personID: morning.id.personID); XCTAssertEqual(person.count, 4)
         let none = try await f.store.outings(personID: UUID()); XCTAssertTrue(none.isEmpty)
@@ -79,6 +79,39 @@ final class OutingTests: XCTestCase, @unchecked Sendable {
         try await f.store.close()
     }
 
+    /// Merlin saves every bird as a checklist of its own, two for one photo of two birds: those of a day at a place are one outing to
+    /// look at and as many as they are to count. A checklist with a duration, another place and another day stay apart.
+    func testBirdsNotedInPassingAreShownTogetherAndCountedApart() async throws {
+        let f = try await CSVImportFixture(); defer { f.temp.remove() }
+        func line(_ id: String, _ name: String, _ time: String, place: String = "L1", date: String = "2026-11-19", count: String = "1", minutes: String = "", complete: String = "0") -> String {
+            "\(id),\(name),\(count),\(date),\(time),\(place),\(place),35,\(place == "L1" ? "139" : "141"),\(minutes.isEmpty ? "Incidental" : "Stationary"),\(minutes),\(complete)\n" }
+        let csv = "Submission ID,Scientific Name,Count,Date,Time,Location,Location ID,Latitude,Longitude,Protocol,Duration (Min),All Obs Reported\n"
+            + line("S3", "Cygnus olor", "09:05 AM", count: "2") + line("S1", "Cygnus olor", "08:46 AM") + line("S2", "Mareca penelope", "08:46 AM") + line("S4", "Ardea cinerea", "08:30 AM", minutes: "60", complete: "1")
+            + line("S5", "Cygnus olor", "10:00 AM", place: "L2") + line("S6", "Cygnus olor", "08:46 AM", date: "2026-11-20")
+        _ = try await f.store.importObservations(f.plan(ObservationCSVImporter.parse(Data(csv.utf8))))
+        let outings = try await f.store.outings(personID: f.helen)
+        XCTAssertEqual(outings.count, 4); XCTAssertEqual(outings.listCount, 6, "as many as eBird counts")
+        let together = try XCTUnwrap(outings.first { $0.checklists.count > 1 }), walk = try XCTUnwrap(outings.first { $0.id.checklist == "S4" })
+        XCTAssertEqual(together.checklists.map(\.submissionID), ["S1", "S2", "S3"]); XCTAssertEqual(together.id.checklist, "S1"); XCTAssertEqual(together.startTime?.prefix(5), "08:46"); XCTAssertTrue(together.isCasual); XCTAssertFalse(walk.isCasual); XCTAssertEqual(walk.listCount, 1)
+        let swan = try XCTUnwrap(together.species.first { $0.scientificName == "Cygnus olor" }), wigeon = try XCTUnwrap(together.species.first { $0.scientificName == "Mareca penelope" })
+        XCTAssertEqual(together.species.count, 2); XCTAssertEqual(swan.count, 3); XCTAssertEqual(together.times(of: swan), ["08:46", "09:05"]); XCTAssertEqual(together.times(of: wigeon), ["08:46"]); XCTAssertEqual(walk.times(of: walk.species[0]), [], "nothing to tell apart")
+        // Whatever named one of them finds them all: an observation, a photo put there by hand.
+        let index = OutingIndex(outings), third = OutingKey(personID: f.helen, date: "2026-11-19", place: together.id.place, checklist: "S3")
+        XCTAssertEqual(index[third], together.id); XCTAssertEqual(index[walk.id], walk.id); XCTAssertNil(index[OutingKey(personID: f.helen, date: "2026-11-19", place: together.id.place, checklist: "S9")])
+        for entry in try await f.store.observationJournal().entries { let keys = try await f.store.outingKeys(observationID: entry.id); XCTAssertNotNil(index[keys[0]]) }
+        let shot = OriginalPhoto(path: "A.NEF", fileSize: 1, modified: 1, capturedAt: "2026-11-25T10:00:00")
+        XCTAssertEqual(OriginalsSorter(outings: outings, notes: [OriginalNoteKey(shot): OriginalPlaceNote(outing: third)]).sort(shot).placement, .placed(together.id))
+        XCTAssertEqual(WorksSorter(outings: outings, links: [:]).place(OutingWork(photoID: UUID(), stem: "A", capturedAt: "2026-11-19T09:40:00", latitude: 35, longitude: 139)), .placed(walk.id))
+        // The camera's clock an hour out changes nothing without another checklist there, and at the very minute the walk comes first.
+        XCTAssertEqual(OutingPlacer.place(photo("2026-11-19T06:10:00"), in: [together]), .placed(together.id)); XCTAssertEqual(OutingPlacer.place(photo("2026-11-19T08:46:10", lat: 35, lon: 139), in: [together, walk]), .placed(walk.id))
+        // One photo of both birds: both are photographed and nothing is missing on eBird.
+        let labels = [BirdSpeciesLabel(index: 0, ebirdCode: "mutswa", scientificName: "Cygnus olor", englishName: "", category: "species"), BirdSpeciesLabel(index: 1, ebirdCode: "eurwig", scientificName: "Mareca penelope", englishName: "", category: "species")]
+        let both = OutingWork(photoID: UUID(), stem: "P", capturedAt: "2026-11-19T09:20:00", species: labels.map { .init(taxonID: UUID(), taxon: TaxonFields(scientificName: $0.scientificName), ebirdCode: $0.ebirdCode) })
+        let review = OutingReview.build(species: together.species, photos: [], readings: [:], labels: labels, works: [both])
+        XCTAssertEqual(review.rows(.both).count, 2); XCTAssertTrue(review.missingFromChecklist.isEmpty); XCTAssertEqual(review.workCount, 1)
+        try await f.store.close()
+    }
+
     func testPeopleKeepTheirOwnOutings() async throws {
         let f = try await CSVImportFixture(); defer { f.temp.remove() }
         let other = try await f.store.snapshot().people.first { $0.id != f.helen }!
@@ -104,6 +137,80 @@ final class OutingTests: XCTestCase, @unchecked Sendable {
                       checklists: [OutingChecklist(id: UUID(), submissionID: submission, startTime: start, durationMinutes: minutes, distanceKilometers: nil, isComplete: complete)], species: [])
     }
 
+    /// Originals of no outing come in groups to deal with: a day without an outing by place, a clock ahead of today, no time.
+    func testOriginalsOfNoOutingAreGroupedByDayPlaceAndReason() {
+        func shot(_ name: String, _ time: String?, _ lat: Double? = nil, _ lon: Double? = nil) -> OriginalPhoto { OriginalPhoto(path: name, fileSize: 1, modified: 1, capturedAt: time, latitude: lat, longitude: lon) }
+        let park = outing("park", lat: 35.0, lon: 139.0, start: "08:00", date: "2026-12-20"), pier = outing("pier", lat: 35.5, lon: 139.5, start: "14:00", date: "2026-12-20")
+        let photos = [shot("a", "2026-12-20T08:10:00", 35.0, 139.0), shot("b", "2026-12-22T07:00:00", 35.7, 139.6), shot("c", "2026-12-22T07:05:00"), shot("d", "2026-12-22T14:00:00", 36.1, 138.2),
+                      shot("e", "2031-01-01T09:00:00"), shot("f", nil), shot("g", "2026-12-20T18:00:00", 36.9, 138.0), shot("h", "2026-12-20T11:30:00"), shot("i", "2026-12-25T09:00:00")]
+        func sorted(_ notes: [OriginalNoteKey: OriginalPlaceNote] = [:]) -> UnplacedPhotos {
+            let sorter = OriginalsSorter(outings: [park, pier], notes: notes)
+            return UnplacedPhotos(photos.map(sorter.sort).filter { if case .placed = $0.placement { false } else { true } }, outings: [park, pier], today: "2026-12-24")
+        }
+        let found = sorted()
+        XCTAssertEqual(found.groups.map { ($0.date ?? "-") + ":" + $0.originals.map(\.path).joined() }, ["2026-12-25:i", "2026-12-22:d", "2026-12-22:bc", "2026-12-20:g", "2026-12-20:h", "2031-01-01:e", "-:f"])
+        XCTAssertEqual(found.groups.map(\.reason), [.noOuting, .noOuting, .noOuting, .away, .undecided([park.id, pier.id]), .future, .noTime], "tomorrow is another time zone, not a wrong clock")
+        XCTAssertEqual(found.count, 8); XCTAssertEqual(found.count(near: "2026-12-21"), 5); XCTAssertEqual(found.count(near: "2026-12-10"), 0)
+        XCTAssertEqual(found.groups[2].start, "07:00"); XCTAssertEqual(found.groups[2].end, "07:05"); XCTAssertEqual(found.groups[2].latitude, 35.7)
+        // What a person said goes before the rule; an outing that is gone gives way to it.
+        let sorter = OriginalsSorter(outings: [park, pier], notes: [OriginalNoteKey(photos[4]): OriginalPlaceNote(capturedAt: "2026-12-20T08:30:00"), OriginalNoteKey(photos[1]): OriginalPlaceNote(outing: pier.id),
+                                                                   OriginalNoteKey(photos[0]): OriginalPlaceNote(outing: OutingKey(personID: park.id.personID, date: "2026-12-20", place: "gone"))])
+        XCTAssertEqual(sorter.sort(photos[4]).placement, .placed(park.id), "at 08:30 it falls in that checklist"); XCTAssertEqual(sorter.sort(photos[4]).photo.date, "2026-12-20"); XCTAssertTrue(sorter.sort(photos[4]).byHand)
+        XCTAssertEqual(sorter.sort(photos[1]).placement, .placed(pier.id)); XCTAssertEqual(sorter.sort(photos[0]).placement, .placed(park.id)); XCTAssertFalse(sorter.sort(photos[0]).byHand)
+        // Its note is found again after it was corrected: by the camera's own time.
+        XCTAssertEqual(OriginalNoteKey(sorter.sort(photos[4]).photo), OriginalNoteKey(photos[4]))
+        XCTAssertEqual(UnplacedPhotos.times([photos[1].capturedAt, photos[2].capturedAt], first: "2026-12-20T09:00:00"), ["2026-12-20T09:00:00", "2026-12-20T09:05:00"], "a wrong clock is wrong by as much for all")
+        XCTAssertEqual(UnplacedPhotos.times([photos[5].capturedAt, nil], first: "2026-12-20T09:00:00"), ["2026-12-20T09:00:00", "2026-12-20T09:00:03"])
+    }
+
+    /// What is said of an original is kept in the library, a species decided on it goes along with its new time, and it is undone.
+    func testAPlaceGivenByHandIsKeptAndTakesTheDecisionAlong() async throws {
+        let temp = try TemporaryDirectory(); defer { temp.remove() }
+        let store = try await LibraryStore.openWithFamily(root: temp.url.appendingPathComponent("Library")), person = try await store.snapshot().people[0].id
+        let taxon = try await store.createTaxon({ var fields = TaxonFields(scientificName: "Alcedo atthis"); fields.status = .accepted; fields.rank = .species; return fields }())
+        let photo = OriginalPhoto(path: "d/DSC_1.NEF", fileSize: 9, modified: 1, capturedAt: "2031-01-01T09:00:00")
+        _ = try await store.decideOriginals([photo], personID: person, choice: .taxon(taxon.id))
+        let undo = try await store.setOriginalPlaces([(photo, OriginalPlaceNote(capturedAt: "2026-12-20T09:00:00"))], personID: person); XCTAssertEqual(undo.count, 1)
+        var notes = try await store.originalPlaces(personID: person); XCTAssertEqual(notes[OriginalNoteKey(photo)]?.capturedAt, "2026-12-20T09:00:00")
+        var decided = try await store.originalDecisions(personID: person, date: "2026-12-20"); XCTAssertEqual(decided.keys.map(\.capturedAt), ["2026-12-20T09:00:00"])
+        let again = try await store.setOriginalPlaces([(photo.corrected(to: "2026-12-20T09:00:00"), OriginalPlaceNote(capturedAt: "2026-12-20T09:00:00"))], personID: person); XCTAssertEqual(again.count, 0, "said already")
+        do { _ = try await store.setOriginalPlaces([(photo, OriginalPlaceNote(capturedAt: "2026-13-40T09:00:00"))], personID: person); XCTFail("no such day") } catch {}
+        try await store.undoOriginalPlaces(undo)
+        notes = try await store.originalPlaces(personID: person); XCTAssertTrue(notes.isEmpty)
+        decided = try await store.originalDecisions(personID: person, date: "2031-01-01"); XCTAssertEqual(decided.count, 1)
+        try await store.close()
+    }
+
+    /// A day without a checklist becomes an outing of its photos, with the species decided on them; a checklist of that time or
+    /// place imported later stands for it, one from elsewhere at another time beside it.
+    func testAnOutingMadeFromPhotosGivesWayToItsChecklist() async throws {
+        let f = try await CSVImportFixture(); defer { f.temp.remove() }
+        let taxon = try await f.store.createTaxon({ var fields = TaxonFields(scientificName: "Alcedo atthis"); fields.status = .accepted; fields.rank = .species; return fields }())
+        let made = PhotoMadeOuting(personID: f.helen, date: "2026-12-22", start: "07:00", end: "07:40", name: "", latitude: 35.7, longitude: 139.6, place: nil)
+        try await f.store.savePhotoOutings([made])
+        let photo = OriginalPhoto(path: "a.JPG", fileSize: 1, modified: 1, capturedAt: "2026-12-22T07:10:00", latitude: 35.7, longitude: 139.6)
+        var outings = try await f.store.outings(personID: f.helen); XCTAssertEqual(outings.count, 1); XCTAssertEqual(outings[0].placeName, "未命名地点"); XCTAssertEqual(outings[0].species, []); XCTAssertEqual(outings[0].timeWindows, [420...460]); XCTAssertFalse(outings[0].isComplete)
+        XCTAssertEqual(OutingPlacer.place(photo, in: outings), .placed(outings[0].id))
+        _ = try await f.store.decideOriginals([photo], personID: f.helen, choice: .taxon(taxon.id))
+        outings = try await f.store.outings(personID: f.helen); XCTAssertEqual(outings[0].species.map(\.scientificName), ["Alcedo atthis"]); XCTAssertEqual(outings[0].speciesCount, 1)
+        let theirs = try await f.store.outings(personID: f.wendy); XCTAssertEqual(theirs, [], "the member's own")
+        var named = made; named.name = "川辺公園"; try await f.store.savePhotoOutings([named])
+        outings = try await f.store.outings(personID: f.helen); XCTAssertEqual(outings.map(\.placeName), ["川辺公園"])
+
+        func csv(_ id: String, _ time: String, _ place: String, _ lat: String, _ lon: String) -> String { "\(id),Larus canus,1,2026-12-22,\(time),\(place),\(place),\(lat),\(lon),Test\n" }
+        func add(_ rows: String) async throws {
+            let file = try ObservationCSVImporter.parse(Data(("Submission ID,Scientific Name,Count,Date,Time,Location,Location ID,Latitude,Longitude,Protocol\n" + rows).utf8))
+            _ = try await f.store.importObservations(f.store.previewObservationImport(file, accountID: f.helenAccount, observerIDs: [f.helen]))
+        }
+        try await add(csv("S1", "02:00 PM", "L1", "36.5", "138.0"))
+        outings = try await f.store.outings(personID: f.helen); XCTAssertEqual(outings.map(\.id.checklist), ["S1", ""], "another place, another time")
+        XCTAssertEqual(outings[1].species.count, 1, "the photo is of the morning")
+        try await add(csv("S2", "07:05 AM", "L2", "35.701", "139.601"))
+        outings = try await f.store.outings(personID: f.helen); XCTAssertEqual(outings.map(\.id.checklist), ["S1", "S2"], "the checklist stands for it"); XCTAssertEqual(OutingPlacer.place(photo, in: outings), .placed(outings[1].id))
+        try await f.store.removePhotoOutings([made.id])
+        try await f.store.close()
+    }
+
     /// The home page's card follows the latest complete checklist, not the outing last opened on the outings page; an
     /// incomplete one (a species or two noted in passing) is passed over, and with no complete one the latest is used.
     func testTheLatestCompleteChecklistPassesOverIncompleteOnes() {
@@ -124,13 +231,26 @@ final class OutingTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(OutingPlacer.place(photo(nil), in: [park]), .noDate)
         XCTAssertEqual(OutingPlacer.place(photo("2026-11-20T13:30:00"), in: [park]), .noOuting)
         XCTAssertEqual(OutingPlacer.place(photo("2026-11-19T20:00:00"), in: [park]), .placed(park.id), "the day alone is enough when there is only one outing")
-        XCTAssertEqual(OutingPlacer.place(photo("2026-11-19T13:30:00", lat: 34, lon: 135), in: [park]), .undecided([park.id]), "GPS that contradicts the only outing is a doubt")
+        XCTAssertEqual(OutingPlacer.place(photo("2026-11-19T16:30:00", lat: 34, lon: 135), in: [park]), .undecided([park.id]), "GPS and time that both contradict the only outing are a doubt")
         XCTAssertEqual(OutingPlacer.place(photo("2026-11-19T13:30:00"), in: [park, pond]), .placed(park.id))
         XCTAssertEqual(OutingPlacer.place(photo("2026-11-19T08:10:00", lat: 35.6449, lon: 139.7699), in: [park, pond]), .placed(pond.id))
         XCTAssertEqual(OutingPlacer.place(photo("2026-11-19T18:00:00", lat: 35.6401, lon: 139.7601), in: [park, pond]), .placed(park.id))
         XCTAssertEqual(OutingPlacer.place(photo("2026-11-19T18:00:00"), in: [park, pond]), .undecided([park.id, pond.id]))
         XCTAssertEqual(OutingPlacer.place(photo("2026-11-19T18:00:00", lat: 35.6425, lon: 139.765), in: [park, pond]), .undecided([park.id, pond.id]))
         XCTAssertEqual(OutingPlacer.place(photo("2026-11-19T18:00:00", lat: 43.001, lon: 141), in: [park, pond, far]), .placed(far.id))
+    }
+
+    /// The first shots after switching the camera on can carry the last place it knew, kilometres away: taken during one
+    /// checklist they are that outing's; during none, or during two at once, they stay a doubt.
+    func testAStaleGPSGivesWayToATimeWithinOneChecklist() {
+        let park = outing("park", lat: 35.64, lon: 139.76, start: "13:45:00", minutes: 180), pond = outing("pond", lat: 35.9, lon: 139.76, start: "08:00:00", minutes: 60)
+        let overlapping = outing("marsh", lat: 35.9, lon: 140.2, start: "14:00:00", minutes: 60), untimed = outing("hill", lat: 35.64, lon: 139.76)
+        func place(_ time: String, in outings: [Outing]) -> OriginalPlacement { OutingPlacer.place(photo("2026-11-19T" + time, lat: 35.74, lon: 139.9), in: outings) }
+        XCTAssertEqual(place("13:46:35", in: [park]), .placed(park.id))
+        XCTAssertEqual(place("13:46:35", in: [park, pond]), .placed(park.id)); XCTAssertEqual(place("08:10:00", in: [park, pond]), .placed(pond.id))
+        XCTAssertEqual(place("13:44:00", in: [park]), .undecided([park.id]), "just before the checklist: no margin when the GPS disagrees")
+        XCTAssertEqual(place("14:30:00", in: [park, overlapping]), .undecided([park.id, overlapping.id]))
+        XCTAssertEqual(place("13:46:35", in: [untimed]), .undecided([untimed.id]), "a checklist without a start time says nothing")
     }
 
     /// Two checklists at one place on one day: a shot goes to the checklist it falls in, or the one nearer in time,
@@ -362,6 +482,26 @@ final class OutingTests: XCTestCase, @unchecked Sendable {
         try await f.store.close()
     }
 
+    /// The checklist's species stand in eBird's order, as on its page there, whatever their names; one its list does not know is last.
+    func testSpeciesStandInEBirdsOrder() async throws {
+        let f = try await CSVImportFixture(); defer { f.temp.remove() }
+        _ = try await f.store.importObservations(f.plan(ObservationCSVImporter.parse(CSVFixture.data(["Corvus corone", "Avis ignota", "Anas sp.", "Alcedo atthis", "Aix galericulata"].map { Self.row($0, id: "S1") }))))
+        let folder = f.root.appendingPathComponent("ImportLogs/TaxonomyReferences/ebird-2026-test", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let data = Data((TaxonomyMatchingTests.header + "10,species,mandar,avibase-test-1,Mandarin Duck,Aix galericulata,Anseriformes,Anatidae,Ducks,\n" +
+            "20,spuh,anassp1,avibase-test-2,dabbling duck sp.,Anas sp.,Anseriformes,Anatidae,Ducks,\n" +
+            "30,species,comkin1,avibase-test-3,Common Kingfisher,Alcedo atthis,Coraciiformes,Alcedinidae,Kingfishers,\n" +
+            "40,species,carcro1,avibase-test-4,Carrion Crow,Corvus corone,Passeriformes,Corvidae,Crows,\n").utf8)
+        try data.write(to: folder.appendingPathComponent("reference.csv"))
+        try JSONEncoder().encode(TaxonomyReferenceManifest(version: "2026", sha256: ImportCanonical.hash(data), sourceURL: URL(string: "https://example.invalid/TEST-taxonomy.csv")!,
+            citation: "Explicit synthetic test fixture")).write(to: folder.appendingPathComponent("manifest.json"))
+        let species = try await f.store.outings().first?.species ?? []
+        XCTAssertEqual(species.map(\.scientificName), ["Aix galericulata", "Anas sp.", "Alcedo atthis", "Corvus corone", "Avis ignota"])
+        let review = OutingReview.build(species: species, photos: [], readings: [:], labels: [])
+        XCTAssertEqual(review.rows.map { $0.species?.scientificName }, species.map(\.scientificName), "none photographed: the checklist's own order")
+        try await f.store.close()
+    }
+
     func testOutingKnowsOnlyItsProvince() async throws {
         let f = try await CSVImportFixture(); defer { f.temp.remove() }
         var a = Self.row("Alcedo atthis", id: "S1"), b = Self.row("Alcedo atthis", id: "S2", date: "2026-05-27"); a["State/Province"] = "JP-13"; b["State/Province"] = "SG-"
@@ -398,6 +538,46 @@ final class OutingTests: XCTestCase, @unchecked Sendable {
         let again = try await reopened.rescan(); readings = await reopened.readings(again, model: "m1"); XCTAssertTrue(readings.isEmpty)
         try FileManager.default.removeItem(at: originals.appendingPathComponent("a/one.JPG"))
         let gone = try await reopened.rescan(); XCTAssertTrue(gone.isEmpty)
+    }
+
+    /// Looking by itself finds photos put in the folder since, and never takes a folder that is away for one that was
+    /// emptied: what was read of its photos is hours of identifying.
+    func testALookFindsNewOriginalsAndKeepsReadingsOfThoseAway() async throws {
+        let temp = try TemporaryDirectory(); defer { temp.remove() }
+        let root = temp.url.appendingPathComponent("原片"), away = temp.url.appendingPathComponent("away")
+        func write(_ path: String) throws {
+            let url = root.appendingPathComponent(path); try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let context = CGContext(data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+            let target = CGImageDestinationCreateWithURL(url as CFURL, "public.jpeg" as CFString, 1, nil)!
+            CGImageDestinationAddImage(target, context.makeImage()!, [kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: "2026:11:19 13:00:00"],
+                kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFMake: "TEST", kCGImagePropertyTIFFModel: "CAM"]] as CFDictionary)
+            XCTAssertTrue(CGImageDestinationFinalize(target))
+        }
+        try write("one/a.JPG")
+        let store = OriginalsCache(root: root, directory: temp.url.appendingPathComponent("cache"))
+        let first = try await store.rescan()
+        await store.record(reading([(0, 1)]), for: first[0], model: "m"); try await store.save()
+        var changed = await store.look(); XCTAssertFalse(changed, "nothing new")
+        try write("two/b.JPG")
+        changed = await store.look(); XCTAssertTrue(changed)
+        var paths = await store.photos().map(\.path); XCTAssertEqual(paths, ["one/a.JPG", "two/b.JPG"])
+
+        // The whole folder away, then only an empty one in its place: everything stays, and asking for a scan says so.
+        try FileManager.default.moveItem(at: root, to: away)
+        changed = await store.look(); XCTAssertFalse(changed)
+        do { _ = try await store.rescan(); XCTFail("a missing folder is not an empty one") } catch { }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        changed = await store.look(); XCTAssertFalse(changed)
+        paths = await store.photos().map(\.path); XCTAssertEqual(paths.count, 2)
+        try FileManager.default.removeItem(at: root); try FileManager.default.moveItem(at: away, to: root)
+
+        // One day's folder away: its photos go from the list, and are back with their readings.
+        try FileManager.default.moveItem(at: root.appendingPathComponent("one"), to: away)
+        changed = await store.look(); XCTAssertTrue(changed)
+        paths = await store.photos().map(\.path); XCTAssertEqual(paths, ["two/b.JPG"])
+        try FileManager.default.moveItem(at: away, to: root.appendingPathComponent("one"))
+        changed = await store.look(); XCTAssertTrue(changed)
+        let readings = await store.readings(first, model: "m"); XCTAssertEqual(readings.count, 1)
     }
 
     func testCameraHEIFIsAnOriginalAndEveryListedRAWKindIsKnown() throws {
@@ -456,6 +636,121 @@ final class OutingTests: XCTestCase, @unchecked Sendable {
         try await cache.rescan(folders: [one])
         let after = await cache.photos()
         XCTAssertEqual(after.count, 2)
+    }
+
+    /// The list of birds by country that comes with the app: what stands in until eBird's own list for the province is there.
+    func testCountriesHaveTheirBirdsWithoutAnEBirdKey() async throws {
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Sources/NatureAtlasApp/Resources/region-species.json")
+        let lists = try CountrySpecies(data: Data(contentsOf: file)), japan = try XCTUnwrap(lists.region("JP-13"))
+        XCTAssertEqual(japan.code, "JP"); XCTAssertEqual(lists.region("jp"), japan); XCTAssertNil(lists.region("QQ-1"))
+        XCTAssertEqual(japan.weight("comkin1"), 1, "普通翠鸟"); XCTAssertEqual(japan.weight("indcor1"), CountrySpecies.elsewhereWeight, "印度鸬鹚 is not a bird of Japan"); XCTAssertEqual(lists.region("IN")?.weight("indcor1"), 1)
+        XCTAssertNotEqual(lists.region("TW"), lists.region("CN"), "as eBird lists them")
+
+        let labels = [BirdSpeciesLabel(index: 0, ebirdCode: "indcor1", scientificName: "Phalacrocorax fuscicollis", englishName: "Indian Cormorant", category: "species"),
+                      BirdSpeciesLabel(index: 1, ebirdCode: "grecor", scientificName: "Phalacrocorax carbo", englishName: "Great Cormorant", category: "species"),
+                      BirdSpeciesLabel(index: 2, ebirdCode: "zzznew1", scientificName: "Avis nova", englishName: "A name no list has", category: "species")]
+        let ranked = try BirdCandidateRanker.rank(probabilities: [0.8, 0.15, 0.05], labels: labels, region: japan.including(labels: labels, currentSpecies: ["indcor1", "grecor"]))
+        XCTAssertEqual(ranked.map(\.label.ebirdCode), ["grecor", "indcor1", "zzznew1"], "what the country does not have comes after what it has, but is not judged away")
+
+        // eBird's list for the province takes its place once it was asked for.
+        struct Lists: EBirdRegionTransport { func get(_ url: URL, key: String) async throws -> (status: Int, data: Data) { (200, Data(#"["comkin1"]"#.utf8)) } }
+        let folder = TestFolder.url.appendingPathComponent("Regions-" + UUID().uuidString); defer { try? FileManager.default.removeItem(at: folder) }
+        let store = EBirdRegionStore(directory: folder, transport: Lists(), builtIn: lists)
+        let before = await store.cached("JP-13"), fresh = await store.isFresh("JP-13"); XCTAssertEqual(before, japan); XCTAssertFalse(fresh, "still worth asking eBird for")
+        let after = try await store.region("JP-13", key: "k"); XCTAssertEqual(after, BirdRegion(code: "JP-13", local: ["comkin1"], national: ["comkin1"]))
+        let kept = await store.cached("JP-13"); XCTAssertEqual(kept, after)
+    }
+
+    /// Up to 1.2.5 what was read of the originals was in ~/Library/Caches. It is taken over into the library as it is, once,
+    /// written compressed, and what was there is left alone.
+    func testReadingsKeptInTheCachesMoveIntoTheLibrary() async throws {
+        let temp = TestFolder.url.appendingPathComponent("Take-" + UUID().uuidString), caches = temp.appendingPathComponent("caches"), library = temp.appendingPathComponent("Library/Readings")
+        defer { try? FileManager.default.removeItem(at: temp) }
+        let root = temp.appendingPathComponent("RAW"); try JPEGFixture.write(root.appendingPathComponent("20261119 A/DSC_1.NEF"), date: "2026:11:19 13:00:00")
+        // As an earlier version wrote it: plain JSON.
+        let photo = try XCTUnwrap(OriginalScanner.scan(root).first), folder = String(ImportCanonical.hash(root.standardizedFileURL.path).prefix(24))
+        let plain = caches.appendingPathComponent(folder), shard = String(ImportCanonical.hash("shard:20261119 A").prefix(24)) + ".json"
+        try FileManager.default.createDirectory(at: plain, withIntermediateDirectories: true)
+        let part = OriginalsCache.Content(photos: [photo.id: photo], readings: [photo.id: .init(fileSize: photo.fileSize, modified: photo.modified, model: "m", reading: reading([(0, 1)]))])
+        try JSONEncoder().encode(part).write(to: plain.appendingPathComponent(shard))
+        try JSONEncoder().encode(OriginalsCache.Index(root: root.standardizedFileURL.path, shards: ["20261119 A"])).write(to: plain.appendingPathComponent("index.json"))
+
+        let cache = OriginalsCache(root: root, directory: library, earlier: caches)
+        let known = await cache.photos(), readings = await cache.readings([photo], model: "m"); XCTAssertEqual(known, [photo], "nothing to look through again"); XCTAssertEqual(readings.count, 1)
+        try await cache.save()
+        let kept = try FileManager.default.contentsOfDirectory(atPath: library.appendingPathComponent(folder).path).sorted()
+        XCTAssertEqual(kept.count, 2); XCTAssertTrue(kept.contains(shard + ".lzfse"))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: plain.appendingPathComponent(shard).path))
+        try FileManager.default.removeItem(at: caches)
+        let reopened = await OriginalsCache(root: root, directory: library, earlier: caches).readings([photo], model: "m"); XCTAssertEqual(reopened.count, 1)
+    }
+
+    /// Up to 1.2.5 a RAW taken with the camera on its side was read lying down: that reading goes, once, and the others stay.
+    func testReadingsOfPicturesLyingDownAreReadAgain() async throws {
+        let temp = TestFolder.url.appendingPathComponent("Stand-" + UUID().uuidString), kept = temp.appendingPathComponent("Readings"); defer { try? FileManager.default.removeItem(at: temp) }
+        let root = temp.appendingPathComponent("RAW")
+        for (name, turn) in [("A.NEF", 1), ("B.NEF", 8), ("C.JPG", 6)] { try JPEGFixture.write(root.appendingPathComponent("d/" + name), make: "TEST", date: "2026:11:19 13:00:00", orientation: turn) }
+        let cache = OriginalsCache(root: root, directory: kept), photos = try await cache.rescan(); XCTAssertEqual(photos.count, 3)
+        for photo in photos { await cache.record(reading([(0, 1)]), for: photo, model: "m") }
+        try await cache.save()
+        let all = await OriginalsCache(root: root, directory: kept).readings(photos, model: "m"); XCTAssertEqual(all.count, 3, "read standing")
+        // The same as an earlier version wrote it.
+        let folder = kept.appendingPathComponent(String(ImportCanonical.hash(root.standardizedFileURL.path).prefix(24)))
+        let file = folder.appendingPathComponent(String(ImportCanonical.hash("shard:d").prefix(24)) + ".json.lzfse")
+        var part = try JSONDecoder().decode(OriginalsCache.Content.self, from: (Data(contentsOf: file) as NSData).decompressed(using: .lzfse) as Data)
+        XCTAssertEqual(part.upright, true); part.upright = nil
+        try (JSONEncoder().encode(part) as NSData).compressed(using: .lzfse).write(to: file)
+        let older = OriginalsCache(root: root, directory: kept), hints = await older.coverHints(paths: photos.map(\.path)); XCTAssertEqual(Set(hints.keys), ["d/A.NEF", "d/C.JPG"])
+        let lying = try XCTUnwrap(photos.first { $0.path == "d/B.NEF" })
+        await older.record(reading([(1, 1)]), for: lying, model: "m"); try await older.save()
+        let again = await OriginalsCache(root: root, directory: kept).readings(photos, model: "m"); XCTAssertEqual(again.count, 3, "asked only once")
+    }
+
+    /// A first reading that was stopped, or cut short, goes on from the files it had opened, and starts by itself only until
+    /// somebody stopped it.
+    func testAReadingCutShortGoesOnWhereItWas() async throws {
+        let temp = TestFolder.url.appendingPathComponent("Resume-" + UUID().uuidString), kept = temp.appendingPathComponent("Readings"); defer { try? FileManager.default.removeItem(at: temp) }
+        let root = temp.appendingPathComponent("RAW")
+        for index in 0..<60 { try JPEGFixture.write(root.appendingPathComponent("d/\(index).NEF"), date: "2026:11:19 13:00:00") }
+        let folder = kept.appendingPathComponent(String(ImportCanonical.hash(root.standardizedFileURL.path).prefix(24))), notes = folder.appendingPathComponent("unfinished.jsonl")
+        // Two files as noted by a look that was cut short, the second in the middle of its line. The time noted differs from
+        // the file's, which shows whether the file was opened again.
+        let found = try OriginalScanner.scan(root), first = try XCTUnwrap(found.first { $0.path == "d/0.NEF" }), second = try XCTUnwrap(found.first { $0.path == "d/1.NEF" })
+        func noted(_ photo: OriginalPhoto) throws -> Data { try JSONEncoder().encode(OriginalPhoto(path: photo.path, fileSize: photo.fileSize, modified: photo.modified, capturedAt: "2026-11-19T07:00:00")) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try (noted(first) + Data([0x0A]) + noted(second).prefix(40)).write(to: notes)
+        let cache = OriginalsCache(root: root, directory: kept)
+        var awaits = await cache.awaitsReading; XCTAssertTrue(awaits, "notes alone are no list of its photos")
+        await cache.stopReading(); awaits = await cache.awaitsReading; XCTAssertFalse(awaits)
+        async let one = cache.rescan(), other = cache.rescan(joining: true)
+        let (a, b) = try await (one, other); XCTAssertEqual(a, b); XCTAssertEqual(a.count, 60)
+        XCTAssertEqual(a.first?.path, "d/0.NEF"); XCTAssertEqual(a.first?.capturedAt, "2026-11-19T07:00:00"); XCTAssertEqual(a.filter { $0.capturedAt == "2026-11-19T07:00:00" }.count, 1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: notes.path), "done with")
+        let stopped = await cache.wasStopped, listed = await cache.photos(); XCTAssertFalse(stopped); XCTAssertEqual(listed, a)
+
+        // Stopped on the way: the files opened so far are noted, and no list is made of them.
+        let next = OriginalsCache(root: root, directory: temp.appendingPathComponent("Other"))
+        let reading = Task { try await next.rescan { _ in Task { await next.stopReading() } } }
+        let result = await reading.result, known = await next.photos()
+        if case .failure(let error) = result { XCTAssertTrue(error is CancellationError); XCTAssertTrue(known.isEmpty) } else { XCTAssertEqual(known.count, 60, "through before it could be stopped") }
+        let whole = try await next.rescan(); XCTAssertEqual(whole.count, 60)
+    }
+
+    /// While photos are being identified the cards keep their places: numbers change, and species that turn up come last.
+    func testSpeciesKeepTheirPlacesWhileOthersAreFound() {
+        func species(_ id: String) -> OutingSpecies { OutingSpecies(id: id, taxonID: nil, taxon: nil, originalName: id, scientificName: id, ebirdCode: id, count: 1, hasUncounted: false) }
+        func review(_ rows: [(String, Int)]) -> OutingReview {
+            OutingReview(rows: rows.map { name, count in
+                let photos = (0..<count).map { OriginalPhoto(path: "\(name)\($0)", fileSize: 1, modified: 1, capturedAt: nil) }
+                return OutingSpeciesRow(id: name, species: species(name), label: nil, decidedTaxon: nil, groups: photos.isEmpty ? [] : [OriginalGroup(photos: photos, cover: photos[0], coverRegion: nil, candidates: [], decision: nil)],
+                                        workIDs: [], loneWorkIDs: [])
+            }, undecided: [], notBirds: [], pending: 0, workIDs: [], loneWorks: [], identifications: [:], decidedPhotoCount: 0)
+        }
+        let before = review([("a", 5), ("b", 3), ("c", 0), ("d", 0), ("e", 0)])
+        let then = review([("b", 9), ("a", 6), ("d", 2), ("c", 0), ("e", 0)]).keepingOrder(of: before)
+        XCTAssertEqual(then.rows.map(\.id), ["a", "b", "d", "c", "e"]); XCTAssertEqual(then.rows.map(\.photoCount), [6, 9, 2, 0, 0])
+        // c comes after d, which had a card before it, though the checklist names it first.
+        XCTAssertEqual(review([("b", 9), ("c", 7), ("a", 6), ("d", 2), ("e", 0)]).keepingOrder(of: then).rows.map(\.id), ["a", "b", "d", "c", "e"])
     }
 
     /// The originals folder moved (another disk, a new name): what was read is found again by folder name, each reading

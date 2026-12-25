@@ -9,7 +9,7 @@ extension AppModel {
         inboxEntries = []; inboxCounts = []; organizeSpeciesNames = [:]; inboxTotal = 0; inboxError = nil
         inboxCategory = .unassociatedPhotos; organizeSection = nil; inboxIncludesReferences = false
         inboxPhotos = []; selectedInboxPhotoIDs = []; selectedInboxPhotoID = nil
-        inboxPhotoScrollAnchorID = nil; inboxPhotoSelectionAnchorID = nil; inboxPhotoScope = nil; inboxScopeName = "所选照片"; isBrowsingInbox = false
+        inboxPhotoScrollAnchorID = nil; inboxPhotoSelectionAnchorID = nil; inboxPhotoScope = nil; inboxScopeName = L("所选照片"); isBrowsingInbox = false
         requestedMappingID = nil; verification = nil
     }
     /// The counts of what is left, by category.
@@ -17,7 +17,7 @@ extension AppModel {
     /// What 整理's right side shows: the item picked in its left column, or the most pressing one.
     var shownOrganizeSection: OrganizeSection {
         let works = WorksFolderStatus.shared
-        return organizeSection ?? .first(counts: organizeCounts, missingWorks: works.summaries.values.reduce(0) { $0 + $1.missing } + works.held.count, leftoverCopies: works.leftovers.count)
+        return organizeSection ?? .first(counts: organizeCounts, unplacedPhotos: UnplacedStatus.shared.found.originalCount, missingWorks: works.summaries.values.reduce(0) { $0 + $1.missing } + works.held.count, leftoverCopies: works.leftovers.count)
     }
     /// The inbox list behind the shown item, when it is one (the works to identify, the imports or records to look at).
     var inboxTask: InboxCategory? { selection?.page == .inbox ? shownOrganizeSection.inboxCategory : nil }
@@ -72,6 +72,9 @@ extension AppModel {
     /// The latest works that came in (new works from the works folder, or an earlier import), each with its species.
     private func loadRecentWorks(_ store: LibraryStore, request: UUID, root: URL?) async throws {
         var photos: [Photo] = [], names: [UUID: String] = [:]
+        // As every other page names a species: in the language chosen in 设置, eBird's own name filling in for a missing one.
+        let preference = SpeciesNamePreference(rawValue: UserDefaults.standard.string(forKey: SpeciesNamePreference.key) ?? "") ?? .automatic
+        await personalLifeDex.loadNames(preference.language(), store: store)
         let batch = importBatches.first(where: { $0.readyCount > 0 })
         let arrival = WorksFolderStatus.shared.arrivals.first { $0.personID == selectedPersonID }
         var ids: [UUID] = []
@@ -87,8 +90,8 @@ extension AppModel {
                 guard request == inboxRequest else { return }
                 let detail = try await store.photoDetail(id: id)
                 photos.append(detail.photo)
-                names[id] = detail.isNonBird ? "非鸟类"
-                    : detail.taxa.map { $0.taxon.fields.displayName(preferredLanguages: [.chinese, .japanese, .english]) }.joined(separator: "、")
+                names[id] = detail.isNonBird ? L("非鸟类")
+                    : detail.taxa.map { personalLifeDex.names($0.taxon, preference: preference).primary }.joined(separator: L("、"))
             }
             photos.sort { (PhotoTimeline.captured($0) ?? "") > (PhotoTimeline.captured($1) ?? "") }
         }
@@ -116,7 +119,7 @@ extension AppModel {
         isInspectorPresented = supportsInspector && inspectorPreference
     }
     /// The works to identify, all of them or only some (from the works wall or an import).
-    func openInbox(photos ids: Set<UUID>? = nil, scopeName: String = "所选照片") async {
+    func openInbox(photos ids: Set<UUID>? = nil, scopeName: String = L("所选照片")) async {
         inboxPhotoScope = ids; inboxScopeName = scopeName
         inboxEntries = []; inboxPhotos = []; inboxTotal = 0
         openOrganize(.unidentified)

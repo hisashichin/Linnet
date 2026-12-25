@@ -90,7 +90,7 @@ final class PhotoViewportTests: XCTestCase {
         @MainActor final class Reads { var pictures = 0, bird: CGRect? }
         let reads = Reads()
         func banner(_ photo: String, _ area: CGRect?) -> some View {
-            OriginalBannerImage(photoID: photo, area: area) { reads.pictures += 1; return picture } bird: { reads.bird }.frame(width: 800, height: 250)
+            OriginalBannerImage(photoID: photo, area: area) { _ in reads.pictures += 1; return picture } bird: { reads.bird }.frame(width: 800, height: 250)
         }
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 800, height: 250), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false; defer { window.close() }

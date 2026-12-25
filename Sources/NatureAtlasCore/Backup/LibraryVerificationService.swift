@@ -35,28 +35,28 @@ enum LibraryVerificationService {
                 do {
                     let fields = try PhotoFields(row: row); try fields.validate()
                     if fields.fileState == .pending {
-                        pending += 1; progress?(LibraryOperationProgress(stage: "校验照片", completed: offset, total: total, filename: path)); continue
+                        pending += 1; progress?(LibraryOperationProgress(stage: L("校验照片"), completed: offset, total: total, filename: path)); continue
                     }
                     let digest: (sha256: String, byteCount: Int64)
                     if fields.folderPath != nil {
-                        guard let folderFile, try row.optionalString("deleted_at") == nil else { progress?(LibraryOperationProgress(stage: "校验照片", completed: offset, total: total, filename: path)); continue }
+                        guard let folderFile, try row.optionalString("deleted_at") == nil else { progress?(LibraryOperationProgress(stage: L("校验照片"), completed: offset, total: total, filename: path)); continue }
                         let shown = fields.folderPath ?? path
                         do {
                             let found = try JPEGInspector.digest(folderFile(fields)); digest = (found.hash, found.size)
-                        } catch WorksFolderError.folderUnavailable { issue(id, shown, "成片文件夹未设置或当前无法访问", kind: .missing); continue }
-                        catch WorksFolderError.fileMissing { issue(id, shown, "成片文件夹中找不到", kind: .missing); continue }
+                        } catch WorksFolderError.folderUnavailable { issue(id, shown, L("成片文件夹未设置或无法访问"), kind: .missing); continue }
+                        catch WorksFolderError.fileMissing { issue(id, shown, L("成片文件夹中找不到"), kind: .missing); continue }
                     } else {
                         let found = try files.digest(path); digest = (found.sha256, found.byteCount)
                     }
                     guard digest.sha256 == fields.sha256, fields.fileSize == nil || fields.fileSize == digest.byteCount else {
-                        issue(id, path, "内容哈希或长度与导入记录不一致", kind: .damaged); continue
+                        issue(id, path, L("文件内容与导入时不同"), kind: .damaged); continue
                     }
-                    if fields.fileState == .missing { issue(id, path, "记录仍标记为文件缺失，需要人工核对", kind: .missing) }
+                    if fields.fileState == .missing { issue(id, path, L("文件已存在，但记录仍标为缺失"), kind: .missing) }
                     checked += 1; bytes += digest.byteCount
                 } catch is CancellationError { throw CancellationError() }
-                catch let error as POSIXError where error.code == .ENOENT { issue(id, path, "文件缺失", kind: .missing) }
-                catch { issue(id, path, "文件缺失、不可安全读取或元数据无效：" + error.localizedDescription) }
-                progress?(LibraryOperationProgress(stage: "校验照片", completed: offset, total: total, filename: path))
+                catch let error as POSIXError where error.code == .ENOENT { issue(id, path, L("文件缺失"), kind: .missing) }
+                catch { issue(id, path, L("文件缺失或无法读取：") + error.localizedDescription) }
+                progress?(LibraryOperationProgress(stage: L("校验照片"), completed: offset, total: total, filename: path))
             }
             // OFFSET is advanced per record, including pending metadata-only records.
             if rows.count < 500 { break }
@@ -67,7 +67,7 @@ enum LibraryVerificationService {
             SELECT pt.photo_id,p.relative_path FROM photo_taxa pt JOIN photos p ON p.id=pt.photo_id
             WHERE pt.deleted_at IS NULL AND pt.is_representative=1 AND (pt.status!='confirmed' OR p.media_role!='personal' OR p.file_state!='ready' OR p.deleted_at IS NOT NULL)
             """)
-        for row in invalidCovers { issue(try row.uuid("photo_id"), try row.string("relative_path"), "物种封面不是该物种已确认的成片") }
+        for row in invalidCovers { issue(try row.uuid("photo_id"), try row.string("relative_path"), L("物种封面不是该物种已确认的成片")) }
         return LibraryVerification(checkedAt: Date(), databaseMessages: messages, foreignKeyErrors: foreignKeys, checkedPhotos: checked,
             checkedBytes: bytes, pendingPhotos: pending, issueCount: issueCount, issues: issues, unregisteredPhotoFiles: unregistered, photoIssues: photoIssues)
     }

@@ -206,4 +206,20 @@ import XCTest
             XCTAssertGreaterThan(HeronPicture.bird.minY * place.scale + place.offset.height, 0); XCTAssertLessThan(HeronPicture.bird.maxY * place.scale + place.offset.height, 150)
         }
     }
+
+    /// Someone with photos alone has no official table until a bird is confirmed: it is asked for then, once, and a library
+    /// kept offline says what is missing instead.
+    func testConfirmingABirdAsksForTheOfficialTableWhenThereIsNone() async throws {
+        var asked = 0, tries = 0
+        let done = try await app.withEBirdReference(fetching: { asked += 1 }) { tries += 1; return "confirmed" }
+        XCTAssertEqual(done, "confirmed"); XCTAssertEqual(asked, 0); XCTAssertEqual(tries, 1)
+        let library = try await app.workspace.library(); var settings = TaxonomySyncSettings(); settings.offlineOnly = true
+        try await library.setTaxonomySyncSettings(settings); tries = 0
+        do { _ = try await app.withEBirdReference(fetching: { asked += 1 }) { () -> String in tries += 1; throw OriginalDecisionError.missingReference }; XCTFail("offline") }
+        catch { XCTAssertEqual(error as? OriginalDecisionError, .missingReference) }
+        XCTAssertEqual(asked, 1); XCTAssertEqual(tries, 1); XCTAssertFalse(app.isSyncingTaxonomy)
+        do { _ = try await app.withEBirdReference(fetching: { asked += 1 }) { () -> String in throw OriginalDecisionError.noPhotos }; XCTFail("another error") }
+        catch { XCTAssertEqual(error as? OriginalDecisionError, .noPhotos) }
+        XCTAssertEqual(asked, 1)
+    }
 }

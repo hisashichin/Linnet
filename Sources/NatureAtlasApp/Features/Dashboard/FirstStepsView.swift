@@ -19,18 +19,18 @@ struct FirstStepsState: Equatable {
     /// The one to do now; none once all are done.
     var current: Step? { Step.allCases.first { !isDone($0) } }
     var title: String {
-        switch current { case .checklists: "从一份 eBird 清单开始"; case .originals: "接下来，添加拍到的原片"; case .works, nil: "最后，添加修好的成片" }
+        switch current { case .checklists: L("从一份 eBird 清单开始"); case .originals: L("接下来，添加拍摄的原片"); case .works, nil: L("最后，添加后期完成的成片") }
     }
     var subtitle: String {
         switch current {
-        case .checklists: "完成三步后，图鉴中就有自己拍的鸟"
-        case .originals: "已有 \(outings.formatted(.number.grouping(.never))) 次出行 · \(species.formatted(.number.grouping(.never))) 种" + (works > 0 ? "" : "，尚无照片")
-        case .works, nil: "完成后，首页将显示每年的照片和新增物种"
+        case .checklists: L("完成三步后，已拍摄的鸟种将出现在图鉴中；不用 eBird 时从第 2 步开始，用照片创建出行")
+        case .originals: L("已有 \(outings.grouped) 次出行 · \(species.grouped) 种") + (works > 0 ? "" : L("，尚无照片"))
+        case .works, nil: L("完成后，首页将显示每年的照片和新增物种")
         }
     }
     var originalsLine: String {
-        guard originals > 0 else { return "从存储卡或文件夹添加，归入当天出行" }
-        return placed > 0 ? "已归入 \(placed.formatted(.number.grouping(.never))) 次出行 · \(originals.formatted(.number.grouping(.never))) 张" : "\(originals.formatted(.number.grouping(.never))) 张，尚未归入出行"
+        guard originals > 0 else { return L("从存储卡或文件夹添加，归入当天出行") }
+        return placed > 0 ? L("已归入 \(placed.grouped) 次出行 · \(originals.grouped) 张") : L("\(originals.grouped) 张，尚未归入出行")
     }
 }
 
@@ -55,7 +55,7 @@ struct FirstStepsView: View {
             if let state { page(state) } else { ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity) }
         }
         .task(id: preference) { await model.prepareSpeciesNames(preference) }
-        .task(id: "\(key)|\(model.archiveDisplayRevision)|\(model.originalsRevision)|\(model.photoTotal)|\(model.isBusy)|\(model.isEnrichingAfterImport)") { await load() }
+        .task(id: "\(key)|\(model.archiveDisplayRevision)|\(model.originalsRevision)|\(outings.originalsSeen)|\(model.photoTotal)|\(model.isBusy)|\(model.isEnrichingAfterImport)") { await load() }
         .onChange(of: key) { _, _ in problem = nil }
         .accessibilityElement(children: .contain).accessibilityIdentifier("home.firstSteps")
     }
@@ -65,22 +65,22 @@ struct FirstStepsView: View {
             Text(state.title).font(AtlasStyle.Scale.pageTitle).accessibilityAddTraits(.isHeader)
             Text(state.subtitle).font(AtlasStyle.Scale.body).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft).padding(.top, 8)
             HStack(alignment: .top, spacing: AtlasStyle.cardGap) {
-                card(.checklists, state, "eBird 清单", line: problem ?? state.latest.map { "最近一次：" + day($0) } ?? "收到 eBird 的邮件后，导入下载的文件", failed: problem != nil) {
+                card(.checklists, state, L("eBird 清单"), line: problem ?? state.latest.map { L("最近一次：") + day($0) } ?? L("收到 eBird 的邮件后，导入下载的文件"), failed: problem != nil) {
                     if let latest = state.latest { checklist(latest) } else { BlankChecklist() }
                 } actions: {
-                    if state.isDone(.checklists) { visit("查看出行") }
+                    if state.isDone(.checklists) { visit(L("查看出行")) }
                     else {
-                        action(importing ? "正在导入…" : "导入 eBird 清单", current: true) { Task { await importDownload() } }.disabled(importing)
-                        Button("申请下载") { NSWorkspace.shared.open(AppModel.ebirdDownloadPage) }
-                            .buttonStyle(AtlasTintedButtonStyle(tint: AtlasStyle.Palette.ink, symbol: "arrow.up.right", height: 24))
+                        action(importing ? L("正在导入…") : L("导入 eBird 清单", as: "short"), current: true) { Task { await importDownload() } }.disabled(importing)
+                        Button(L("申请下载")) { NSWorkspace.shared.open(AppModel.ebirdDownloadPage) }
+                            .buttonStyle(AtlasTintedButtonStyle(symbol: "arrow.up.right", height: 24))
                     }
                 }
-                card(.originals, state, "原片", line: state.originalsLine) { HeronPicture(kind: .original, marked: true, radius: AtlasStyle.Radius.control) } actions: {
-                    if state.isDone(.originals) { visit("查看出行") }
-                    else { action("添加原片", current: state.current == .originals) { Task { await model.chooseOriginalsToAdd() } } }
+                card(.originals, state, L("原片"), line: state.originalsLine) { HeronPicture(kind: .original, marked: true, radius: AtlasStyle.Radius.control) } actions: {
+                    if state.isDone(.originals) { visit(L("查看出行")) }
+                    else { action(L("添加原片"), current: state.current == .originals) { Task { await model.chooseOriginalsToAdd() } } }
                 }
-                card(.works, state, "成片", line: "修好或直出的照片，确认物种后计入图鉴") { HeronPicture(kind: .work, radius: AtlasStyle.Radius.control) } actions: {
-                    action("添加成片", current: state.current == .works) { Task { await model.chooseWorksToAdd() } }
+                card(.works, state, L("成片"), line: L("后期处理或相机直出的照片，确认物种后计入图鉴")) { HeronPicture(kind: .work, radius: AtlasStyle.Radius.control) } actions: {
+                    action(L("添加成片"), current: state.current == .works) { Task { await model.chooseWorksToAdd() } }
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
@@ -108,14 +108,14 @@ struct FirstStepsView: View {
         .padding(12).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(AtlasStyle.Palette.card, in: .rect(cornerRadius: AtlasStyle.Radius.card))
         .overlay { RoundedRectangle(cornerRadius: AtlasStyle.Radius.card + 1.5).strokeBorder(AtlasStyle.Palette.blue.opacity(0.55), lineWidth: 1.5).padding(-1.5).opacity(current ? 1 : 0).allowsHitTesting(false) }
-        .accessibilityElement(children: .contain).accessibilityLabel(title + (done ? "，已完成" : current ? "，当前一步" : "")).accessibilityIdentifier("home.step.\(step.rawValue)")
+        .accessibilityElement(children: .contain).accessibilityLabel(title + (done ? L("，已完成") : current ? L("，当前一步") : "")).accessibilityIdentifier("home.step.\(step.rawValue)")
     }
     private func action(_ title: String, current: Bool, perform: @escaping () -> Void) -> some View {
-        Button(title, action: perform).buttonStyle(AtlasTintedButtonStyle(tint: current ? AtlasStyle.Palette.blue : AtlasStyle.Palette.ink, height: 24))
+        Button(title, action: perform).buttonStyle(AtlasTintedButtonStyle(role: current ? .main : .plain, height: 24))
             .disabled(model.holdsPageActions)
     }
     private func visit(_ title: String) -> some View {
-        Button(title) { model.navigate(to: .outings) }.buttonStyle(AtlasTintedButtonStyle(tint: AtlasStyle.Palette.ink, height: 24)).disabled(!model.allowsNavigation && model.tourStep == nil)
+        Button(title) { model.navigate(to: .outings) }.buttonStyle(AtlasTintedButtonStyle(symbol: "arrow.right", height: 24)).disabled(!model.allowsNavigation && model.tourStep == nil)
     }
     private func day(_ outing: Outing) -> String { OutingText.full(outing.date) }
     private func checklist(_ outing: Outing) -> some View {
@@ -124,7 +124,7 @@ struct FirstStepsView: View {
             (AtlasTypesetting.text(model.speciesName(scientific: species.scientificName, fileName: species.originalName, preference: preference)), species.countText)
         }
         return ChecklistPicture(place: AtlasTypesetting.text(locationNameParts(outing.placeName).primary, region: outing.regionCode),
-                                day: day(outing) + " · \(outing.species.count) 种", birds: birds, radius: AtlasStyle.Radius.control)
+                                day: day(outing) + L(" · \(outing.speciesCount) 种"), birds: birds, radius: AtlasStyle.Radius.control)
     }
 
     // MARK: Reading
@@ -135,7 +135,7 @@ struct FirstStepsView: View {
         await outings.load(model, detail: false)
         guard !Task.isCancelled, key == self.key else { return }
         var next = FirstStepsState()
-        next.outings = outings.outings.count
+        next.outings = outings.outings.listCount
         next.latest = outings.outings.max { $0.date < $1.date }
         next.species = Set(outings.outings.flatMap(\.species).compactMap { DownloadSummary.species($0.scientificName) }).count
         if let store = try? await model.workspace.library() {

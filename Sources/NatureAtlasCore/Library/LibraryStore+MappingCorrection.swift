@@ -73,13 +73,31 @@ extension LibraryStore {
         return try !connection().query("SELECT id FROM observations WHERE source='ebird' AND deleted_at IS NULL AND identification_status!='confirmed' LIMIT 1").isEmpty
     }
 
+    private static let namesPendingKey = "taxonomy.afterImport.pending"
+    /// Set before an import's names are matched and cleared once they are, so quitting (or losing the network) in between
+    /// does not leave the atlas empty: the next opening goes on with it.
+    func setNamesPending(_ pending: Bool) throws {
+        let db = try connection()
+        if pending { try taxonomyMetadata(Self.namesPendingKey, value: "1", database: db) }
+        else { try db.execute("DELETE FROM library_metadata WHERE key=?", [.text(Self.namesPendingKey)]) }
+    }
+    /// Whether an import's names still wait to be matched: left unfinished, never begun for want of the official table, or
+    /// (a library from before this was kept) not one of its eBird records matched.
+    public func awaitsNamesAfterImport() throws -> Bool {
+        if try needsEBirdReference() { return true }
+        let db = try connection()
+        if try !db.query("SELECT key FROM library_metadata WHERE key=?", [.text(Self.namesPendingKey)]).isEmpty { return true }
+        func some(_ condition: String) throws -> Bool { try !db.query("SELECT id FROM observations WHERE source='ebird' AND deleted_at IS NULL AND identification_status" + condition + "'confirmed' LIMIT 1").isEmpty }
+        return try some("!=") && !some("=")
+    }
+
     /// Keeps a copy of a downloaded official eBird taxonomy CSV. No observation or number changes.
     @discardableResult
     public func installEBirdReference(csv: Data, filename: String) throws -> TaxonomyReferenceManifest {
         let digest = ImportCanonical.hash(csv)
         if let existing = try localEBirdReferences().first(where: { $0.manifest.sha256 == digest }) { return existing.manifest }
         guard let range = filename.range(of: "v[0-9]{4}(?:\\.[0-9]+)?", options: [.regularExpression, .caseInsensitive]) else {
-            throw ObservationImportError.invalid("无法从文件名读取版本。请使用官方文件名，例如 eBird_taxonomy_v2025.csv。")
+            throw ObservationImportError.invalid(L("无法从文件名读取版本，请保留原文件名，如 eBird_taxonomy_v2026.csv。"))
         }
         let version = String(filename[range].dropFirst())
         let manifest = TaxonomyReferenceManifest(version: version, sha256: digest, sourceURL: URL(string: "https://www.birds.cornell.edu/clementschecklist/download/")!,
@@ -99,7 +117,7 @@ extension LibraryStore {
     public func previewInstalledEBirdMatch() throws -> TaxonomyMatchPlan {
         let references = try localEBirdReferences()
         guard let newest = references.max(by: { $0.manifest.version.localizedStandardCompare($1.manifest.version) == .orderedAscending }) else {
-            throw ObservationImportError.invalid("尚无官方 eBird 名称表。请先下载，或选择已下载的 CSV。")
+            throw ObservationImportError.invalid(L("尚无 eBird 分类表，请先在“设置 › 物种资料”中检查更新。"))
         }
         return try previewEBirdTaxonomy(newest, others: references.filter { $0.manifest.sha256 != newest.manifest.sha256 })
     }

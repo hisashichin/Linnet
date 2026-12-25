@@ -28,7 +28,8 @@ extension AppModel {
             let data = try await workspace.library().personAvatars()
             guard avatarLoadRequest == token, self.snapshot?.root == snapshot.root,
                   self.snapshot?.manifest.libraryID == snapshot.manifest.libraryID else { return }
-            memberAvatars = data.compactMapValues(NSImage.init(data:))
+            guard data != memberAvatarData else { return }
+            memberAvatars = data.compactMapValues(NSImage.init(data:)); memberAvatarData = data
         } catch {
             if avatarLoadRequest == token { memberAvatars = [:] }
         }

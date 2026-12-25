@@ -1,15 +1,14 @@
 import Foundation
 
 public enum LifeDexError: Error, LocalizedError, Sendable {
-    case invalidScope, stalePreview, missingEvidence, invalidConceptChange, corruptSequence, staleReidentification
+    case invalidScope, stalePreview, missingEvidence, invalidConceptChange, corruptSequence
     public var errorDescription: String? {
         switch self {
-        case .invalidScope: "请选择明确的、启用的个人档案；测试归属不能初始化个人图鉴。"
-        case .stalePreview: "图鉴证据或编号已变化，请重新生成预览。"
-        case .missingEvidence: "未找到指定的原始证据。"
-        case .invalidConceptChange: "请明确分类拆分或合并前后的物种及审核依据。"
-        case .corruptSequence: "图鉴编号与序列不一致；请保留资料库并检查审计记录。"
-        case .staleReidentification: "图鉴编号或记录已变化，无法沿用编号；请重新打开物种页查看。"
+        case .invalidScope: L("请选择启用的成员。")
+        case .stalePreview: L("图鉴已有变更，请重试。")
+        case .missingEvidence: L("未找到相应的记录。")
+        case .invalidConceptChange: L("请选择拆分或合并前后的物种。")
+        case .corruptSequence: L("图鉴编号不连续，请从备份恢复或联系开发者。")
         }
     }
 }
@@ -94,6 +93,14 @@ public struct LifeDexPreview: Codable, Equatable, Sendable, Identifiable {
     public let reviews: [LifeDexReviewItem]
     public var newEntryCount: Int { entries.filter(\.isNew).count }
     public var changedEntryCount: Int { people.reduce(0) { $0 + $1.updatedEntries } }
+    /// The same plan with only these species, and what there is to ask about them.
+    func keeping(_ entries: [LifeDexEntryProposal]) -> LifeDexPreview {
+        let species = Set(entries.map { LifeDexOwnerTaxon(personID: $0.personID, taxonID: $0.taxonID) })
+        return LifeDexPreview(id: id, libraryID: libraryID, policyVersion: policyVersion, createdAt: createdAt, people: people, entries: entries, reviews: reviews.filter { review in
+            guard let person = review.personID, let taxon = review.taxonID else { return false }
+            return species.contains(LifeDexOwnerTaxon(personID: person, taxonID: taxon))
+        })
+    }
 }
 
 public struct LifeDexApplyReceipt: Codable, Sendable {
@@ -106,8 +113,9 @@ public struct PersonalLifeDexEntry: Codable, Equatable, Sendable, Identifiable {
     public let id: UUID
     public let owner: Person
     public let taxon: Taxon
-    public let permanentNumber: Int
-    public var formattedNumber: String { String(format: "No. %04d", permanentNumber) }
+    /// Its place among the owner's species by when each was first seen; another one after an earlier sighting is added.
+    public let number: Int
+    public var formattedNumber: String { String(format: "No. %04d", number) }
     public let awardedDiscovery: LifeDexDiscovery?
     public let state: LifeDexState
     public let representativePhoto: Photo?
@@ -120,7 +128,6 @@ public struct PersonalLifeDexPage: Sendable {
     public let isInitialized: Bool
     public let entries: [PersonalLifeDexEntry]
     public let total: Int
-    public let nextNumber: Int
 }
 
 public struct JointLifeDexEntry: Sendable, Identifiable {
@@ -140,4 +147,7 @@ public struct LifeDexConceptChange: Codable, Equatable, Sendable, Identifiable {
     public let recordedAt: String
 }
 
-struct PreparedLifeDexPreview: Sendable { let preview: LifeDexPreview; let fingerprint: String }
+/// `fingerprint`: of every record when the plan was made, for one that waits to be looked at; none for one applied at once.
+struct PreparedLifeDexPreview: Sendable { let preview: LifeDexPreview; let fingerprint: String?; let state: DatabaseState }
+/// How much a connection has written and what it has seen others write.
+struct DatabaseState: Equatable, Sendable { let changes: Int64; let version: Int64 }

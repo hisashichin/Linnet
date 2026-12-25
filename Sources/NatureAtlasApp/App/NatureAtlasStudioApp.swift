@@ -1,8 +1,11 @@
+import NatureAtlasCore
 import SwiftUI
 
 @main
 struct NatureAtlasStudioApp: App {
     @StateObject private var model = AppModel(opens: true)
+
+    init() { InterfaceLanguage.start() }
 
     var body: some Scene {
         // Without a name SwiftUI calls the window after the type of its content, which holds an address that differs at every

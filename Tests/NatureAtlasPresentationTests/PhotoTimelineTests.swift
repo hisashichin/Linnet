@@ -26,6 +26,25 @@ final class PhotoTimelineTests: XCTestCase {
         XCTAssertEqual(AtlasMenuTitles.spaced("隐藏其他", app: app), "隐藏其他")
     }
 
+    /// The index covers every photo, read or not: a line a day, and with more days than there is room for a month, a season, a year.
+    @MainActor func testTheIndexCoversEveryPhotoWithAsFineLinesAsThereIsRoomFor() throws {
+        let counts = ["2026-12-02": 3, "2026-10-05": 150, "2026-10-01": 50, "2025-05-21": 40, "2025-04-02": 7, "": 9]
+        let days = PhotoIndexDay.ordered(counts, outings: [], oldestFirst: false)
+        XCTAssertEqual(days.map(\.id), ["2026-12-02", "2026-10-05", "2026-10-01", "2025-05-21", "2025-04-02"], "a photo without a date has no line")
+        XCTAssertEqual(days.map(\.before), [0, 3, 153, 203, 243])
+        XCTAssertEqual(PhotoIndexDay.ordered(counts, outings: [], oldestFirst: true).first?.id, "2025-04-02")
+        func lines(_ room: Int) -> [PhotoIndexEntry] { PhotoIndexEntry.fitting(days, room: room) }
+        XCTAssertEqual(lines(5).map(\.step), Array(repeating: .day, count: 5)); XCTAssertEqual(lines(4).map(\.id), ["2026-12", "2026-10", "2025-05", "2025-04"])
+        XCTAssertEqual(lines(3).map(\.id), ["2026/3", "2025/1"]); XCTAssertEqual(lines(1).map(\.id), ["2026", "2025"], "years at the least, however many")
+        let october = lines(4)[1]
+        XCTAssertEqual(october.target, "month-2026-10"); XCTAssertEqual(october.reach, 203, "all before it and a page of its own")
+        XCTAssertTrue(october.holds(["2026-10-01"])); XCTAssertFalse(october.holds(["2026-12-02"])); XCTAssertEqual(lines(5)[2].target, "day-2026-10-01")
+        let texts = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Sources/NatureAtlasApp/Resources/Translations.json")
+        try InterfaceLanguage.load(Data(contentsOf: texts)); InterfaceLanguage.use(.chinese); defer { InterfaceLanguage.use(.chinese) }
+        XCTAssertEqual(lines(3).map(\.title), ["2026年10–12月", "2025年4–6月"]); XCTAssertEqual(october.title, "2026年10月"); XCTAssertEqual(october.detail, "200 张")
+        InterfaceLanguage.use(.english); XCTAssertEqual(lines(3).map(\.title), ["Oct–Dec 2026", "Apr–Jun 2025"])
+    }
+
     /// The wall's order pill: oldest first turns months and days round; works without a date still come last.
     @MainActor func testOldestFirstTurnsMonthsAndDaysRoundWithUndatedStillLast() {
         let photos = [photo(nil), photo("2026-10-02T08:00:00"), photo("2026-11-18T10:00:00"), photo("2026-11-19T09:00:00")]
@@ -175,9 +194,10 @@ final class PhotoTimelineTests: XCTestCase {
         let outings = try await store.outings(personID: person.id)
         let morning = try XCTUnwrap(outings.first { $0.placeName.contains("Morning") }), afternoon = try XCTUnwrap(outings.first { $0.placeName.contains("Afternoon") })
         XCTAssertEqual(outings.first?.id, afternoon.id, "the list is newest first: the first of the day is the afternoon")
-        func work(_ captured: String, by owner: UUID? = nil) -> Photo {
+        func work(_ captured: String, by owner: UUID? = nil, at place: (Double, Double)? = nil) -> Photo {
             var fields = PhotoFields(originalFilename: "a.jpg", storedFilename: "a.jpg", relativePath: "a.jpg", sha256: UUID().uuidString)
             fields.captureLocal = captured; fields.photographerPersonID = owner ?? person.id
+            if let place { fields.exifJSON = "{\"{GPS}\":{\"Latitude\":\(place.0),\"LatitudeRef\":\"N\",\"Longitude\":\(place.1),\"LongitudeRef\":\"E\"}}" }
             let encodedFields = try! JSONSerialization.jsonObject(with: JSONEncoder().encode(fields))
             let record: [String: Any] = ["id": UUID().uuidString, "fields": encodedFields,
                                          "metadata": ["createdAt": 0, "updatedAt": 0, "revision": 1, "originDeviceID": UUID().uuidString]]
@@ -190,6 +210,7 @@ final class PhotoTimelineTests: XCTestCase {
                        "between the two and no position: both, earliest first, for the person to choose")
         XCTAssertEqual(OutingsModel.outing(of: early, in: outings, links: [early.id: [afternoon.id]]), .one(afternoon), "a link made by hand decides")
         XCTAssertEqual(OutingsModel.outing(of: work("2026-11-20T08:20:00"), in: outings, links: [:]), .none)
+        XCTAssertEqual(OutingsModel.outing(of: work("2026-11-19T12:00:00", at: (43, 141)), in: outings, links: [:]), .none, "taken far from both, at another time")
         XCTAssertEqual(OutingsModel.outing(of: work("2026-11-19T08:20:00", by: UUID()), in: outings, links: [:]), .none, "another photographer's outings are not this photo's")
         try await app.workspace.close()
     }

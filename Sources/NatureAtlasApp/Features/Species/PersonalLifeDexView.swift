@@ -27,11 +27,11 @@ struct PersonalLifeDexView: View {
             if let id = browser.state.path.last {
                 LifeDexDetailView(taxonID: id, browser: browser)
             } else if let error = browser.error {
-                BrowseEmptyState(title: "图鉴暂时无法载入", symbol: "exclamationmark.triangle", message: error) {
-                    Button("重试") { Task { await reload() } }.atlasOperationAction()
+                BrowseEmptyState(title: L("图鉴暂时无法载入"), symbol: "exclamationmark.triangle", message: error) {
+                    Button(L("重试")) { Task { await reload() } }.atlasOperationAction()
                 }
             } else if browser.loading && browser.records.isEmpty {
-                ProgressView("正在读取个人图鉴…").frame(maxWidth: .infinity, maxHeight: .infinity)
+                ProgressView(L("正在读取个人图鉴…")).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if browser.cards.isEmpty {
                 emptyState
             } else { collection }
@@ -43,43 +43,32 @@ struct PersonalLifeDexView: View {
         .onChange(of: model.selectedPersonID) { _, _ in synchronizeScope() }
         .onExitCommand {
             guard model.allowsWorkspaceCommands else { return }
-            if !browser.state.path.isEmpty { browser.update { $0.path = [] } }
+            if !browser.state.path.isEmpty { model.leaveSpeciesPage() }
             else { browser.select(nil); model.selectedSpeciesID = nil }
         }
     }
 
     // MARK: Overview
 
-    /// What this atlas holds, in three numbers; the page's own controls sit on the right.
+    /// What this atlas holds, in two numbers (the sections below count their own species); the page's own controls sit on the right.
     private var overview: some View {
-        let shown = browser.filtered
+        let shown = browser.filtered, works = LifeDexCardRecord.workCount(shown)
         return HStack(alignment: .center, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 22) {
-                metric(shown.count, "种").accessibilityIdentifier("lifedex.total")
-                metric(browser.pictured.count, "种有照片", note: picturedNote(shown))
-                metric(LifeDexCardRecord.workCount(shown), "张成片")
+                metric(shown.count, L("种")).accessibilityIdentifier("lifedex.total")
+                metric(works, L("张成片", as: works == 1 ? "one" : nil))
                 refineNote
             }
             Spacer(minLength: 8)
             if browser.loading { ProgressView().controlSize(.small) }
-            if browser.waitingCount > 0 {
-                Button("\(browser.waitingCount) 种需要核对") { model.isLifeDexPreparationPresented = true }
-                    .buttonStyle(AtlasTintedButtonStyle(tint: AtlasStyle.Palette.amber)).monospacedDigit()
-                    .disabled(!browser.currentPeople.contains(where: \.canPrepareLifeDex)).accessibilityIdentifier("lifedex.waiting")
-            }
+            if !browser.openQuestions.isEmpty { LifeDexQuestionsButton(browser: browser, preference: preference) }
         }
     }
-    private func metric(_ value: Int, _ unit: String, note: String? = nil) -> some View {
+    private func metric(_ value: Int, _ unit: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
-            Text(value.formatted(.number.grouping(.never))).font(AtlasStyle.Scale.metric)
+            Text(value.grouped).font(AtlasStyle.Scale.metric)
             Text(unit).font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.soft)
-            if let note { Text(note).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.faint) }
         }.accessibilityElement(children: .combine)
-    }
-    /// "（19 种有成片）" when some of the species with a photo show only an original.
-    private func picturedNote(_ shown: [LifeDexCardRecord]) -> String? {
-        let pictured = shown.filter(browser.hasPicture).count, works = browser.worksCount(shown)
-        return works < pictured ? "（\(works) 种有成片）" : nil
     }
     /// One pill for the order, always with its direction (↑ small to large, ↓ large to small); a click on the current
     /// order in the menu turns it around.
@@ -87,7 +76,7 @@ struct PersonalLifeDexView: View {
     @ViewBuilder private var refineNote: some View {
         let state = browser.state
         let phrase = state.search.trimmingCharacters(in: .whitespacesAndNewlines)
-        let filters = [browser.regionTitle, state.year.map { $0 + " 年" }, browser.taxonTitle].compactMap { $0 }
+        let filters = [browser.regionTitle, state.year.map { L("\($0) 年") }, browser.taxonTitle].compactMap { $0 }
         if !phrase.isEmpty || !filters.isEmpty {
             AtlasRefineNote(words: phrase.isEmpty ? [] : [phrase], filters: filters) {
                 browser.update(resetPage: true) { value in
@@ -119,21 +108,19 @@ struct PersonalLifeDexView: View {
             VStack(alignment: .leading, spacing: 40) {
                 overview
                 if browser.filtered.isEmpty {
-                    BrowseEmptyState(title: "没有符合条件的物种", symbol: "magnifyingglass", message: "请调整地区、年份或目科，或清除搜索。") {
-                        if browser.state.hasFilters { Button("清除筛选") { browser.clearFilters() }.atlasTextAction() }
-                        if !browser.state.search.isEmpty { Button("清除搜索") { browser.update(resetPage: true) { $0.search = "" } }.atlasTextAction() }
-                    }
+                    NothingFound(title: L("没有匹配的物种"), clearSearch: browser.state.search.isEmpty ? nil : { browser.update(resetPage: true) { $0.search = "" } },
+                                 clearFilters: browser.state.hasFilters ? { browser.clearFilters() } : nil)
                 } else {
                     let pictured = browser.pictured, unpictured = browser.unpictured
                     if !pictured.isEmpty {
                         VStack(alignment: .leading, spacing: 12) {
-                            sectionTitle("拍到的", "\(pictured.count) 种")
+                            sectionTitle(L("已拍摄"), L("\(pictured.count) 种"))
                             cards(pictured)
                         }
                     }
                     if !unpictured.isEmpty {
                         VStack(alignment: .leading, spacing: 12) {
-                            sectionTitle("仅在清单中", "\(unpictured.count) 种 · 尚无照片")
+                            sectionTitle(L("仅在清单中"), L("\(unpictured.count) 种"))
                             list(unpictured)
                         }
                     }
@@ -187,25 +174,19 @@ struct PersonalLifeDexView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Color.clear.aspectRatio(1, contentMode: .fit)
                     .overlay {
-                        if let photo = record.representativePhoto { StoredPhotoImage(photoID: photo.id, fill: true, targetPixelSize: 1024, focus: .card).allowsHitTesting(false) }
-                        else if let cover = browser.originalCover(record) { OriginalCoverImage(cover: cover, pixels: 1024) }
-                        else { AtlasStyle.Palette.raised }
+                        switch browser.picture(record) {
+                        case .work(let photo, let crop): StoredPhotoImage(photoID: photo, fill: true, targetPixelSize: 1024, focus: .card, crop: crop).allowsHitTesting(false)
+                        case .original(let cover): OriginalCoverImage(cover: cover, pixels: 1024)
+                        case nil: AtlasStyle.Palette.raised
+                        }
                     }
                     .clipShape(.rect(cornerRadius: AtlasStyle.Radius.card))
                     .contentShape(.rect(cornerRadius: AtlasStyle.Radius.card))
                     .atlasPhotoHover(radius: AtlasStyle.Radius.card)
-                    .overlay(alignment: .bottomTrailing) {
-                        if record.photoCount > 0 {
-                            Text("\(record.photoCount) 张").font(AtlasStyle.Scale.label).monospacedDigit().foregroundStyle(.white)
-                                .padding(.horizontal, 5).padding(.vertical, 1).background(.black.opacity(0.55), in: .rect(cornerRadius: AtlasStyle.Radius.photo)).padding(6)
-                        }
-                    }
+                    .overlay(alignment: .bottomLeading) { if record.photoCount > 0 { AtlasPhotoTag { AtlasPhotoCount(count: record.photoCount) } } }
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        AtlasTypesetting.text(names.primary).font(AtlasStyle.Scale.cardTitle).italic(names.primaryIsScientific).lineLimit(1)
-                        Spacer(minLength: 4)
-                        Text(number(record)).font(AtlasStyle.Scale.supporting.weight(.semibold)).monospacedDigit().foregroundStyle(AtlasStyle.Palette.number)
-                    }
+                    // The whole line for the name: beside the number, three English names in ten were cut.
+                    CardName(name: AtlasTypesetting.text(names.primary).font(AtlasStyle.Scale.cardTitle).italic(names.primaryIsScientific), full: names.primary)
                     // The second name and the scientific name share one line, the scientific giving way first.
                     let other = second(record, names), scientific = showScientific && !names.primaryIsScientific
                     if other != nil || scientific {
@@ -218,9 +199,11 @@ struct PersonalLifeDexView: View {
                 HStack(spacing: 6) {
                     // The date is the first sighting; the label is left off, as in the list below.
                     if let date = firstSeen(record) { Text(date).monospacedDigit() }
-                    if record.needsReview { Text("待审核").foregroundStyle(AtlasStyle.Palette.amberText) }
+                    if browser.question(record.id) != nil { Text(L("待核对")).foregroundStyle(AtlasStyle.Palette.amberText) }
+                    Spacer(minLength: 4)
+                    Text(number(record)).fontWeight(.semibold).monospacedDigit().foregroundStyle(AtlasStyle.Palette.number).fixedSize()
                     // Ordered by conservation status, each card says its category at the right end of this line.
-                    if browser.state.sort == .iucn { Spacer(minLength: 4); IUCNCodeChip(category: browser.iucnCategory(record)) }
+                    if browser.state.sort == .iucn { IUCNCodeChip(category: browser.iucnCategory(record)) }
                 }
                 .font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).lineLimit(1)
             }
@@ -234,29 +217,27 @@ struct PersonalLifeDexView: View {
     /// Species without a picture: number, name, scientific name and first sighting, in up to four columns on one flat card,
     /// with a hairline between columns so a row is read across its own column.
     private static func rows(_ count: Int, columns: Int) -> Int { max(1, (count + columns - 1) / max(1, columns)) }
-    private func listRow(_ record: LifeDexCardRecord) -> some View {
+    private func listRow(_ record: LifeDexCardRecord, last: Bool) -> some View {
         let names = names(record)
         return Button { open(record) } label: {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 // The number never gives way: a long name (爪哇八哥 (白尾八哥)) broke "0083" over two lines.
                 Text(number(record)).font(AtlasStyle.Scale.supporting.weight(.semibold)).monospacedDigit().foregroundStyle(AtlasStyle.Palette.number).fixedSize()
                 AtlasTypesetting.text(names.primary).font(AtlasStyle.Scale.body).italic(names.primaryIsScientific).foregroundStyle(AtlasStyle.Palette.ink).lineLimit(1).layoutPriority(1)
-                if let other = second(record, names) {
-                    AtlasTypesetting.text(other).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).lineLimit(1)
-                }
-                if showScientific, !names.primaryIsScientific {
-                    Text(names.scientific).font(AtlasStyle.Scale.supporting).italic().foregroundStyle(AtlasStyle.Palette.faint).lineLimit(1)
-                }
+                // One text, as in an outing's list: it is cut once, at its end, so the scientific name gives way first.
+                let other = second(record, names).map { AtlasTypesetting.text($0).foregroundColor(AtlasStyle.Palette.soft) }
+                let scientific = showScientific && !names.primaryIsScientific ? Text(names.scientific).italic().foregroundColor(AtlasStyle.Palette.faint) : nil
+                if other != nil || scientific != nil { Text.run([other, scientific].compactMap { $0 }, separator: "  ").font(AtlasStyle.Scale.supporting).lineLimit(1) }
                 Spacer(minLength: 6)
-                if record.needsReview { Text("待审核").font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.amberText).fixedSize() }
+                if browser.question(record.id) != nil { Text(L("待核对")).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.amberText).fixedSize() }
                 // Dates never wrap; the scientific name gives way first.
                 if let date = firstSeen(record) { Text(date).font(AtlasStyle.Scale.supporting).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft).fixedSize() }
                 if browser.state.sort == .iucn { IUCNCodeChip(category: browser.iucnCategory(record)).fixedSize() }
             }
             .padding(.horizontal, 8).padding(.vertical, 10).contentShape(.rect)
         }
-        .buttonStyle(.plain).atlasHover(radius: 6)
-        .overlay(alignment: .bottom) { Rectangle().fill(AtlasStyle.Palette.ink.opacity(0.06)).frame(height: 1).padding(.horizontal, 8).allowsHitTesting(false) }
+        .buttonStyle(.plain).atlasHover(radius: AtlasStyle.Radius.thumbnail)
+        .overlay(alignment: .bottom) { if !last { Rectangle().fill(AtlasStyle.Palette.ink.opacity(0.06)).frame(height: 1).padding(.horizontal, 8).allowsHitTesting(false) } }
         .modifier(LifeDexItem(record: record, label: cardLabel(record), open: { open(record) }))
     }
     private func list(_ records: [LifeDexCardRecord]) -> some View {
@@ -265,7 +246,8 @@ struct PersonalLifeDexView: View {
         return HStack(alignment: .top, spacing: Self.listGap) {
             ForEach(0..<columns, id: \.self) { column in
                 VStack(spacing: 0) {
-                    ForEach(Array(records.dropFirst(column * rows).prefix(rows))) { listRow($0) }
+                    let shown = Array(records.dropFirst(column * rows).prefix(rows))
+                    ForEach(shown) { listRow($0, last: $0.id == shown.last?.id) }
                 }.frame(maxWidth: .infinity, alignment: .top)
             }
         }
@@ -283,8 +265,8 @@ struct PersonalLifeDexView: View {
     }
 
     @ViewBuilder private var emptyState: some View {
-        if model.isEnrichingAfterImport { NamesArrivingView() } else { BrowseEmptyState(title: "尚未收录物种", symbol: "books.vertical", message: "导入 eBird 清单或在出行中确认照片后，新物种自动收录并编号。") {
-            Button("导入 eBird 清单") { Task { await model.chooseObservationCSV() } }.buttonStyle(AtlasTintedButtonStyle()).disabled(model.isBusy)
+        if model.isEnrichingAfterImport { NamesArrivingView() } else { BrowseEmptyState(title: L("图鉴中尚无物种"), symbol: "bird", message: L("导入 eBird 清单或鉴定成片后，新物种自动收录并编号。")) {
+            Button(L("导入 eBird 清单")) { Task { await model.chooseObservationCSV() } }.buttonStyle(AtlasTintedButtonStyle(role: .main)).disabled(model.isBusy)
         }.accessibilityIdentifier("lifedex.empty") }
     }
 
@@ -312,12 +294,13 @@ struct PersonalLifeDexView: View {
         await browser.loadNames(preference.language(), store: store)
     }
     private func cardLabel(_ record: LifeDexCardRecord) -> String {
-        names(record).primary + "，" + LifeDexCardIdentity.label(entries: record.entries) + "，" + LifeDexGroupStyle(group: record.group).title + (record.needsReview ? "，待审核，编号保留" : "")
+        names(record).primary + L("，") + LifeDexCardIdentity.label(entries: record.entries) + L("，") + LifeDexGroupStyle(group: record.group).title + (browser.question(record.id) != nil ? L("，待核对") : "")
     }
 }
 
 /// What every species on the page shares, card or row: the label, and the menu.
 private struct LifeDexItem: ViewModifier {
+    @EnvironmentObject private var model: AppModel
     let record: LifeDexCardRecord
     let label: String
     let open: () -> Void
@@ -325,8 +308,12 @@ private struct LifeDexItem: ViewModifier {
         content
             .id(record.id).accessibilityIdentifier("lifedex.card." + record.id.uuidString)
             .accessibilityLabel(label)
-            .accessibilityHint("打开此物种")
-            .contextMenu { Button("打开") { open() } }
+            .accessibilityHint(L("打开此物种"))
+            .contextMenu {
+                Button(L("打开")) { open() }
+                Button(L("在出行中查看")) { model.showSpeciesOutings(record.taxon.id) }
+                if LifeDexCardRecord.workCount([record]) > 0 { Button(L("在照片中查看")) { Task { await model.showSpeciesActivityPhotos(record.taxon.id) } } }
+            }
     }
 }
 

@@ -88,6 +88,39 @@ final class OriginalsCopierTests: XCTestCase {
         XCTAssertEqual(OriginalsCopier.plan([temp.url.appendingPathComponent("third/DSC_0001.NEF")], into: root).items.map(\.name), ["DSC_0001 3.NEF"])
     }
 
+    /// A Canon RAW and a phone's picture are both called IMG_0007: two photos, though one name. Only what was taken in the
+    /// same second is the RAW's own JPEG.
+    func testAPhonesPictureOfARawsNameIsAPhotoOfItsOwn() async throws {
+        let temp = try TemporaryDirectory(); defer { temp.remove() }
+        let card = temp.url.appendingPathComponent("card"), root = temp.url.appendingPathComponent("RAW"), day = root.appendingPathComponent("2026-12-07")
+        try picture(day.appendingPathComponent("IMG_0007.CR2"), make: "Canon", software: nil, date: "2026:12:07 08:00:00")
+        try picture(day.appendingPathComponent("IMG_0007.JPG"), make: "Canon", software: nil, date: "2026:12:07 08:00:01")
+        try picture(day.appendingPathComponent("IMG_0007.HEIC"), make: "Apple", software: "27.1", date: "2026:12:07 11:20:00")
+        try picture(day.appendingPathComponent("IMG_0008.CR2"), make: "Canon", software: nil, date: "2026:12:07 08:05:00")
+        try picture(day.appendingPathComponent("IMG_0008.jpg"), make: "Canon", software: "Adobe Lightroom Classic 14.0", date: "2026:12:07 11:30:00")
+        XCTAssertEqual(try OriginalScanner.scan(root).map(\.path), ["2026-12-07/IMG_0007.CR2", "2026-12-07/IMG_0008.CR2", "2026-12-07/IMG_0007.HEIC"], "an export is still no original")
+
+        // The cache lists it too, now and at the next look, which finds nothing new.
+        let cache = OriginalsCache(root: root, directory: temp.url.appendingPathComponent("cache"))
+        let first = try await cache.rescan(); XCTAssertEqual(first.count, 3)
+        let changed = await cache.look(); XCTAssertFalse(changed)
+        let reopened = await OriginalsCache(root: root, directory: temp.url.appendingPathComponent("cache")).photos(); XCTAssertEqual(reopened.count, 3)
+
+        // Dropped together: the phone's picture is no pair, and takes a number so that it does not lie beside the RAW.
+        for (name, make, date) in [("IMG_0007.CR2", "Canon", "2026:12:09 08:00:00"), ("IMG_0007.JPG", "Canon", "2026:12:09 08:00:00"), ("IMG_0007.HEIC", "Apple", "2026:12:09 11:20:00")] {
+            try picture(card.appendingPathComponent(name), make: make, software: nil, date: date)
+        }
+        let sorted = DroppedPhotos.sort([card])
+        XCTAssertEqual(sorted.pairs.map(\.lastPathComponent), ["IMG_0007.JPG"]); XCTAssertEqual(sorted.cameraPictures.map(\.lastPathComponent), ["IMG_0007.HEIC"])
+        let plan = OriginalsCopier.plan(sorted.raws + sorted.pairs + sorted.cameraPictures, into: root)
+        XCTAssertEqual(Set(plan.items.map(\.name)), ["IMG_0007.CR2", "IMG_0007.JPG", "IMG_0007 2.HEIC"])
+        XCTAssertEqual(OriginalsCopier.copy(plan, into: root).copied, 3)
+        XCTAssertTrue(OriginalsCopier.plan(sorted.raws + sorted.pairs + sorted.cameraPictures, into: root).isEmpty, "added again: all there")
+        // Brought in on its own later, beside a RAW already there: the same.
+        try picture(card.appendingPathComponent("later/IMG_0008.HEIC"), make: "Apple", software: "27.1", date: "2026:12:07 15:00:00")
+        XCTAssertEqual(OriginalsCopier.plan([card.appendingPathComponent("later/IMG_0008.HEIC")], into: root).items.map(\.name), ["IMG_0008 2.HEIC"])
+    }
+
     /// One shooting day for the whole group: a RAW whose date cannot be read goes where its JPEG says.
     func testTheGroupTakesTheDayAnyOfItNames() throws {
         let temp = try TemporaryDirectory(); defer { temp.remove() }
@@ -187,6 +220,52 @@ final class OriginalsCopierTests: XCTestCase {
         XCTAssertEqual(result.copied, 1); XCTAssertEqual(result.failed, [])
         XCTAssertEqual(try manager.attributesOfItem(atPath: copy.path)[.immutable] as? Bool, true)
         XCTAssertEqual(try manager.contentsOfDirectory(atPath: copy.deletingLastPathComponent().path), ["DSC_0001.NEF"])
+    }
+
+    /// What would be missed on an emptied card is told apart from files that are nothing to keep.
+    func testVideosUnsupportedRawsAndEmptyFilesAreNamed() throws {
+        let temp = try TemporaryDirectory(); defer { temp.remove() }
+        for name in ["DSC_0001.MP4", "SDIM0001.X3F", "P0001.ORI", "MISC.DAT"] { try text("x", temp.url.appendingPathComponent(name)) }
+        for name in ["DSC_0002.NEF", "DSC_0003.JPG"] { try text("", temp.url.appendingPathComponent(name)) }
+        try picture(temp.url.appendingPathComponent("DSC_0004.NEF"), make: "NIKON", software: nil)
+        let sorted = DroppedPhotos.sort([temp.url])
+        XCTAssertEqual(sorted.videos.map(\.lastPathComponent), ["DSC_0001.MP4"])
+        XCTAssertEqual(Set(sorted.unsupported.map(\.lastPathComponent)), ["SDIM0001.X3F", "P0001.ORI"])
+        XCTAssertEqual(Set(sorted.empty.map(\.lastPathComponent)), ["DSC_0002.NEF", "DSC_0003.JPG"], "nothing in them to copy")
+        XCTAssertEqual(sorted.raws.map(\.lastPathComponent), ["DSC_0004.NEF"]); XCTAssertEqual(sorted.cameraPictures, []); XCTAssertEqual(sorted.editedPictures, [])
+        XCTAssertEqual(sorted.others, 1); XCTAssertEqual(sorted.otherKinds, [".dat"])
+    }
+
+    /// The camera's own picture is told from one a program exported by how it is signed.
+    func testAPictureAProgramExportedIsNoOriginal() {
+        func own(_ software: String?, make: String? = "NIKON CORPORATION") -> Bool {
+            var tiff: [CFString: Any] = [:]; tiff[kCGImagePropertyTIFFMake] = make; tiff[kCGImagePropertyTIFFSoftware] = software
+            return OriginalScanner.cameraWritten(tiff)
+        }
+        for camera in [nil, "NIKON Z 8 Ver.02.10", "Digital Camera X-T5 Ver4.10", "Version1.0", "ILCE-7M5 v1.00", "26.2", "HDR+ 1.0.781", "Firmware Version 1.0.1"] { XCTAssertTrue(own(camera), camera ?? "unsigned") }
+        for program in ["NX Studio 1.9.0 W", "Digital Photo Professional", "RawTherapee 5.12", "darktable 5.2.0", "GIMP 3.0.8", "Photos 11.1", "Topaz Photo AI 4.0", "ON1 Photo RAW 2026", "Adobe Lightroom 15.0 (Macintosh)"] { XCTAssertFalse(own(program), program) }
+        XCTAssertFalse(own("26.2", make: nil), "no camera named")
+    }
+
+    /// Each photo left behind says why, so it can be told and tried again.
+    func testAFailedCopySaysWhy() throws {
+        let temp = try TemporaryDirectory(); defer { temp.remove() }
+        let card = temp.url.appendingPathComponent("DSC_0001.NEF"), folder = temp.url.appendingPathComponent("RAW/2026-12-07")
+        try picture(card, make: "NIKON", software: "Zf"); try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        func reason(_ error: Error) -> PhotoCopyFailure.Reason { PhotoCopyFailure.reason(error, source: card, folder: folder) }
+        XCTAssertEqual(reason(CocoaError(.fileWriteOutOfSpace)), .noSpace)
+        XCTAssertEqual(reason(NSError(domain: NSCocoaErrorDomain, code: 512, userInfo: [NSUnderlyingErrorKey: NSError(domain: NSPOSIXErrorDomain, code: Int(ENOSPC))])), .noSpace)
+        XCTAssertEqual(reason(NSError(domain: NSPOSIXErrorDomain, code: Int(EIO))), .unreadable)
+        XCTAssertEqual(reason(CocoaError(.fileWriteUnknown)), .other)
+        let plan = OriginalsCopier.plan([card], into: temp.url.appendingPathComponent("RAW")), root = temp.url.appendingPathComponent("RAW")
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+        XCTAssertEqual(OriginalsCopier.copy(plan, into: root).failures.map(\.reason), [.folderNotWritable])
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: card.path)
+        XCTAssertEqual(OriginalsCopier.copy(plan, into: root).failures.map(\.reason), [.unreadable])
+        try FileManager.default.removeItem(at: card)
+        XCTAssertEqual(OriginalsCopier.copy(plan, into: root).failures, [.init(source: card, name: "DSC_0001.NEF", reason: .sourceGone)])
+        XCTAssertGreaterThan(try XCTUnwrap(OriginalsCopier.available(at: root.appendingPathComponent("not/there/yet"))), 0)
     }
 
     /// Copying never touches a file that came to stand at the copy's place meanwhile, and leaves nothing half done.

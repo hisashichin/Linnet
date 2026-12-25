@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 
 /// Every icon in the app is a Lucide icon: no SF Symbols, and every name asked of `AtlasIcon` has a
@@ -14,6 +15,37 @@ final class LucideIconTests: XCTestCase {
         for (name, text) in try sources() {
             for pattern in ["Image(systemName:", "systemImage:", "systemSymbolName:"] {
                 XCTAssertFalse(text.contains(pattern), "\(name) still uses an SF Symbol (\(pattern))")
+            }
+        }
+    }
+
+    /// Seven sizes: 10 the arrows in a button, 12 a small button's, 15 rows and menus, 18 the toolbar and the rail, 22 a
+    /// step's or a card's state, 28 and 36 where a side panel or a page is empty.
+    func testIconsComeInSevenSizes() throws {
+        let size = try NSRegularExpression(pattern: #"AtlasIcon\(symbol:[^\n]*?size: ([0-9.]+)(?=[),])"#)
+        for (name, text) in try sources() {
+            for match in size.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+                let value = String(text[Range(match.range(at: 1), in: text)!])
+                XCTAssertTrue(["10", "12", "15", "18", "22", "28", "36"].contains(value), "\(name): an icon of \(value)")
+            }
+        }
+    }
+
+    /// A tag's corner runs parallel to its photo's: that much smaller as it stands inside.
+    @MainActor func testATagsCornerRunsParallelToThePhotos() {
+        for radius in [AtlasStyle.Radius.card, AtlasStyle.Radius.thumbnail] {
+            XCTAssertEqual(AtlasPhotoTag<EmptyView>.corner(on: radius) + AtlasPhotoTag<EmptyView>.inset(on: radius), radius)
+        }
+        XCTAssertEqual(AtlasPhotoTag<EmptyView>.inset(on: AtlasStyle.Radius.card), 6); XCTAssertEqual(AtlasPhotoTag<EmptyView>.inset(on: AtlasStyle.Radius.thumbnail), 3)
+        XCTAssertEqual(AtlasPhotoTag<EmptyView>.corner(on: AtlasStyle.Radius.photo), AtlasStyle.Radius.mark, "a wall square's corner is too small to follow")
+    }
+
+    /// The arrow leads to another page. What is done where one stands never carries it.
+    func testOnlyWhatLeadsOnCarriesTheArrow() throws {
+        let stay = ["暂停处理", "继续处理", "开始处理", "重新扫描", "清除筛选", "继续检查", "以文件为准", "采纳", "撤销", "停止", "导入 eBird 清单", "添加原片", "添加成片"]
+        for (name, text) in try sources() {
+            for line in text.split(separator: "\n") where line.contains("AtlasTintedButtonStyle(") && line.contains("symbol: \"arrow.right\"") {
+                for title in stay { XCTAssertFalse(line.contains("Button(L(\"\(title)\")"), "\(name): “\(title) →”") }
             }
         }
     }

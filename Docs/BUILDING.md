@@ -34,7 +34,7 @@ python3 Scripts/convert_birdtrace.py model.safetensors classes.json eBird_taxono
   LocalModels/BirdTrace --taxonomy 2025
 ```
 
-Build again and the model goes into the app. You can also choose the converted folder in the app, under 设置 › 出行与识别 › 识鸟模型.
+Build again and the model goes into the app. You can also choose the converted folder in the app, under Settings › Outings & Identification › Identification Model.
 
 ## Tests
 
@@ -54,4 +54,4 @@ After adding or removing Swift files or resources, run `python3 -I Scripts/gener
 | `Sources/NatureAtlasApp` | The interface, one folder for each page under `Features/` |
 | `Tests` | Tests of both, with made-up data |
 | `Scripts` | The project file, icons, map and AviList data, and the model's conversion |
-| `Docs` | Architecture, data model, design guide and map data, in Chinese |
+| `Docs` | [Architecture](ARCHITECTURE.md); in Chinese also the data model, the design guide and the map data |

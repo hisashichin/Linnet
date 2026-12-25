@@ -26,7 +26,6 @@ struct PersonAvatarEditor: View {
     @State private var error: String?
     @State private var dragStart: PersonAvatarCrop?
     @State private var zoomStart: Double?
-    @State private var hovering = false
     @State private var dropTargeted = false
     @State private var cursorPushed = false
 
@@ -34,25 +33,25 @@ struct PersonAvatarEditor: View {
     static let circle: CGFloat = 190
 
     var body: some View {
-        SettingsSheet(title: name.isEmpty ? "头像" : name + " 的头像", subtitle: "拖入或选择一张图片，在框内调整") {
+        SettingsSheet(title: name.isEmpty ? L("头像") : L("\(name) 的头像"), subtitle: L("拖入或选择一张图片，在框内调整")) {
             VStack(spacing: 0) {
                 cropFrame
-                Text(image == nil ? "将图片拖到框内，或选择一张图片" : "拖动图片调整位置 · 双指捏合或滚动缩放")
+                Text(image == nil ? L("将图片拖到框内，或选择一张图片") : L("拖动图片调整位置 · 双指捏合或滚动缩放"))
                     .font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).padding(.top, 10)
                 if image != nil {
                     HStack(spacing: 12) {
-                        AtlasIcon(symbol: "photo", size: 11).foregroundStyle(AtlasStyle.Palette.faint)
-                        AvatarZoomSlider(value: Binding(get: { crop.zoom }, set: { setZoom($0) }))
-                        AtlasIcon(symbol: "photo", size: 16).foregroundStyle(AtlasStyle.Palette.faint)
+                        AtlasIcon(symbol: "photo", size: 12).foregroundStyle(AtlasStyle.Palette.faint)
+                        CropZoomSlider(value: Binding(get: { crop.zoom }, set: { setZoom($0) }))
+                        AtlasIcon(symbol: "photo", size: 15).foregroundStyle(AtlasStyle.Palette.faint)
                     }
                     .frame(width: 300).padding(.top, 14)
                 }
                 HStack(spacing: 8) {
-                    Button { Task { await chooseImage() } } label: { SettingsIconLabel(title: image == nil ? "选择图片…" : "更换图片…", symbol: "photo") }
+                    Button { Task { await chooseImage() } } label: { SettingsIconLabel(title: image == nil ? L("选择图片…") : L("更换图片…"), symbol: "photo") }
                         .buttonStyle(SettingsButtonStyle()).accessibilityIdentifier("person.avatar.choose")
                     Button {
                         source = nil; image = nil; crop = PersonAvatarCrop(); useDefault = true; error = nil
-                    } label: { SettingsIconLabel(title: "恢复默认", symbol: "arrow.uturn.backward") }
+                    } label: { SettingsIconLabel(title: L("恢复默认"), symbol: "arrow.counterclockwise") }
                         .buttonStyle(SettingsButtonStyle()).accessibilityIdentifier("person.avatar.default")
                 }
                 .padding(.top, 18)
@@ -64,7 +63,6 @@ struct PersonAvatarEditor: View {
             SettingsSaveFooter(saving: saving, canSave: useDefault || image != nil, cancel: { dismiss() }, save: save)
         }
         .interactiveDismissDisabled(saving)
-        .background(AvatarScrollZoom(active: hovering && image != nil) { factor in setZoom(crop.zoom * factor) })
         .accessibilityElement(children: .contain).accessibilityIdentifier("person.avatar.editor")
     }
 
@@ -77,12 +75,11 @@ struct PersonAvatarEditor: View {
             if let image {
                 let w = CGFloat(image.width), h = CGFloat(image.height)
                 let scale = Self.circle * CGFloat(crop.zoom) / min(w, h)
-                // Held to the frame's size: a zoomed picture larger than the frame would otherwise widen the stack, and the
-                // mask, drawn from the stack's corner, would slide off the circle as the zoom changed.
-                Image(decorative: image, scale: 1).resizable().interpolation(.high)
-                    .frame(width: w * scale, height: h * scale)
-                    .offset(x: (0.5 - CGFloat(crop.centerX)) * w * scale, y: (0.5 - CGFloat(crop.centerY)) * h * scale)
-                    .frame(width: size.width, height: size.height).clipped()
+                // Drawn in the frame rather than laid out larger than it, which would widen the stack and slide the mask off
+                // the circle, and take the clicks of the slider and buttons around it.
+                EnlargedImage(image: image) { box in
+                    CGRect(x: box.width / 2 - CGFloat(crop.centerX) * w * scale, y: box.height / 2 - CGFloat(crop.centerY) * h * scale, width: w * scale, height: h * scale)
+                }
                 // Outside the circle is what the avatar leaves out.
                 Path { path in
                     path.addRect(CGRect(origin: .zero, size: size))
@@ -106,8 +103,8 @@ struct PersonAvatarEditor: View {
         .contentShape(.rect)
         .gesture(image == nil ? nil : drag)
         .simultaneousGesture(image == nil ? nil : magnify)
+        .background(CropScrollZoom(active: image != nil) { factor in setZoom(crop.zoom * factor) })
         .onHover { inside in
-            hovering = inside
             if inside, image != nil, !cursorPushed { NSCursor.openHand.push(); cursorPushed = true }
             if !inside, cursorPushed { NSCursor.pop(); cursorPushed = false }
         }
@@ -120,7 +117,7 @@ struct PersonAvatarEditor: View {
             }
             return true
         }
-        .accessibilityLabel("头像裁切区域")
+        .accessibilityLabel(L("头像裁切区域"))
     }
 
     private var drag: some Gesture {
@@ -162,7 +159,7 @@ struct PersonAvatarEditor: View {
     // MARK: Loading and saving
 
     private func chooseImage() async {
-        let panel = NSOpenPanel(); panel.title = "选择头像图片"
+        let panel = NSOpenPanel(); panel.title = L("选择头像图片")
         panel.allowedContentTypes = [.jpeg, .png, .heic, .tiff]; panel.allowsMultipleSelection = false
         guard await panel.begin() == .OK, let url = panel.url else { return }
         await load(url)
@@ -200,12 +197,14 @@ struct PersonAvatarEditor: View {
 }
 
 /// The zoom slider in the app's own look: a thin track filled in blue to a white knob.
-private struct AvatarZoomSlider: View {
+struct CropZoomSlider: View {
     @Binding var value: Double
     var range: ClosedRange<Double> = 1...4
+    /// For a long range: each part of the way closer by as many times, not by as much.
+    var byTimes = false
     var body: some View {
         GeometryReader { proxy in
-            let fraction = (value - range.lowerBound) / (range.upperBound - range.lowerBound), x = proxy.size.width * fraction
+            let fraction = byTimes ? log(value / range.lowerBound) / log(range.upperBound / range.lowerBound) : (value - range.lowerBound) / (range.upperBound - range.lowerBound), x = proxy.size.width * fraction
             ZStack(alignment: .leading) {
                 Capsule().fill(AtlasStyle.Palette.ink.opacity(0.12)).frame(height: 4)
                 Capsule().fill(AtlasStyle.Palette.blue).frame(width: max(4, x), height: 4)
@@ -216,12 +215,12 @@ private struct AvatarZoomSlider: View {
             .contentShape(.rect)
             .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
                 let t = min(max(0, drag.location.x / max(1, proxy.size.width)), 1)
-                value = range.lowerBound + t * (range.upperBound - range.lowerBound)
+                value = byTimes ? range.lowerBound * pow(range.upperBound / range.lowerBound, t) : range.lowerBound + t * (range.upperBound - range.lowerBound)
             })
         }
         .frame(height: 20)
-        .accessibilityElement().accessibilityLabel("缩放")
-        .accessibilityValue(String(format: "%.1f 倍", value))
+        .accessibilityElement().accessibilityLabel(L("缩放"))
+        .accessibilityValue(String(format: L("%.1f 倍"), value))
         .accessibilityAdjustableAction { direction in
             value = min(range.upperBound, max(range.lowerBound, value + (direction == .increment ? 0.25 : -0.25)))
         }
@@ -229,14 +228,17 @@ private struct AvatarZoomSlider: View {
 }
 
 /// Scrolling over the frame zooms: a trackpad's fine deltas a little at a time, a mouse wheel's lines by a step each.
-private struct AvatarScrollZoom: NSViewRepresentable {
+struct CropScrollZoom: NSViewRepresentable {
     let active: Bool
     let zoom: (Double) -> Void
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeNSView(context: Context) -> NSView {
         let view = NSView(), coordinator = context.coordinator
         coordinator.monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak view, weak coordinator] event in
-            guard let coordinator, coordinator.active, let window = view?.window, event.window === window else { return event }
+            // Only over the picture itself: a list beside it scrolls as ever.
+            guard let coordinator, coordinator.active, let view, let window = view.window, event.window === window, view.bounds.contains(view.convert(event.locationInWindow, from: nil)) else { return event }
+            // A flick's momentum would carry the picture to its largest by itself.
+            guard event.momentumPhase.isEmpty else { return nil }
             let delta = event.hasPreciseScrollingDeltas ? event.scrollingDeltaY * 0.01 : event.scrollingDeltaY * 0.1
             coordinator.zoom?(exp(Double(delta)))
             return nil

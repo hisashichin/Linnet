@@ -1,13 +1,14 @@
 import Foundation
+import ImageIO
 
 public enum XMPRatingError: Error, LocalizedError, Equatable, Sendable {
     case notRaw, outOfRange, unreadable, unrecognized
     public var errorDescription: String? {
         switch self {
-        case .notRaw: "仅 RAW 原片可通过同名 .xmp 文件记录星级。"
-        case .outOfRange: "星级只能是 0 到 5。"
-        case .unreadable: "此原片的 .xmp 文件无法读取，未作改动。"
-        case .unrecognized: "此原片的 .xmp 文件格式无法识别，未作改动。"
+        case .notRaw: L("仅 RAW 原片可通过同名 .xmp 文件记录星级。")
+        case .outOfRange: L("星级只能是 0 到 5。")
+        case .unreadable: L("此原片的 .xmp 文件无法读取，未作改动。")
+        case .unrecognized: L("此原片的 .xmp 文件格式无法识别，未作改动。")
         }
     }
 }
@@ -248,6 +249,83 @@ public enum XMPRating {
             text = minimal(rating: rating)
         }
         try Data(text.utf8).write(to: url, options: .atomic)
+    }
+
+    // MARK: when it was taken
+
+    private static let exif = "http://ns.adobe.com/exif/1.0/"
+
+    /// The time Lightroom shows for the photo and writes into what it exports, as it stands in the sidecar
+    /// ("2026-12-02T14:51:02.07", with or without a zone): exif:DateTimeOriginal alone, which is also all that Lightroom
+    /// changes when a time is put right there (tried 2026-12-25).
+    public static func captureTime(in text: String) -> String? {
+        let prefix = self.prefix(in: text, namespace: exif) ?? "exif"
+        for pattern in [prefix + ":DateTimeOriginal\\s*=\\s*[\"']([^\"']*)[\"']", "<" + prefix + ":DateTimeOriginal>\\s*([^<]*?)\\s*</" + prefix + ":DateTimeOriginal>"] {
+            guard let regex = try? NSRegularExpression(pattern: pattern),
+                  let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)), let range = Range(match.range(at: 1), in: text) else { continue }
+            return String(text[range])
+        }
+        return nil
+    }
+    /// The same sidecar with another capture time, or (nil) without one; nothing else but the metadata date is changed.
+    public static func updated(_ text: String, captureTime: String?, now: Date = Date()) throws -> String {
+        if Self.captureTime(in: text) == captureTime { return text }
+        var result = text
+        if let prefix = prefix(in: text, namespace: exif) {
+            if let captureTime {
+                if !replace(in: &result, pattern: "(" + prefix + ":DateTimeOriginal\\s*=\\s*[\"'])[^\"']*([\"'])", with: "$1" + captureTime + "$2"),
+                   !replace(in: &result, pattern: "(<" + prefix + ":DateTimeOriginal>)[^<]*(</" + prefix + ":DateTimeOriginal>)", with: "$1" + captureTime + "$2") {
+                    guard replace(in: &result, pattern: "(xmlns:" + prefix + "\\s*=\\s*[\"']" + NSRegularExpression.escapedPattern(for: exif) + "[\"'])", with: "$1 " + prefix + ":DateTimeOriginal=\"" + captureTime + "\"") else { throw XMPRatingError.unrecognized }
+                }
+            } else {
+                _ = replace(in: &result, pattern: "\\s+" + prefix + ":DateTimeOriginal\\s*=\\s*[\"'][^\"']*[\"']", with: "")
+                    || replace(in: &result, pattern: "\\s*<" + prefix + ":DateTimeOriginal>[^<]*</" + prefix + ":DateTimeOriginal>", with: "")
+            }
+        } else if let captureTime {
+            guard replace(in: &result, pattern: "(<rdf:Description)(\\s)", with: "$1 xmlns:exif=\"\(exif)\" exif:DateTimeOriginal=\"" + captureTime + "\"$2") else { throw XMPRatingError.unrecognized }
+        }
+        if let prefix = prefix(in: result) { touch(&result, prefix: prefix, now: now) }
+        guard Self.captureTime(in: result) == captureTime, wellFormed(result) else { throw XMPRatingError.unrecognized }
+        return result
+    }
+    /// Writes a corrected time ("yyyy-MM-ddTHH:mm:ss", the camera's wall clock put right) beside a RAW, with the part of the
+    /// second and the zone the sidecar or the camera has; `offset` in minutes stands for another zone. With `restores` the
+    /// camera's time is put back, and no sidecar is made for it; `forgetsZone` when the zone in it was said here too. A sidecar that cannot be understood is left alone.
+    /// Whether anything was written.
+    @discardableResult
+    public static func write(captureTime: String?, offset: Int64? = nil, restores: Bool = false, forgetsZone: Bool = false, for raw: URL, now: Date = Date()) throws -> Bool {
+        guard OriginalScanner.rawExtensions.contains(raw.pathExtension.lowercased()) else { throw XMPRatingError.notRaw }
+        return try writing.withLock {
+            let url = sidecar(for: raw), there = FileManager.default.fileExists(atPath: url.path)
+            if !there, restores || captureTime == nil { return false }
+            var text = minimal(marks: XMPMarks())
+            if there {
+                guard let data = try? Data(contentsOf: url), let existing = String(data: data, encoding: .utf8) else { throw XMPRatingError.unreadable }
+                text = existing
+            }
+            let value = captureTime.map { time in
+                let old = Self.captureTime(in: text).flatMap { $0.count > 19 ? String($0.dropFirst(19)) : nil }
+                return time + rest(forgetsZone ? cameraRest(raw) : old ?? cameraRest(raw), offset: offset)
+            }
+            let changed = try updated(text, captureTime: value, now: now)
+            if there, changed == text { return false }
+            try Data(changed.utf8).write(to: url, options: .atomic)
+            return true
+        }
+    }
+    /// ".75+09:00" with its zone changed to `offset` when one is given.
+    private static func rest(_ text: String, offset: Int64?) -> String {
+        guard let offset else { return text }
+        let part = text.hasPrefix(".") ? String(text.prefix(while: { $0 == "." || $0.isNumber })) : ""
+        return part + (offset < 0 ? "-" : "+") + String(format: "%02d:%02d", abs(offset) / 60, abs(offset) % 60)
+    }
+    /// What the camera wrote after the second: its part, and the zone.
+    private static func cameraRest(_ raw: URL) -> String {
+        let source = CGImageSourceCreateWithURL(raw as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary)
+        let exif = source.flatMap { (CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [String: Any])?[kCGImagePropertyExifDictionary as String] as? [String: Any] }
+        let part = (exif?[kCGImagePropertyExifSubsecTimeOriginal as String] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let zone = (exif?[kCGImagePropertyExifOffsetTimeOriginal as String] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return (!part.isEmpty && part.allSatisfy(\.isNumber) ? "." + part : "") + (RawTimeZone.isZone(zone) ? zone : RawTimeZone.read(raw) ?? "")
     }
 
     private static func touch(_ text: inout String, prefix: String, now: Date) {

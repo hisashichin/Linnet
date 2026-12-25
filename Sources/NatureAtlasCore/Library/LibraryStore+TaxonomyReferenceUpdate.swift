@@ -4,7 +4,7 @@ extension LibraryStore {
     /// Stages an immutable official bird reference, then previews only already discovered identities.
     /// Downloading/staging cannot edit an observation or a LifeDex entry.
     public func previewEBirdReferenceUpdate(csv: Data, manifest referenceManifest: TaxonomyReferenceManifest) throws -> TaxonomySyncPreview {
-        guard referenceManifest.sourceURL.host == "www.birds.cornell.edu", referenceManifest.version.range(of: "^[0-9]+(?:\\.[0-9]+)?$", options: .regularExpression) != nil else { throw TaxonomySyncError.invalidResponse("不是官方 eBird 分类版本来源") }
+        guard referenceManifest.sourceURL.host == "www.birds.cornell.edu", referenceManifest.version.range(of: "^[0-9]+(?:\\.[0-9]+)?$", options: .regularExpression) != nil else { throw TaxonomySyncError.invalidResponse(L("不是 eBird 官方网站")) }
         let reference = try EBirdTaxonomyReference(csv: csv, manifest: referenceManifest)
         taxonomyReferenceCache = nil
         let existing = try taxonomySyncTargets().filter { $0.provider == .ebird }

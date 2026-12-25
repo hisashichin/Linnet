@@ -10,9 +10,9 @@ public enum WorksFolderError: Error, LocalizedError, Equatable, Sendable {
     case outsideFolder
     public var errorDescription: String? {
         switch self {
-        case .folderUnavailable: "成片文件夹未设置或当前无法访问。"
-        case .fileMissing: "成片文件夹中找不到这张照片。"
-        case .outsideFolder: "照片路径不在成片文件夹内。"
+        case .folderUnavailable: L("成片文件夹未设置或当前无法访问。")
+        case .fileMissing: L("成片文件夹中没有此照片。")
+        case .outsideFolder: L("照片路径不在成片文件夹内。")
         }
     }
 }
@@ -50,8 +50,9 @@ public struct WorksFolderScan: Sendable, Equatable {
     /// Works copied into the library before, now read from the folder instead (same content); the library's copies are
     /// left where they are, for the person to put in the Trash.
     public var adopted = 0
-    /// Works whose file was replaced at the same place (exported again).
-    public var updated = 0
+    /// Works whose file was replaced at the same place (exported again): what is shown of them has to be read anew.
+    public var updatedIDs: [UUID] = []
+    public var updated: Int { updatedIDs.count }
     /// Works whose file is not in the folder any more.
     public var missing = 0
     /// Works not found this time but not marked: so many went at once (a drive not connected, files moved to the cloud,
@@ -89,7 +90,7 @@ public enum WorkFormats {
     public static let extensions: Set<String> = ["jpg", "jpeg", "tif", "tiff", "png", "jxl", "avif", "heic", "heif"]
     public static let typeIdentifiers: Set<String> = ["public.jpeg", "public.tiff", "public.png", "public.jpeg-xl", "public.avif", "public.heic", "public.heif"]
     /// The names said to people, in this order.
-    public static let names = "JPEG、TIFF、PNG、JPEG XL、AVIF、HEIC"
+    public static let names = L("JPEG、TIFF、PNG、JPEG XL、AVIF、HEIC")
 }
 
 enum WorksFolderScanner {
@@ -163,7 +164,7 @@ enum WorksFolderScanner {
             try Task.checkCancellation()
             var file = WorksFolderFile(path: item.path, size: item.size, modifiedMs: item.modifiedMs)
             if known[item.path] != WorksFolderStamp(size: item.size, modifiedMs: item.modifiedMs) {
-                progress?(LibraryOperationProgress(stage: "读取成片文件夹", completed: index + 1, total: listed.count, filename: item.path))
+                progress?(LibraryOperationProgress(stage: L("读取成片文件夹"), completed: index + 1, total: listed.count, filename: item.path))
                 do { file.source = try JPEGInspector.inspect(item.url) } catch { file.problem = error.localizedDescription }
             }
             result.append(file)
@@ -296,7 +297,7 @@ extension LibraryStore {
                         }
                     } }
                     // Only touched (same content): nothing to read again.
-                    if same { if record.state == "missing" { scan.relinked += 1 } } else { removeThumbnail(record.id); makeThumbnail(photoID: record.id, url: source.url); scan.updated += 1 }
+                    if same { if record.state == "missing" { scan.relinked += 1 } } else { removeThumbnail(record.id); makeThumbnail(photoID: record.id, url: source.url); scan.updatedIDs.append(record.id) }
                 } catch { scan.skipped.append(file.path) }
             } else if file.problem != nil, record.stamp != stamp {
                 scan.skipped.append(file.path)
@@ -401,6 +402,13 @@ public struct WorksFolderCopy: Sendable, Equatable {
     public var alreadyIn = 0
     /// Files left out: not a JPEG, or not readable.
     public var skipped: [String] = []
+    /// Photos that could not be copied, and why; those copied before and after them stay.
+    public var failures: [PhotoCopyFailure] = []
+    /// Moving: the photos brought in whose source is gone from where it was, and those of the ones already here.
+    public var sourcesGone: [URL] = []
+    public var presentGone: [URL] = []
+    /// Whether any of them went to a Trash.
+    public var usedTrash = false
     public init() {}
 }
 
@@ -482,7 +490,7 @@ extension LibraryStore {
                 plan.skipped.append(file.lastPathComponent); continue
             }
             let known = try !db.query("SELECT 1 FROM photos WHERE sha256=? AND deleted_at IS NULL", [.text(digest.hash)]).isEmpty
-            if !seen.insert(digest.hash).inserted || known { plan.alreadyIn += 1; continue }
+            if !seen.insert(digest.hash).inserted || known { plan.present.append(.init(url: file, sha256: digest.hash, folder: "")); continue }
             let day = JPEGInspector.captureDay(file) ?? Self.day(today)
             plan.files.append(.init(url: file, sha256: digest.hash, folder: day))
         }
@@ -492,26 +500,56 @@ extension LibraryStore {
     /// Copies photos dropped on the app into the person's works folder, each into the folder of the day it was taken
     /// (see `planWorksFolderCopy`); they become works at the next look through the folder. Folders are read through; the
     /// originals and their names are left as they are; a name already there gets a number.
-    public func copyIntoWorksFolder(_ sources: [URL], personID: UUID, today: Date = Date()) throws -> WorksFolderCopy {
+    ///
+    /// With `moving` the sources leave where they can (see `SourceDisposal`); those of photos already here go to the Trash
+    /// once the file that is kept is seen to hold the same.
+    public func copyIntoWorksFolder(_ sources: [URL], present: [URL] = [], personID: UUID, moving: SourcePlaces? = nil, trash: SourceDisposal.Trash = SourceDisposal.systemTrash,
+                                    today: Date = Date()) throws -> WorksFolderCopy {
         guard let folder = worksFolders[personID] else { throw WorksFolderError.folderUnavailable }
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: folder.path, isDirectory: &isDirectory), isDirectory.boolValue else { throw WorksFolderError.folderUnavailable }
-        let plan = try planWorksFolderCopy(sources, today: today)
+        let plan = try planWorksFolderCopy(sources + present, today: today)
+        var kept: [String: URL] = [:]
         var result = WorksFolderCopy(); result.alreadyIn = plan.alreadyIn; result.skipped = plan.skipped
         for file in plan.files {
             let target = folder.appendingPathComponent(file.folder, isDirectory: true)
-            try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
             let stem = file.url.deletingPathExtension().lastPathComponent, ext = file.url.pathExtension
             var name = file.url.lastPathComponent, number = 1
             while FileManager.default.fileExists(atPath: target.appendingPathComponent(name).path) { number += 1; name = "\(stem) \(number).\(ext)" }
             let destination = target.appendingPathComponent(name)
-            try FileManager.default.copyItem(at: file.url, to: destination)
-            guard (try? JPEGInspector.digest(destination).hash) == file.sha256 else {
-                try? FileManager.default.removeItem(at: destination); result.skipped.append(file.url.lastPathComponent); continue
+            let way = moving?.disposal(of: file.url)
+            var gone = false
+            do {
+                if way == .sameDisk { gone = try SourceRemoval.relocate(file.url, to: destination) }
+                if !gone {
+                    let size = Int64((try? file.url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+                    guard size <= OriginalsCopier.available(at: folder) ?? .max else { throw CocoaError(.fileWriteOutOfSpace) }
+                    try OriginalsCopier.place(file.url, at: destination)
+                }
+            } catch {
+                result.failures.append(.init(source: file.url, name: file.url.lastPathComponent, reason: PhotoCopyFailure.reason(error, source: file.url, folder: target))); continue
             }
-            result.copied.append(file.folder + "/" + name)
+            // Only a copy is ever taken back: a file that was moved is the one there is.
+            guard gone || (try? JPEGInspector.digest(destination).hash) == file.sha256 else {
+                try? FileManager.default.removeItem(at: destination)
+                result.failures.append(.init(source: file.url, name: file.url.lastPathComponent, reason: .unreadable)); continue
+            }
+            result.copied.append(file.folder + "/" + name); kept[file.sha256] = destination
+            if !gone, way?.canMove == true, SourceRemoval.discard(file.url, keptAs: destination, trash: trash) { gone = true; result.usedTrash = true }
+            if gone { result.sourcesGone.append(file.url) }
+        }
+        if let moving {
+            for file in plan.present where moving.disposal(of: file.url).canMove {
+                let holders = try [kept[file.sha256]].compactMap { $0 } + files(holding: file.sha256)
+                if holders.contains(where: { SourceRemoval.discard(file.url, keptAs: $0, trash: trash) }) { result.presentGone.append(file.url); result.usedTrash = true }
+            }
         }
         return result
+    }
+
+    /// The files of the works with this content, where they stand now.
+    private func files(holding hash: String) throws -> [URL] {
+        try connection().query("SELECT * FROM photos WHERE sha256=? AND deleted_at IS NULL", [.text(hash)]).compactMap { try? workFileURL(PhotoFields(row: $0)) }
     }
 
     /// JPEGs and other files among dropped files and folders (folders read through, hidden files left out).
@@ -534,7 +572,9 @@ extension LibraryStore {
 public struct WorksFolderCopyPlan: Sendable, Equatable {
     public struct File: Sendable, Equatable { public let url: URL; public let sha256: String; public let folder: String }
     public var files: [File] = []
-    public var alreadyIn = 0
+    /// Photos whose content the library has already, or that are twice among these.
+    public var present: [File] = []
+    public var alreadyIn: Int { present.count }
     public var skipped: [String] = []
     /// Each day folder and how many photos it gets, in order.
     public var folders: [(name: String, count: Int)] {
@@ -542,7 +582,7 @@ public struct WorksFolderCopyPlan: Sendable, Equatable {
         return counts.keys.sorted().map { ($0, counts[$0]!) }
     }
     public init() {}
-    public static func == (a: Self, b: Self) -> Bool { a.files == b.files && a.alreadyIn == b.alreadyIn && a.skipped == b.skipped }
+    public static func == (a: Self, b: Self) -> Bool { a.files == b.files && a.present == b.present && a.skipped == b.skipped }
 }
 
 /// Works a look through the works folder added, one day of one person: 整理's timeline shows them as 新成片.
@@ -599,6 +639,15 @@ extension LibraryStore {
                 """, [.text(person.uuidString)]).first
             return WorksFolderSummary(personID: person, works: Int((try? row?.integer("works")) ?? 0) , missing: Int((try? row?.integer("missing")) ?? 0))
         }
+    }
+
+    /// How many of these files of a member's works folder wait for a species, as 待鉴定成片 counts them.
+    public func unidentifiedWorkCount(personID: UUID, paths: [String]) throws -> Int {
+        let wanted = Set(paths.map(\.precomposedStringWithCanonicalMapping))
+        return try connection().query("""
+            SELECT p.folder_path FROM photos p WHERE p.folder_path IS NOT NULL AND p.deleted_at IS NULL AND p.file_state='ready' AND p.photographer_person_id=?
+            AND NOT EXISTS(SELECT 1 FROM photo_non_birds nb WHERE nb.photo_id=p.id) AND NOT EXISTS(SELECT 1 FROM photo_taxa pt WHERE pt.photo_id=p.id AND pt.deleted_at IS NULL)
+            """, [.text(personID.uuidString)]).filter { wanted.contains(try $0.string("folder_path").precomposedStringWithCanonicalMapping) }.count
     }
 
     /// Works whose file is not in the works folder any more, newest taken first.

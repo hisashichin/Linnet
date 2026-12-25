@@ -120,20 +120,36 @@ public actor BirdIdentifier {
         return scaled(crop, to: CGFloat(side))
     }
 
+    /// The same of a part given as fractions of the picture.
+    public static func thumbnail(_ url: URL, part: CGRect, side: Int) -> CGImage? {
+        guard let image = load(url) else { return nil }
+        let w = CGFloat(image.width), h = CGFloat(image.height)
+        return image.cropping(to: CGRect(x: part.minX * w, y: part.minY * h, width: part.width * w, height: part.height * h).integral).flatMap { scaled($0, to: CGFloat(side)) }
+    }
+
     /// The whole embedded preview for looking closely, and a small copy of it.
     public static func preview(_ url: URL, smallSide: Int) -> (full: CGImage, small: CGImage)? {
         guard let image = load(url), let small = scaled(image, to: CGFloat(smallSide)) else { return nil }
         return (image, small)
     }
 
-    /// Uses the full-size preview embedded in RAW files and never decodes or rewrites the RAW data.
+    /// How a picture is turned to be looked at: the camera's own mark (1–8, as in EXIF), 1 when it stands as it is; nil when
+    /// the file cannot be read.
+    public static func turn(of url: URL) -> Int? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, [kCGImageSourceShouldCache: false] as CFDictionary) as? [CFString: Any] else { return nil }
+        return (properties[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
+    }
+
+    /// Uses the full-size preview embedded in RAW files and never decodes or rewrites the RAW data. Always upright: up to
+    /// 1.2.5 a RAW taken with the camera on its side was shown, and read, lying down.
     static func load(_ url: URL) -> CGImage? {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
         let type = (CGImageSourceGetType(source) as String?) ?? ""
         let raw = type.contains("raw")
         return CGImageSourceCreateThumbnailAtIndex(source, 0, [
             (raw ? kCGImageSourceCreateThumbnailFromImageIfAbsent : kCGImageSourceCreateThumbnailFromImageAlways): true,
-            kCGImageSourceThumbnailMaxPixelSize: 8192, kCGImageSourceCreateThumbnailWithTransform: !raw,
+            kCGImageSourceThumbnailMaxPixelSize: 8192, kCGImageSourceCreateThumbnailWithTransform: true,
         ] as CFDictionary)
     }
 

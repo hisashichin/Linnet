@@ -13,20 +13,14 @@ extension AppModel {
         isImportingPhotos = true; photoError = nil
         do {
             let count = try await workspace.library().recoverPhotoImports()
-            photoMessage = "恢复检查完成，补全 \(count) 张照片。需要检查的文件和原因保留在批次记录中。"
+            photoMessage = L("检查完成，补全 \(count) 张照片。")
         } catch { photoError = describe(error) }
         isImportingPhotos = false
         await refresh()
     }
 
-    func reloadPhotoLibrary(loadMore: Bool = false) async {
-        // A reload asked for directly reads the current filter, so a debounced one still waiting (from typing in the
-        // search) has nothing left to do; left waiting, it started during a slow reload and threw its result away.
-        if !loadMore { photoBrowseTask?.cancel(); photoBrowseTask = nil }
-        let request = UUID(); photoBrowseRequestID = request
-        let libraryID = snapshot?.manifest.libraryID
-        isBrowsingPhotos = true
-        defer { if request == photoBrowseRequestID { isBrowsingPhotos = false } }
+    /// What the works wall shows, as the library is asked for it.
+    private func photoWallFilter() -> PhotoBrowseFilter {
         var filter = photoFilter; filter.personID = selectedPersonID
         // The works wall is a timeline grouped by day, so it always reads by capture date: newest first, or oldest first
         // when its order pill says so.
@@ -39,6 +33,37 @@ extension AppModel {
         } else if !filter.search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             filter.searchWords = PhotoSearch.words(filter.search, birds: personalLifeDex.taxonIDs(matchingName:), outings: outingsModel.outings)
         }
+        return filter
+    }
+
+    /// Reads the wall on until it holds this many photos, for a jump to a year not read yet. False when it could not.
+    func readPhotoWall(to count: Int) async -> Bool {
+        guard photoImportPaths == nil, photoLibrary.count < count, hasMorePhotos else { return true }
+        let request = UUID(); photoBrowseRequestID = request
+        let libraryID = snapshot?.manifest.libraryID, filter = photoWallFilter()
+        isBrowsingPhotos = true
+        defer { if request == photoBrowseRequestID { isBrowsingPhotos = false } }
+        guard let store = try? await workspace.library() else { return false }
+        var more: [Photo] = []
+        while photoLibrary.count + more.count < count {
+            guard let page = try? await store.browsePhotos(filter, limit: 500, offset: photoLibrary.count + more.count),
+                  request == photoBrowseRequestID, libraryID == snapshot?.manifest.libraryID else { return false }
+            guard !page.photos.isEmpty else { break }
+            more += page.photos
+        }
+        photoLibrary += more; hasMorePhotos = photoLibrary.count < photoTotal
+        return true
+    }
+
+    func reloadPhotoLibrary(loadMore: Bool = false) async {
+        // A reload asked for directly reads the current filter, so a debounced one still waiting (from typing in the
+        // search) has nothing left to do; left waiting, it started during a slow reload and threw its result away.
+        if !loadMore { photoBrowseTask?.cancel(); photoBrowseTask = nil }
+        let request = UUID(); photoBrowseRequestID = request
+        let libraryID = snapshot?.manifest.libraryID
+        isBrowsingPhotos = true
+        defer { if request == photoBrowseRequestID { isBrowsingPhotos = false } }
+        let filter = photoWallFilter()
         do {
             let store = try await workspace.library()
             let offset = loadMore ? photoLibrary.count : 0
@@ -56,9 +81,12 @@ extension AppModel {
                 }
                 total = photos.count
             }
+            let days = loadMore ? photoDays : photoImportPaths == nil ? try await store.photoCountsByCaptureDay(filter) : nil
             guard request == photoBrowseRequestID, libraryID == snapshot?.manifest.libraryID else { return }
-            photoLibrary = loadMore && photoImportPaths == nil ? photoLibrary + photos : photos; photoTotal = total; hasMorePhotos = photoLibrary.count < total
-            photoBrowseError = nil
+            settle(\.photoDays, days)
+            settle(\.photoLibrary, loadMore && photoImportPaths == nil ? photoLibrary + photos : photos); settle(\.photoTotal, total); settle(\.hasMorePhotos, photoLibrary.count < total)
+            settle(\.photoBrowseError, nil)
+            if total > 0 { found(.photos, empty: false) } else if photoImportPaths == nil, photoFilter.search.isEmpty, !photoFilter.hasFilters { found(.photos, empty: true) }
             // A photo linked to an observation in the editor now belongs to that observation's outing.
             if !loadMore { await outingsModel.reloadPhotoLinks(store) }
             if !selectedPhotoIDs.isEmpty {
@@ -69,8 +97,8 @@ extension AppModel {
             if selectedPhotoID.map({ !selectedPhotoIDs.contains($0) }) ?? true {
                 selectedPhotoID = photoLibrary.first(where: { selectedPhotoIDs.contains($0.id) })?.id
             }
-            importBatches = try await store.photoImportBatches(personID: selectedPersonID)
-            photoRecoveryCount = try await store.photoRecoveryCount()
+            settle(\.importBatches, try await store.photoImportBatches(personID: selectedPersonID))
+            settle(\.photoRecoveryCount, try await store.photoRecoveryCount())
             if selectedImportBatchID == nil || !importBatches.contains(where: { $0.id == selectedImportBatchID }) { selectedImportBatchID = importBatches.first?.id }
             await reloadImportLog()
         } catch {
@@ -80,7 +108,7 @@ extension AppModel {
 
     func reloadImportLog() async {
         guard let selectedImportBatchID else { importLogItems = []; return }
-        do { importLogItems = try await workspace.library().photoImportItems(batchID: selectedImportBatchID, personID: selectedPersonID) }
+        do { settle(\.importLogItems, try await workspace.library().photoImportItems(batchID: selectedImportBatchID, personID: selectedPersonID)) }
         catch { photoError = describe(error) }
     }
 
@@ -103,7 +131,7 @@ extension AppModel {
             var paths = Set(importLogItems.filter { $0.status == "ready" || (!onlyNew && $0.status == "duplicate") }.compactMap(\.relativePath))
             if !onlyNew, importLogItems.contains(where: { $0.status == "duplicate" && $0.relativePath == nil }) {
                 let hashes = try await Task.detached { try ImportBatchSelection.duplicateHashes(root: root, batchID: batchID) }.value
-                guard !hashes.isEmpty else { throw PhotoEditingError.invalid("批次日志缺少重复照片的内容标识，请在图库中浏览已有照片。") }
+                guard !hashes.isEmpty else { throw PhotoEditingError.invalid(L("无法确定已存在的照片，请在照片页查看。")) }
                 let store = try await workspace.library(); var offset = 0
                 while true {
                     let page = try await store.photos(limit: 500, offset: offset)
@@ -126,7 +154,7 @@ extension AppModel {
             guard snapshot?.root == root, selectedImportBatchID == batchID else { return }
             if let owner = owners.max(by: { $0.value < $1.value })?.key, perspectivePeople.contains(where: { $0.id == owner }) { selectedPersonID = owner }
             if toInbox {
-                await openInbox(photos: ids, scopeName: "本批新增照片")
+                await openInbox(photos: ids, scopeName: L("本批新增照片"))
             } else {
                 photoImportPaths = paths; photoPathsTitle = nil; photoFilter = PhotoBrowseFilter(); selection = .photos
                 await reloadPhotoLibrary()
@@ -137,6 +165,14 @@ extension AppModel {
 
 extension AppModel {
     /// Opens the photos page showing just these works, the way an import batch is shown.
+    /// Looks at one of these finished photos large, over the page, with the others on either side of it in this order.
+    func viewPhotos(_ ids: [UUID], at id: UUID) async {
+        do {
+            let place = Dictionary(ids.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
+            let photos = try await workspace.library().photos(ids: Set(ids)).sorted { place[$0.id] ?? 0 < place[$1.id] ?? 0 }
+            if photos.contains(where: { $0.id == id }) { openPhotoBrowser(id, photos: photos) }
+        } catch { photoError = describe(error) }
+    }
     func showPhotos(_ ids: Set<UUID>, title: String? = nil) async {
         guard !ids.isEmpty else { return }
         do {

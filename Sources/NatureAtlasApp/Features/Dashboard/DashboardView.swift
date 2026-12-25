@@ -22,6 +22,8 @@ enum HomeCarousel {
         let start = (day * size) % pool.count
         return (0..<size).map { pool[(start + $0) % pool.count] }
     }
+    /// The slides lying on one another after a change: the new one on top of those still under it.
+    static func stack(_ slides: [Int], entering new: Int) -> [Int] { slides.filter { $0 != new } + [new] }
     /// Days since 1970 on the local calendar, so the set changes at local midnight.
     static func dayNumber(_ date: Date = Date()) -> Int {
         let calendar = Calendar(identifier: .gregorian)
@@ -29,12 +31,21 @@ enum HomeCarousel {
     }
 }
 
+/// What the cover says of its year.
+enum HomeNumbers {
+    /// A number is on this page once: where all of the year's species are new, as in the first year, the second says nothing.
+    static func numbers(seen: Int, new: Int, outings: Int) -> [(Int, String)] {
+        [(seen, L("种"))] + (new == seen ? [] : [(new, L("种新增"))]) + [(outings, L("次出行", as: outings == 1 ? "one" : nil))]
+    }
+}
+
 /// The year the home page opens on: the latest with anything in it, an outing, a finished photo or a species first seen,
 /// so early in a new year it is still last year until something happens. Not the atlas alone: before any species has its
-/// number, the outings and photos already have a year.
+/// number, the outings and photos already have a year. A year still to come is a camera's clock set wrong: one such photo
+/// had opened the page on 2031, with nothing in it.
 enum HomeYear {
-    static func latest(outingDates: [String], photoYears: [String], speciesYears: [String]) -> String? {
-        (outingDates.map { String($0.prefix(4)) } + photoYears + speciesYears).filter { $0.count == 4 && Int($0) != nil }.max()
+    static func latest(outingDates: [String], photoYears: [String], speciesYears: [String], thisYear: Int = Calendar(identifier: .gregorian).component(.year, from: Date())) -> String? {
+        (outingDates.map { String($0.prefix(4)) } + photoYears + speciesYears).filter { $0.count == 4 && Int($0).map { $0 <= thisYear } == true }.max()
     }
 }
 
@@ -46,25 +57,36 @@ enum HomeNextStep: Equatable {
     /// Neither an originals folder nor folders chosen for the outing.
     case noOriginalsFolder
     case identify(photos: Int)
+    /// An earlier outing with something left to identify, shown once the latest is done.
+    case unfinished
     case pick(bursts: Int)
+    /// Finished photos without an original, named in 整理.
+    case identifyWorks(photos: Int)
     case reading
-    /// The originals were read and none belong to this outing.
+    /// The originals were read and none belong to this outing, nor do finished photos.
     case noOriginals
     case done
 
-    static func of(hasOuting: Bool, hasOriginalsSource: Bool, reading: Bool, photos: Int, open: Int, looked: Int, bursts: Int) -> Self {
+    static func of(hasOuting: Bool, hasOriginalsSource: Bool, reading: Bool, photos: Int, open: Int, looked: Int, bursts: Int, works: Int = 0, unnamed: Int = 0) -> Self {
         guard hasOuting else { return .noOuting }
-        guard hasOriginalsSource else { return .noOriginalsFolder }
+        guard hasOriginalsSource || works > 0 else { return .noOriginalsFolder }
         if open > 0 { return .identify(photos: open) }
         if bursts > looked { return .pick(bursts: bursts - looked) }
-        if photos == 0 { return reading ? .reading : .noOriginals }
+        if photos == 0, reading { return .reading }
+        if unnamed > 0 { return .identifyWorks(photos: unnamed) }
+        if photos == 0, works == 0 { return .noOriginals }
         return .done
     }
     /// The outing the card is about: the latest complete checklist, whichever outing is open on the outings page.
     static func outing(in outings: [Outing]) -> Outing? { Outing.latestComplete(outings) }
+    /// With nothing left to do on that one, the newest other outing that is not identified yet (outings come newest first).
+    static func earlier(than outing: Outing?, state: Self, in outings: [Outing], unfinished: Set<OutingKey>) -> Outing? {
+        guard state == .done || state == .noOriginals else { return nil }
+        return outings.first { unfinished.contains($0.id) && $0.id != outing?.id }
+    }
     /// Something for the person to do (amber, "下一步").
     var pending: Bool {
-        switch self { case .noOuting, .noOriginalsFolder, .identify, .pick: true; case .reading, .noOriginals, .done: false }
+        switch self { case .noOuting, .noOriginalsFolder, .identify, .unfinished, .pick, .identifyWorks: true; case .reading, .noOriginals, .done: false }
     }
 }
 
@@ -94,7 +116,10 @@ private struct HomePage: View {
     private var memberKey: String { (model.snapshot?.manifest.libraryID.uuidString ?? "") + "|" + (model.selectedPersonID?.uuidString ?? "") }
     /// The member's finished photos by the year they were taken, counted in the library (not from the cover's candidates).
     private var photoYears: [String: Int] { shownKey == memberKey ? storedYears : [:] }
-    private var slides: [HomeSlide] { shownKey == memberKey ? storedSlides : [] }
+    private var slides: [HomeSlide] { shownKey == memberKey ? storedSlides.filter { !unreadable.contains($0.photo.id) } : [] }
+    /// Cover photos whose file cannot be read now; with none left the cover is the map of the year.
+    @State private var unreadable: Set<UUID> = []
+    @ObservedObject private var contents = PhotoContents.shared
     /// The cover photo on screen; the arrow keys and the dots move it.
     @State private var slideIndex = 0
     @FocusState private var pageFocused: Bool
@@ -109,8 +134,8 @@ private struct HomePage: View {
         Group {
             if beginning {
                 FirstStepsView(outings: outings) { stepsFinished += 1 }
-            } else if model.isLibraryEmpty {
-                BrowseEmptyState(title: "从一份 eBird 清单开始", symbol: "binoculars", message: "每份清单成为一次出行，原片和成片随后按日期归入。") { imports }
+            } else if model.isLibraryEmpty, outings.outings.isEmpty {
+                BrowseEmptyState(title: L("从一份 eBird 清单开始"), symbol: "house", message: L("每份清单成为一次出行，原片和成片随后按日期归入。")) { imports }
             } else if (outings.loading && outings.outings.isEmpty) || (browser.loading && browser.cards.isEmpty) {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -141,18 +166,21 @@ private struct HomePage: View {
         .foregroundStyle(AtlasStyle.Palette.ink)
         .accessibilityIdentifier("page.dashboard")
         .task(id: "\(model.snapshot?.manifest.libraryID.uuidString ?? "")|\(model.selectedPersonID?.uuidString ?? "")|\(model.archiveDisplayRevision)|\(model.isBusy)|\(stepsFinished)") { await reload() }
+        .onChange(of: outings.originalsSeen) { _, _ in Task { await readCard() } }
+        .onChange(of: contents.disks) { _, _ in unreadable = [] }
         .task(id: preference) { if let store = try? await model.workspace.library() { await browser.loadNames(preference.language(), store: store) } }
     }
 
-    /// The grid under everything: eight species tiles across (four when narrow); two tiles make one column of four.
-    private var tiles: Int { width >= 760 ? 8 : 4 }
+    /// The grid under everything: species tiles across, half of them under each card above. Six where names are English:
+    /// at eight a quarter of them were cut in the usual window, two thirds in the smallest.
+    private var tiles: Int { width < 760 ? 4 : preference.language() == .english ? 6 : 8 }
     private var tileSide: CGFloat { (width - AtlasStyle.cardGap * CGFloat(tiles - 1)) / CGFloat(tiles) }
     private static let rowHeight: CGFloat = 80
     /// The page fills the window: the cover takes what the next-step row and the species row leave, within limits.
     private var coverHeight: CGFloat {
         let section = AtlasStyle.Spacing.section, stepRow = Self.rowHeight, speciesRow = 24 + 12 + tileSide + 6 + 20 + 18
         let rest = section * 2 + stepRow + section * 2 + speciesRow
-        return min(720, max(300, (height - rest).rounded(.down)))
+        return min(720, max(240, (height - rest).rounded(.down)))
     }
 
     private func step(_ offset: Int) -> KeyPress.Result {
@@ -170,31 +198,31 @@ private struct HomePage: View {
     private static var today: String { LifeMilestones.day.string(from: Date()) }
     private func captured(_ photo: Photo) -> String? { photo.fields.correctedCaptureLocal ?? photo.fields.captureLocal }
 
+    /// The species seen in the cover's year.
+    private func seen(in year: String?) -> Int {
+        year.map { y in browser.cards.filter { browser.sightings(of: $0)?.years.contains(y) == true || $0.firstDate?.hasPrefix(y) == true }.count } ?? 0
+    }
     private var hero: some View {
         let cards = browser.cards, year = year
-        let seen = year.map { y in cards.filter { browser.sightings(of: $0)?.years.contains(y) == true || $0.firstDate?.hasPrefix(y) == true }.count } ?? 0
+        let seen = seen(in: year)
         let new = year.map { y in cards.filter { $0.firstDate?.hasPrefix(y) == true }.count } ?? 0
-        let trips = year.map { y in outings.outings.filter { $0.date.hasPrefix(y) }.count } ?? 0
-        let finished = year.flatMap { photoYears[$0] } ?? 0
-        return HomeCover(slides: slides, index: $slideIndex, height: coverHeight, title: year.map { "\($0) 年" } ?? "今年",
+        let trips = year.map { y in outings.outings.filter { $0.date.hasPrefix(y) }.listCount } ?? 0
+        return HomeCover(slides: slides, index: $slideIndex, unreadable: { unreadable.insert($0); slideIndex = 0 }, height: coverHeight, title: year.map { L("\($0) 年") } ?? L("今年"),
                          coverShown: model.opening.pageIsReady,
-                         // The works are counted once read: until then the number is left out, not shown as 0.
-                         numbers: [(seen, "种"), (new, "种新增"), (trips, "次出行")] + (shownKey == memberKey ? [(finished, "张成片")] : []),
+                         numbers: HomeNumbers.numbers(seen: seen, new: new, outings: trips),
                          caption: caption, outing: outing(of:), open: { slide in
             guard let outing = outing(of: slide) else { return }
             model.outingRequest = .outing(outing.id); model.navigate(to: .outings)
         }, backdrop: slides.isEmpty ? year.flatMap { y in PlaceBackdrop.of(outings.outings.filter { $0.date.hasPrefix(y) }) } : nil)
     }
     /// The outing a photo was taken on, when it is clear which (see `OutingsModel.outing(of:)`). With two outings that
-    /// day and no way to tell, the caption leaves the place out and the cover opens nothing rather than a guess.
+    /// day and no way to tell, the cover opens nothing rather than a guess.
     private func outing(of slide: HomeSlide) -> Outing? { outings.outing(of: slide.photo).outing }
-    /// "普通鸬鹚 · 上野恩賜公園 · 11月19日": the species, the place of that day's outing (its last part) and the date.
+    /// "普通鸬鹚 · 2026年11月19日": the species and the date. The place is one click away, on the outing itself.
     private func caption(_ slide: HomeSlide) -> Text? {
         guard let date = captured(slide.photo) else { return nil }
-        let place = outing(of: slide).map { AtlasTypesetting.text(locationNameParts($0.placeName).primary, region: $0.regionCode) }
         let species = slide.taxon.map { AtlasTypesetting.text(browser.names($0, preference: preference).primary) }
-        let parts = [species, place, Text(Self.monthDay(String(date.prefix(10))))].compactMap { $0 }
-        // Each part in its own language (a Japanese place keeps its Japanese glyphs), joined by quiet dots.
+        let parts = [species, Text(Self.monthDay(String(date.prefix(10))))].compactMap { $0 }
         return Text.run(parts, separator: " · ")
     }
     static func monthDay(_ day: String) -> String { OutingText.full(day) }
@@ -206,50 +234,53 @@ private struct HomePage: View {
     /// The one thing left on the latest complete checklist: setting the originals folder, photos to identify, else bursts
     /// to pick; with no outing at all, importing observations. Two lines: a small label, then the outing and what is left.
     private var nextStep: some View {
-        let outing = HomeNextStep.outing(in: outings.outings)
-        let state: HomeNextStep
+        var outing = HomeNextStep.outing(in: outings.outings), state: HomeNextStep
         if let outing, outing.id == outings.selectedID {
             // Open on the outings page too: its own state, which follows identifying as it goes.
             let pick = outings.pickProgress
             state = HomeNextStep.of(hasOuting: true, hasOriginalsSource: outings.originalsRoot != nil || !outings.outingFolders.isEmpty,
                                     // Not read yet, being read, or the originals folder being looked through: still reading.
                                     reading: outings.readingDetail || outings.isWorking || outings.readDetailID != outing.id, photos: outings.photos.count,
-                                    open: outings.openGroups.reduce(0) { $0 + $1.photos.count }, looked: pick.looked, bursts: pick.total)
+                                    open: outings.openGroups.reduce(0) { $0 + $1.photos.count }, looked: pick.looked, bursts: pick.total,
+                                    works: outings.loneWorks.count, unnamed: outings.review?.unnamedWorkIDs.count ?? 0)
         } else if let outing, let read = cardProgress, read.outing == outing.id {
             state = HomeNextStep.of(hasOuting: true, hasOriginalsSource: read.hasOriginalsSource, reading: false, photos: read.photos,
-                                    open: read.open, looked: read.looked, bursts: read.bursts)
+                                    open: read.open, looked: read.looked, bursts: read.bursts, works: read.loneWorks, unnamed: read.unnamedWorks)
         } else {
             state = outing == nil ? .noOuting : .reading
         }
+        if let other = HomeNextStep.earlier(than: outing, state: state, in: outings.outings, unfinished: outings.unfinished) { outing = other; state = .unfinished }
         let dot = state.pending ? AtlasStyle.Palette.amber : state == .done ? AtlasStyle.Palette.blue : AtlasStyle.Palette.soft
         return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     Circle().fill(dot).frame(width: 7, height: 7)
                     // The day beside the label, so the place keeps its room: the cover above may show the same park on another day.
-                    Text((state.pending ? "下一步" : "整理进度") + (outing.map { " · " + OutingText.when($0, sharesDay: outings.sharesDay($0)) } ?? ""))
+                    Text((state.pending ? L("下一步") : L("整理进度")) + (outing.map { " · " + OutingText.when($0, sharesDay: outings.sharesDay($0)) } ?? ""))
                         .font(AtlasStyle.Scale.label).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft).lineLimit(1)
                 }
                 if let outing {
                     switch state {
-                    case .identify(let photos):
+                    case .identify(let photos), .identifyWorks(let photos):
                         // Full when there is room; narrower, the city goes, then the place itself.
-                        nextLines(outing, "还有 \(photos) 张照片待鉴定", short: "\(photos) 张待鉴定")
+                        nextLines(outing, L("尚有 \(photos) 张照片待鉴定"), short: L("\(photos) 张待鉴定"))
+                    case .unfinished:
+                        nextLines(outing, L("鉴定未完成"), short: L("鉴定未完成"))
                     case .pick(let bursts):
-                        nextLines(outing, "还有 \(bursts) 组照片待挑选", short: "\(bursts) 组待挑选")
+                        nextLines(outing, L("尚有 \(bursts) 组照片待选片"), short: L("\(bursts) 组待选片"))
                     case .noOriginalsFolder:
-                        nextLines(outing, "尚未设置原片总目录", short: "未设原片目录")
+                        nextLines(outing, L("尚未设置原片文件夹"), short: L("未设原片文件夹"))
                     case .reading:
-                        nextLines(outing, "正在读取原片…", short: "读取中…")
+                        nextLines(outing, L("正在读取原片…"), short: L("正在读取…"))
                     case .noOriginals:
-                        nextLines(outing, "原片目录中没有本次出行的照片", short: "没有原片")
+                        nextLines(outing, L("原片文件夹中没有本次出行的照片"), short: L("没有原片"))
                     case .done, .noOuting:
-                        nextLines(outing, "本次出行已整理完毕", short: "已整理完毕")
+                        nextLines(outing, L("本次出行已整理完毕"), short: L("已整理完毕"))
                     }
                 } else {
                     ViewThatFits(in: .horizontal) {
-                        nextLine(nil, "导入 eBird 记录后按日期和地点分成出行", nil, title: "尚无出行")
-                        nextLine(nil, "", nil, title: "尚无出行")
+                        nextLine(nil, L("导入 eBird 清单后，每份清单成为一次出行"), nil, title: L("尚无出行"))
+                        nextLine(nil, "", nil, title: L("尚无出行"))
                     }
                 }
             }
@@ -262,27 +293,30 @@ private struct HomePage: View {
     }
     @ViewBuilder private func nextButton(_ state: HomeNextStep, _ outing: Outing?) -> some View {
         switch state {
-        case .identify, .pick:
-            let identify = { if case .identify = state { true } else { false } }()
-            Button(identify ? "继续鉴定" : "继续选片") {
+        case .identify, .unfinished, .pick:
+            let identify = { if case .pick = state { false } else { true } }()
+            Button(identify ? L("继续鉴定") : L("继续选片")) {
                 guard let outing else { return }
                 model.outingRequest = identify ? .desk(outing.id) : .outing(outing.id); model.navigate(to: .outings)
             }
-            .buttonStyle(AtlasTintedButtonStyle(tint: AtlasStyle.Palette.amber)).disabled(model.holdsPageActions)
+            .buttonStyle(AtlasTintedButtonStyle(role: .pending, symbol: "arrow.right")).disabled(model.holdsPageActions)
             .accessibilityIdentifier("home.next")
+        case .identifyWorks:
+            Button(L("前往鉴定")) { model.openOrganize(.unidentified) }
+                .buttonStyle(AtlasTintedButtonStyle(role: .pending, symbol: "arrow.right")).disabled(model.holdsPageActions).accessibilityIdentifier("home.next")
         case .noOriginalsFolder:
-            Button("打开设置") { openSettings() }
-                .buttonStyle(AtlasTintedButtonStyle(tint: AtlasStyle.Palette.amber)).accessibilityIdentifier("home.settings")
+            Button(L("打开设置")) { openSettings(.people) }
+                .buttonStyle(AtlasTintedButtonStyle(role: .pending, symbol: "arrow.right")).accessibilityIdentifier("home.settings")
         case .noOuting:
-            Button("导入观察记录") { Task { await model.chooseObservationCSV() } }
-                .buttonStyle(AtlasTintedButtonStyle(tint: AtlasStyle.Palette.amber)).disabled(model.isBusy)
+            Button(L("导入 eBird 清单")) { Task { await model.chooseObservationCSV() } }
+                .buttonStyle(AtlasTintedButtonStyle(role: .pending)).disabled(model.isBusy)
                 .accessibilityIdentifier("home.import")
         case .reading, .noOriginals, .done:
-            Button("打开出行") {
+            Button(L("打开出行")) {
                 guard let outing else { return }
                 model.outingRequest = .outing(outing.id); model.navigate(to: .outings)
             }
-            .buttonStyle(AtlasTintedButtonStyle(tint: AtlasStyle.Palette.blue))
+            .buttonStyle(AtlasTintedButtonStyle(symbol: "arrow.right"))
         }
     }
     /// The outing's place and what is left: as the card narrows, the shorter wording, then the place shortened in its
@@ -290,7 +324,9 @@ private struct HomePage: View {
     private func nextLines(_ outing: Outing, _ detail: String, short: String) -> some View {
         ViewThatFits(in: .horizontal) {
             nextLine(locationNameParts(outing.placeName).primary, detail, outing)
-            nextLine(locationNameParts(outing.placeName).primary, short, outing, squeezesPlace: true)
+            // The park without its city reads better than both with their middles gone ("Aozor…l Park").
+            nextLine(shortPlaceName(outing.placeName), short, outing)
+            nextLine(shortPlaceName(outing.placeName), short, outing, squeezesPlace: true)
         }
     }
     private func nextLine(_ place: String?, _ detail: String, _ outing: Outing?, title: String? = nil, squeezesPlace: Bool = false) -> some View {
@@ -312,43 +348,40 @@ private struct HomePage: View {
         return HStack(spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    // Amber while it is still ahead (as unfinished progress is everywhere), blue once reached.
-                    Circle().fill(recent == nil ? AtlasStyle.Palette.amber : AtlasStyle.Palette.blue).frame(width: 7, height: 7)
-                    Text(recent == nil ? "下一个里程碑" : "刚达成里程碑").font(AtlasStyle.Scale.label).foregroundStyle(AtlasStyle.Palette.soft)
+                    // Blue, ahead or reached: it is one's own count and waits for nothing. Amber on this page is the next step alone.
+                    Circle().fill(AtlasStyle.Palette.blue).frame(width: 7, height: 7)
+                    Text(recent == nil ? L("下一个里程碑") : L("刚达成里程碑")).font(AtlasStyle.Scale.label).foregroundStyle(AtlasStyle.Palette.soft)
                 }
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     if let recent {
-                        Text.run([Text("第 \(recent.count) 种 · "), AtlasTypesetting.text(browser.names(recent.card.taxon, preference: preference).primary)])
+                        Text.run([Text(L("第 \(recent.count) 种 · ")), AtlasTypesetting.text(browser.names(recent.card.taxon, preference: preference).primary)])
                             .font(AtlasStyle.Scale.cardTitle.weight(.semibold)).lineLimit(1)
                         if let date = recent.date {
                             let place = outings.outings.first { $0.date == date }.map { AtlasTypesetting.text(locationNameParts($0.placeName).primary, region: $0.regionCode) }
                             Text.run([Text(Self.monthDay(date)), place].compactMap { $0 }, separator: " · ").font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.soft).lineLimit(1)
                         }
                     } else {
-                        Text("\(next) 种").font(AtlasStyle.Scale.cardTitle.weight(.semibold)).monospacedDigit()
-                        Text("还差 \(next - count) 种").font(AtlasStyle.Scale.body).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft).lineLimit(1)
+                        Text(L("\(next) 种")).font(AtlasStyle.Scale.cardTitle.weight(.semibold)).monospacedDigit()
+                        Text(L("还差 \(next - count) 种")).font(AtlasStyle.Scale.body).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft).lineLimit(1)
                     }
                 }
             }
             .layoutPriority(1)
             Spacer(minLength: 8)
             if let recent {
-                Button("查看物种") { open(recent.card) }
-                    .buttonStyle(AtlasTintedButtonStyle(tint: AtlasStyle.Palette.blue)).disabled(model.holdsPageActions)
+                Button(L("查看物种")) { open(recent.card) }
+                    .buttonStyle(AtlasTintedButtonStyle(symbol: "arrow.right")).disabled(model.holdsPageActions)
             } else {
-                VStack(alignment: .trailing, spacing: 6) {
-                    Text("\(count) / \(next)").font(AtlasStyle.Scale.supporting.weight(.medium)).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft)
-                    Capsule().fill(AtlasStyle.Palette.ink.opacity(0.08))
-                        .overlay(alignment: .leading) {
-                            GeometryReader { g in Capsule().fill(AtlasStyle.Palette.amber).frame(width: max(6, g.size.width * CGFloat(count) / CGFloat(next))) }
-                        }
-                        .frame(maxWidth: 150).frame(height: 6)
-                }
-                .frame(minWidth: 60, maxWidth: 150)
+                // How far, without its numbers: "还差 15 种" beside it is the same said once.
+                Capsule().fill(AtlasStyle.Palette.ink.opacity(0.08))
+                    .overlay(alignment: .leading) {
+                        GeometryReader { g in Capsule().fill(AtlasStyle.Palette.blue).frame(width: max(6, g.size.width * CGFloat(count) / CGFloat(next))) }
+                    }
+                    .frame(minWidth: 60, maxWidth: 150).frame(height: 6)
                 .padding(.trailing, 8)
                 // The whole climb, with every milestone on it, is on the statistics page.
-                Button("查看统计") { model.statisticsYear = nil; model.navigate(to: .statistics) }
-                    .buttonStyle(AtlasTintedButtonStyle(tint: AtlasStyle.Palette.amber)).disabled(model.holdsPageActions)
+                Button(L("查看统计")) { model.statisticsYear = nil; model.navigate(to: .statistics) }
+                    .buttonStyle(AtlasTintedButtonStyle(symbol: "arrow.right")).disabled(model.holdsPageActions)
                     .accessibilityIdentifier("home.statistics")
             }
         }
@@ -365,18 +398,21 @@ private struct HomePage: View {
             .sorted { $0.1 > $1.1 }.prefix(columns))
         return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("最近加入图鉴").font(AtlasStyle.Scale.section)
-                Text("共 \(browser.cards.count) 种").font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.soft).monospacedDigit()
+                Text(L("最近加入图鉴")).font(AtlasStyle.Scale.section)
+                // Not in the first year, when the cover says the same number.
+                if browser.cards.count != seen(in: year) {
+                    Text(L("共 \(browser.cards.count) 种")).font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.soft).monospacedDigit()
+                }
                 Spacer(minLength: 8)
                 // Beside "共 86 种": all of them, whatever was filtered there last. The rail still goes back to it as it was left.
-                Button("打开图鉴") { showAll() }.buttonStyle(AtlasTintedButtonStyle(tint: AtlasStyle.Palette.blue)).disabled(model.holdsPageActions)
+                Button(L("打开图鉴")) { showAll() }.buttonStyle(AtlasTintedButtonStyle(symbol: "arrow.right")).disabled(model.holdsPageActions)
             }
             if recent.isEmpty {
-                Text("尚未收录物种。导入 eBird 清单，或在出行中确认照片。").font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.soft)
+                Text(L("图鉴中尚无物种。导入 eBird 清单，或鉴定成片。")).font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.soft)
             } else {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: AtlasStyle.cardGap, alignment: .top), count: columns), alignment: .leading, spacing: AtlasStyle.cardGap) {
                     ForEach(recent, id: \.0.id) { card, number in
-                        HomeSpeciesTile(card: card, original: browser.originalCover(card), number: number, name: browser.names(card.taxon, preference: preference).primary) { open(card) }
+                        HomeSpeciesTile(card: card, picture: browser.picture(card), number: number, name: browser.names(card.taxon, preference: preference).primary) { open(card) }
                     }
                 }
             }
@@ -434,10 +470,14 @@ private struct HomePage: View {
             // With a cover the window opens on it (see `hero`).
             if today.isEmpty { model.opening.pageIsReady() }
         } catch { if !Task.isCancelled { self.error = model.describe(error); model.opening.pageIsReady() } }
-        // The card's outing: read through the outings page's own state when it is the one open there, else on its own.
         guard !Task.isCancelled, key == memberKey, let outing = HomeNextStep.outing(in: outings.outings) else { return }
-        if outing.id == outings.selectedID { await outings.loadDetail() }
-        else if let read = await outings.progress(of: outing), !Task.isCancelled, key == memberKey { cardProgress = read; Self.lastProgress = read }
+        if outing.id == outings.selectedID { await outings.loadDetail() } else { await readCard() }
+    }
+    /// The card's outing, read on its own; the one open on the outings page is read through that page's state instead.
+    private func readCard() async {
+        let key = memberKey
+        guard let outing = HomeNextStep.outing(in: outings.outings), outing.id != outings.selectedID else { return }
+        if let read = await outings.progress(of: outing), !Task.isCancelled, key == memberKey { cardProgress = read; Self.lastProgress = read }
     }
 
     private var imports: some View {
@@ -447,12 +487,12 @@ private struct HomePage: View {
         }.disabled(model.isBusy)
     }
     private var importPhoto: some View {
-        Button("添加成片") { Task { await model.chooseWorksToAdd() } }
+        Button(L("添加成片")) { Task { await model.chooseWorksToAdd() } }
             .buttonStyle(AtlasTintedButtonStyle()).accessibilityIdentifier("overview.import.photos")
     }
     private var importObservations: some View {
-        Button("导入 eBird 清单") { Task { await model.chooseObservationCSV() } }
-            .buttonStyle(AtlasTintedButtonStyle()).accessibilityIdentifier("overview.import.observations")
+        Button(L("导入 eBird 清单")) { Task { await model.chooseObservationCSV() } }
+            .buttonStyle(AtlasTintedButtonStyle(role: .main)).accessibilityIdentifier("overview.import.observations")
     }
 }
 
@@ -460,7 +500,7 @@ private struct HomePage: View {
 private struct HomeSpeciesTile: View {
     let card: LifeDexCardRecord
     /// A confirmed original shown while the species has no finished photo.
-    let original: OriginalCover?
+    let picture: LifeDexBrowserModel.Picture?
     let number: Int
     let name: String
     let open: () -> Void
@@ -469,28 +509,37 @@ private struct HomeSpeciesTile: View {
             VStack(alignment: .leading, spacing: 6) {
                 Color.clear.aspectRatio(1, contentMode: .fit)
                     .overlay {
-                        if let photo = card.representativePhoto {
-                            StoredPhotoImage(photoID: photo.id, fill: true, targetPixelSize: 640, focus: .card).allowsHitTesting(false)
-                        } else if let original {
-                            OriginalCoverImage(cover: original, pixels: 640)
-                        } else {
-                            AtlasStyle.Palette.card.overlay { AtlasIcon(symbol: "bird", size: 25).foregroundStyle(AtlasStyle.Palette.faint) }
+                        switch picture {
+                        case .work(let photo, let crop): StoredPhotoImage(photoID: photo, fill: true, targetPixelSize: 640, focus: .card, crop: crop).allowsHitTesting(false)
+                        case .original(let cover): OriginalCoverImage(cover: cover, pixels: 640)
+                        case nil:
+                            AtlasStyle.Palette.card.overlay { AtlasIcon(symbol: "bird", size: 28).foregroundStyle(AtlasStyle.Palette.faint) }
                         }
                     }
                     .clipShape(.rect(cornerRadius: AtlasStyle.Radius.card))
-                    .overlay { RoundedRectangle(cornerRadius: AtlasStyle.Radius.card).strokeBorder(AtlasStyle.Palette.ink.opacity(card.representativePhoto == nil && original == nil ? 0.06 : 0), lineWidth: 1) }
-                    .atlasPhotoHover(radius: AtlasStyle.Radius.card, empty: card.representativePhoto == nil && original == nil)
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    AtlasTypesetting.text(name).font(AtlasStyle.Scale.body.weight(.semibold)).lineLimit(1)
-                    Spacer(minLength: 2)
-                    Text(String(format: "%04d", number)).font(AtlasStyle.Scale.supporting.weight(.semibold)).monospacedDigit().foregroundStyle(AtlasStyle.Palette.number)
+                    .overlay { RoundedRectangle(cornerRadius: AtlasStyle.Radius.card).strokeBorder(AtlasStyle.Palette.ink.opacity(picture == nil ? 0.06 : 0), lineWidth: 1) }
+                    .atlasPhotoHover(radius: AtlasStyle.Radius.card, empty: picture == nil)
+                // The name has its line to itself (beside the number, most English names were cut); on the narrowest tiles the
+                // number gives way to the date.
+                CardName(name: AtlasTypesetting.text(name).font(AtlasStyle.Scale.body.weight(.semibold)), full: name)
+                ViewThatFits(in: .horizontal) {
+                    // Measured by the longest date, so either every tile shows its number or none does.
+                    HStack(alignment: .firstTextBaseline, spacing: 0) {
+                        Text(OutingText.full("2026-12-28")).hidden().overlay(alignment: .leading) { firstDate.fixedSize() }
+                        Spacer(minLength: 4); numeral
+                    }
+                    if card.firstDate != nil { firstDate } else { numeral }
                 }
-                if let date = card.firstDate { Text(OutingText.full(String(date.prefix(10)))).font(AtlasStyle.Scale.supporting).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft) }
+                .font(AtlasStyle.Scale.supporting).monospacedDigit().lineLimit(1)
             }
             .contentShape(.rect)
         }
-        .buttonStyle(AtlasPhotoButtonStyle(kind: .open)).accessibilityLabel("\(name)，No.\(number)")
+        .buttonStyle(AtlasPhotoButtonStyle(kind: .open)).accessibilityLabel(L("\(name)，No.\(number)"))
     }
+    @ViewBuilder private var firstDate: some View {
+        if let date = card.firstDate { Text(OutingText.full(String(date.prefix(10)))).foregroundStyle(AtlasStyle.Palette.soft) }
+    }
+    private var numeral: some View { Text(String(format: "%04d", number)).fontWeight(.semibold).foregroundStyle(AtlasStyle.Palette.number) }
 }
 
 /// The cover: today's photos one after another (a slow cross-fade every few seconds, held while the pointer rests on it),
@@ -499,6 +548,7 @@ private struct HomeSpeciesTile: View {
 private struct HomeCover: View {
     let slides: [HomeSlide]
     @Binding var index: Int
+    let unreadable: (UUID) -> Void
     let height: CGFloat
     let title: String
     let coverShown: () -> Void
@@ -509,6 +559,10 @@ private struct HomeCover: View {
     /// Shown when the year has no photos: a map of the places visited in it.
     var backdrop: PlaceBackdrop? = nil
     @State private var hovered = false
+    /// The slides on screen, the current one last: it fades in over the one before, which stays whole beneath until then. (With
+    /// one fading out as the other faded in, both were half there halfway, and the plate behind showed through as a dip.)
+    @State private var stack: [Int] = []
+    @State private var settling: Task<Void, Never>?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var current: HomeSlide? { slides.indices.contains(index) ? slides[index] : slides.first }
@@ -520,51 +574,57 @@ private struct HomeCover: View {
             ZStack {
                 if slides.isEmpty { if let backdrop { backdrop } else { AtlasStyle.Palette.card } }
                 ForEach(Array(slides.enumerated()), id: \.element.photo.id) { offset, slide in
-                    StoredPhotoImage(photoID: slide.photo.id, fill: true, targetPixelSize: 2400, focus: .cover, shown: offset == index ? coverShown : nil)
-                        .opacity(offset == index ? 1 : 0)
+                    StoredPhotoImage(photoID: slide.photo.id, fill: true, targetPixelSize: 2400, focus: .cover, shown: offset == index ? coverShown : nil, unreadable: { unreadable(slide.photo.id) })
+                        .opacity(offset == index || stack.contains(offset) ? 1 : 0)
+                        .animation(reduceMotion || offset != index ? nil : .easeInOut(duration: HomeCarousel.fade), value: index)
+                        .zIndex(offset == index ? Double(slides.count) : Double(stack.firstIndex(of: offset) ?? -1))
                 }
             }
-            .animation(reduceMotion ? nil : .easeInOut(duration: HomeCarousel.fade), value: index)
+            .onAppear { stack = [index] }
+            .onChange(of: index) { _, new in
+                stack = HomeCarousel.stack(stack, entering: new)
+                settling?.cancel()
+                settling = Task { try? await Task.sleep(for: .seconds(HomeCarousel.fade + 0.1)); if !Task.isCancelled { stack = [new] } }
+            }
             .frame(maxWidth: .infinity).frame(height: height).clipped()
             // Darkened along the bottom, where both the numbers and the caption sit, so white text reads even over a white sky.
             .overlay {
                 if !plain {
-                    LinearGradient(stops: [.init(color: .black.opacity(0.62), location: 0), .init(color: .black.opacity(0.32), location: 0.35),
-                                           .init(color: .clear, location: 0.7)], startPoint: .bottom, endPoint: .top).allowsHitTesting(false)
+                    LinearGradient(stops: [.init(color: .black.opacity(0.62), location: 0), .init(color: .black.opacity(0.34), location: 0.4),
+                                           .init(color: .clear, location: 0.76)], startPoint: .bottom, endPoint: .top).allowsHitTesting(false)
                 }
             }
             VStack(alignment: .leading, spacing: 10) {
                 Text(title).font(AtlasStyle.Scale.banner).foregroundStyle(strong)
+                // The year's numbers and what the photo shows, on one line of text.
                 HStack(alignment: .firstTextBaseline, spacing: 22) {
                     ForEach(numbers, id: \.1) { value, unit in
                         HStack(alignment: .firstTextBaseline, spacing: 4) {
-                            Text(value.formatted(.number.grouping(.never))).font(AtlasStyle.Scale.metric).monospacedDigit().foregroundStyle(strong)
+                            Text(value.grouped).font(AtlasStyle.Scale.metric).monospacedDigit().foregroundStyle(strong)
                             Text(unit).font(AtlasStyle.Scale.body).foregroundStyle(quiet)
-                        }
+                        }.fixedSize()
                     }
+                    Spacer(minLength: 0)
+                    if let text = current.flatMap(caption) { text.font(AtlasStyle.Scale.supporting).foregroundStyle(.white.opacity(0.9)).lineLimit(1) }
                 }
             }
-            .padding(28).shadow(color: .black.opacity(plain ? 0 : 0.35), radius: 6)
+            // The dots have a line of their own below, so they stay in the middle however long the numbers get.
+            .padding(.horizontal, 28).padding(.bottom, slides.count > 1 ? 35 : 28).shadow(color: .black.opacity(plain ? 0 : 0.35), radius: 6)
         }
+        .clipShape(.rect(cornerRadius: AtlasStyle.Radius.card))
+        .contentShape(.rect(cornerRadius: AtlasStyle.Radius.card))
+        .brightness(opens && hovered ? AtlasPhotoLight.brightness : 0)
+        .overlay { RoundedRectangle(cornerRadius: AtlasStyle.Radius.card).strokeBorder(Color.white.opacity(opens && hovered ? AtlasPhotoLight.edge : 0), lineWidth: AtlasPhotoLight.width).allowsHitTesting(false) }
+        .animation(AtlasStyle.Motion.curve(AtlasStyle.Motion.highlight, reduceMotion: reduceMotion), value: hovered)
+        .onTapGesture { if let current { open(current) } }
+        .modifier(HomeCoverPress(enabled: opens))
+        // Over the cover rather than in it: a press on a dot is not one on the photo, which would darken under it.
         .overlay(alignment: .bottom) {
             if slides.count > 1 {
                 HomeCarouselDots(count: slides.count, index: $index, paused: hovered, auto: !reduceMotion).padding(.bottom, 16)
             }
         }
-        .overlay(alignment: .bottomTrailing) {
-            if let text = current.flatMap(caption) {
-                text.font(AtlasStyle.Scale.supporting).foregroundStyle(.white.opacity(0.9)).padding(18)
-                    .shadow(color: .black.opacity(0.35), radius: 6).allowsHitTesting(false)
-            }
-        }
-        .clipShape(.rect(cornerRadius: AtlasStyle.Radius.card))
-        .contentShape(.rect(cornerRadius: AtlasStyle.Radius.card))
-        .brightness(opens && hovered ? 0.05 : 0)
-        .overlay { RoundedRectangle(cornerRadius: AtlasStyle.Radius.card).strokeBorder(Color.white.opacity(opens && hovered ? 0.35 : 0), lineWidth: 1.5).allowsHitTesting(false) }
-        .animation(AtlasStyle.Motion.curve(AtlasStyle.Motion.highlight, reduceMotion: reduceMotion), value: hovered)
         .onHover { hovered = $0 }
-        .onTapGesture { if let current { open(current) } }
-        .modifier(HomeCoverPress(enabled: opens))
         .accessibilityElement(children: .combine).accessibilityIdentifier("home.season")
     }
 }

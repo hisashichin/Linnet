@@ -2,12 +2,12 @@ import Foundation
 
 public enum TaxonomyAPIParser {
     public static func inaturalist(_ data: Data, url: URL, expectedID: String?, expectedName: String, now: Date = Date()) throws -> TaxonomyRemoteRecord {
-        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any], let results = root["results"] as? [[String: Any]] else { throw TaxonomySyncError.invalidResponse("iNaturalist results 缺失") }
+        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any], let results = root["results"] as? [[String: Any]] else { throw TaxonomySyncError.invalidResponse(L("iNaturalist 未返回资料")) }
         let matches = results.filter { item in
             if let expectedID { return String(describing: item["id"] ?? "") == expectedID }
             return (item["name"] as? String) == expectedName && item["rank"] as? String == "species"
         }
-        guard matches.count == 1, let item = matches.first, let id = item["id"] as? Int, let name = item["name"] as? String, let rank = item["rank"] as? String else { throw TaxonomySyncError.invalidResponse("iNaturalist 精确候选不是唯一身份，需人工核对") }
+        guard matches.count == 1, let item = matches.first, let id = item["id"] as? Int, let name = item["name"] as? String, let rank = item["rank"] as? String else { throw TaxonomySyncError.invalidResponse(L("iNaturalist 有多个同名物种，需人工核对")) }
         let ancestors = (item["ancestors"] as? [[String: Any]] ?? []).compactMap { row -> TaxonomyAncestor? in
             guard let id = row["id"] as? Int, let rank = row["rank"] as? String, let name = row["name"] as? String else { return nil }
             return TaxonomyAncestor(externalID: String(id), rank: rank, scientificName: name)
@@ -37,10 +37,10 @@ public enum TaxonomyAPIParser {
     public static func ebird(_ localized: [String: Data], targets: [TaxonomySyncTarget], version: String, url: URL, now: Date = Date()) throws -> [TaxonomyRemoteRecord] {
         var records: [String: [String: [String: Any]]] = [:]
         for (language, data) in localized {
-            guard let rows = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { throw TaxonomySyncError.invalidResponse("eBird 分类响应不是数组") }
+            guard let rows = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { throw TaxonomySyncError.invalidResponse(L("eBird 返回的资料无法识别")) }
             for row in rows {
-                guard let code = row["speciesCode"] as? String else { throw TaxonomySyncError.invalidResponse("eBird 缺少 Species Code") }
-                guard records[code]?[language] == nil else { throw TaxonomySyncError.invalidResponse("eBird 来源身份重复") }
+                guard let code = row["speciesCode"] as? String else { throw TaxonomySyncError.invalidResponse(L("eBird 返回的资料缺少物种代码")) }
+                guard records[code]?[language] == nil else { throw TaxonomySyncError.invalidResponse(L("eBird 返回的物种有重复")) }
                 records[code, default: [:]][language] = row
             }
         }
@@ -67,7 +67,7 @@ public enum TaxonomyAPIParser {
 
     public static func gbif(_ data: Data, metadata: Data, url: URL) throws -> TaxonomyRemoteRecord {
         guard let item = try JSONSerialization.jsonObject(with: data) as? [String: Any], let key = item["usageKey"] as? Int, let name = item["canonicalName"] as? String,
-              let source = try JSONSerialization.jsonObject(with: metadata) as? [String: Any], let version = source["pubDate"] as? String else { throw TaxonomySyncError.invalidResponse("GBIF 缺少身份或数据集版本") }
+              let source = try JSONSerialization.jsonObject(with: metadata) as? [String: Any], let version = source["pubDate"] as? String else { throw TaxonomySyncError.invalidResponse(L("GBIF 返回的资料不完整")) }
         var lineage = TaxonomicLineage()
         for rank in ["kingdom", "phylum", "class", "order", "family", "genus"] { if let name = item[rank] as? String { assign(&lineage, rank: rank, name: name) } }
         let exact = item["matchType"] as? String == "EXACT" && (item["confidence"] as? Int ?? 0) >= 99
@@ -78,9 +78,9 @@ public enum TaxonomyAPIParser {
 
     public static func catalogueOfLife(_ data: Data, metadata: Data, name: String, url: URL) throws -> TaxonomyRemoteRecord {
         guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any], let rows = root["result"] as? [[String: Any]],
-              let source = try JSONSerialization.jsonObject(with: metadata) as? [String: Any], let key = source["key"] as? Int, let version = source["version"] as? String else { throw TaxonomySyncError.invalidResponse("COL 缺少数据集版本或候选") }
+              let source = try JSONSerialization.jsonObject(with: metadata) as? [String: Any], let key = source["key"] as? Int, let version = source["version"] as? String else { throw TaxonomySyncError.invalidResponse(L("COL 返回的资料不完整")) }
         let matches = rows.filter { (($0["usage"] as? [String: Any])?["name"] as? [String: Any])?["scientificName"] as? String == name }
-        guard matches.count == 1, let item = matches.first, let usage = item["usage"] as? [String: Any], let identity = usage["id"] as? String, let scientific = usage["name"] as? [String: Any] else { throw TaxonomySyncError.invalidResponse("COL 严格名称候选不是唯一，不能自动使用") }
+        guard matches.count == 1, let item = matches.first, let usage = item["usage"] as? [String: Any], let identity = usage["id"] as? String, let scientific = usage["name"] as? [String: Any] else { throw TaxonomySyncError.invalidResponse(L("COL 有多个同名物种，未自动采用")) }
         var lineage = TaxonomicLineage()
         for ancestor in item["classification"] as? [[String: Any]] ?? [] { if let rank = ancestor["rank"] as? String, let name = ancestor["name"] as? String { assign(&lineage, rank: rank, name: name) } }
         return TaxonomyRemoteRecord(provider: .catalogueOfLife, externalID: String(key) + ":" + identity, version: version, scientificName: name, rank: scientific["rank"] as? String ?? "unknown", status: usage["status"] as? String ?? "unknown", acceptedID: usage["acceptedId"] as? String, lineage: lineage, names: [], sourceURL: url, license: source["license"] as? String ?? "Unspecified: consult source dataset", evidenceJSON: try json(["result": item, "datasetKey": key, "version": version, "doi": source["doi"] ?? "", "license": source["license"] ?? ""]))

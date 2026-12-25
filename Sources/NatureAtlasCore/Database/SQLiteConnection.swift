@@ -78,9 +78,48 @@ struct SQLiteRow {
     }
 }
 
+/// A row added, changed or deleted, as SQLite itself reports it.
+struct SQLiteChange { let number: Int64; let table: String; let row: Int64; let isDeletion: Bool }
+
+/// The rows changed through one connection, for the tables asked for. Whoever keeps something read from them remembers
+/// `last` and asks later what came after it.
+final class SQLiteChangeLog {
+    /// Every change counts, whatever its table: compared with SQLite's own count, it shows that none went unreported.
+    private(set) var last: Int64 = 0
+    var tables: Set<String> = [] { didSet { changes = []; forgotten = last } }
+    private var changes: [SQLiteChange] = [], forgotten: Int64 = 0
+    private var lastByTable: [String: Int64] = [:]
+    /// Past an import it is quicker to read everything again.
+    private static let most = 20_000
+
+    fileprivate func note(_ table: UnsafePointer<CChar>?, row: Int64, isDeletion: Bool) {
+        last += 1
+        guard let table else { return }
+        let name = String(cString: table); lastByTable[name] = last
+        guard tables.contains(name) else { return }
+        if changes.count >= Self.most { changes = []; forgotten = last }
+        else { changes.append(SQLiteChange(number: last, table: name, row: row, isDeletion: isDeletion)) }
+    }
+    /// Nil when some of them are no longer known.
+    func since(_ number: Int64) -> [SQLiteChange]? {
+        guard number >= forgotten else { return nil }
+        var start = changes.endIndex
+        while start > 0, changes[start - 1].number > number { start -= 1 }
+        return Array(changes[start...])
+    }
+    /// The last change in any of these.
+    func last(in tables: [String]) -> Int64 { tables.compactMap { lastByTable[$0] }.max() ?? 0 }
+    /// Those up to `number` are not asked for any more.
+    func forget(through number: Int64) {
+        guard number > forgotten else { return }
+        changes.removeAll { $0.number <= number }; forgotten = number
+    }
+}
+
 /// Confined to LibraryStore's actor. No UI or caller may share the connection across threads.
 final class SQLiteConnection {
     private var handle: OpaquePointer?
+    let log = SQLiteChangeLog()
 
     init(url: URL, readOnly: Bool = false) throws {
         var opened: OpaquePointer?
@@ -94,6 +133,11 @@ final class SQLiteConnection {
         handle = opened
         sqlite3_extended_result_codes(opened, 1)
         sqlite3_busy_timeout(opened, 5_000)
+        // The log lives as long as this connection, which closes the handle before it goes.
+        sqlite3_update_hook(opened, { log, operation, _, table, row in
+            guard let log else { return }
+            Unmanaged<SQLiteChangeLog>.fromOpaque(log).takeUnretainedValue().note(table, row: row, isDeletion: operation == SQLITE_DELETE)
+        }, Unmanaged.passUnretained(log).toOpaque())
         do {
             try execute("PRAGMA foreign_keys = ON")
             try execute("PRAGMA trusted_schema = OFF")
@@ -110,6 +154,8 @@ final class SQLiteConnection {
     var changedRowCount: Int { handle.map { Int(sqlite3_changes($0)) } ?? 0 }
     /// Rows changed through this connection since it opened; grows with every write and never goes back.
     var totalChanges: Int64 { handle.map { sqlite3_total_changes64($0) } ?? 0 }
+    /// Something is being written that may still be taken back.
+    var isWriting: Bool { handle.map { sqlite3_txn_state($0, "main") == SQLITE_TXN_WRITE } ?? false }
 
     /// SQLite's online backup API includes committed WAL state; never copy the live DB file.
     func snapshot(to url: URL) throws {

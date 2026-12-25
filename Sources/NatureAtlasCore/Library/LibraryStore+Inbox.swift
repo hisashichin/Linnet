@@ -5,8 +5,9 @@ extension LibraryStore {
     public func inboxCounts(_ filter: InboxFilter = InboxFilter()) throws -> [InboxCount] {
         let db = try connection()
         return try db.readTransaction {
-            try InboxCategory.allCases.map { category in
-                let query = InboxQuery.make(category, filter: filter)
+            let settled = try uncountedMappings(database: db)
+            return try InboxCategory.allCases.map { category in
+                let query = InboxQuery.make(category, filter: filter, settled: settled)
                 let count = try Int(db.query("SELECT COUNT(*) AS n FROM (\(query.sql))", query.values).first!.integer("n"))
                 return InboxCount(category: category, count: count)
             }
@@ -15,8 +16,9 @@ extension LibraryStore {
 
     public func inbox(_ category: InboxCategory, filter: InboxFilter = InboxFilter(), limit: Int = 200, offset: Int = 0) throws -> InboxPage {
         guard (1...500).contains(limit), offset >= 0 else { throw AtlasDataError.invalidField("pagination") }
-        let db = try connection(); let query = InboxQuery.make(category, filter: filter)
+        let db = try connection()
         return try db.readTransaction {
+            let query = InboxQuery.make(category, filter: filter, settled: category == .pendingMappings ? try uncountedMappings(database: db) : [:])
             let total = try Int(db.query("SELECT COUNT(*) AS n FROM (\(query.sql))", query.values).first!.integer("n"))
             let entries = try db.query("SELECT * FROM (\(query.sql)) ORDER BY sort_date DESC,id LIMIT ? OFFSET ?", query.values + [.integer(Int64(limit)), .integer(Int64(offset))]).map { row in
                 try InboxEntry(id: row.string("id"), title: row.string("title"), detail: row.string("detail"), photoID: row.optionalUUID("photo_id"),
@@ -38,10 +40,10 @@ extension LibraryStore {
         let entries = try observationJournal(filter, limit: limit).entries
         let linked = try Set(connection().query("SELECT observation_id FROM photo_observations WHERE photo_id=? AND deleted_at IS NULL", [.text(photoID.uuidString)]).map { try $0.uuid("observation_id") })
         return try entries.filter { !linked.contains($0.id) }.map { entry in
-            var reasons = ["本地日期相同：" + date]
-            if let id = photo.fields.locationID, id == entry.location?.id { reasons.append("相同的内部地点") }
+            var reasons = [L("日期相同：") + date]
+            if let id = photo.fields.locationID, id == entry.location?.id { reasons.append(L("地点相同")) }
             if let id = entry.observation.fields.taxonID,
-               try !connection().query("SELECT id FROM photo_taxa WHERE photo_id=? AND taxon_id=? AND status='confirmed' AND deleted_at IS NULL", [.text(photoID.uuidString), .text(id.uuidString)]).isEmpty { reasons.append("存在相同的已确认内部分类") }
+               try !connection().query("SELECT id FROM photo_taxa WHERE photo_id=? AND taxon_id=? AND status='confirmed' AND deleted_at IS NULL", [.text(photoID.uuidString), .text(id.uuidString)]).isEmpty { reasons.append(L("物种相同")) }
             return ObservationMatchCandidate(entry: entry, reasons: reasons)
         }
     }
@@ -50,7 +52,8 @@ extension LibraryStore {
 enum InboxQuery {
     struct Query { let sql: String; let values: [SQLiteValue] }
     // Every variant returns one consistent, typed navigation target.
-    static func make(_ category: InboxCategory, filter: InboxFilter) -> Query {
+    /// `settled`: names eBird counts as no species, which nobody has to decide.
+    static func make(_ category: InboxCategory, filter: InboxFilter, settled: [UUID: EBirdUncountedName] = [:]) -> Query {
         var values: [SQLiteValue] = []
         let emptyTargets = "NULL AS observation_id,NULL AS mapping_id,NULL AS photo_batch_id,NULL AS observation_batch_id"
         switch category {
@@ -71,17 +74,21 @@ enum InboxQuery {
                 if category == .observationCandidates { clauses.append("COALESCE(p.corrected_capture_local,p.capture_local) IS NOT NULL AND EXISTS(SELECT 1 FROM observations o WHERE o.deleted_at IS NULL AND o.observed_on=substr(COALESCE(p.corrected_capture_local,p.capture_local),1,10))") }
             default: break
             }
-            return Query(sql: "SELECT p.id,COALESCE(NULLIF(p.title,''),p.original_filename) AS title,p.original_filename||' · '||CASE WHEN p.media_role='personal' THEN '成片' ELSE '外部参考' END AS detail,p.created_at AS sort_date,p.id AS photo_id,\(emptyTargets) FROM photos p WHERE " + clauses.joined(separator: " AND "), values: values)
+            return Query(sql: "SELECT p.id,COALESCE(NULLIF(p.title,''),p.original_filename) AS title,p.original_filename||' · '||CASE WHEN p.media_role='personal' THEN '\(L("成片"))' ELSE '\(L("外部参考"))' END AS detail,p.created_at AS sort_date,p.id AS photo_id,\(emptyTargets) FROM photos p WHERE " + clauses.joined(separator: " AND "), values: values)
         case .unconfirmedObservations:
             let scope = ReviewQuery.observations(personID: filter.personID)
             return Query(sql: """
-                SELECT o.id,COALESCE(o.original_common_name,o.original_scientific_name,'未鉴定') AS title,
+                SELECT o.id,COALESCE(o.original_common_name,o.original_scientific_name,'\(L("未鉴定"))') AS title,
                     o.observed_on||' · '||o.source AS detail,o.observed_on AS sort_date,NULL AS photo_id,o.id AS observation_id,
                     NULL AS mapping_id,NULL AS photo_batch_id,NULL AS observation_batch_id
                 FROM observations o WHERE \(scope.sql) AND o.identification_status!='confirmed'
                 """, values: scope.values)
         case .pendingMappings:
             var clauses = ["m.deleted_at IS NULL", "m.status='pending'"]
+            if !settled.isEmpty {
+                clauses.append("m.id NOT IN (" + settled.map { _ in "?" }.joined(separator: ",") + ")")
+                values += settled.keys.map { .text($0.uuidString) }
+            }
             if let personID = filter.personID {
                 clauses.append("EXISTS(SELECT 1 FROM observations o JOIN observation_observers oo ON oo.observation_id=o.id AND oo.deleted_at IS NULL WHERE o.deleted_at IS NULL AND oo.person_id=? AND o.source=m.source AND ((m.source_taxon_id IS NOT NULL AND o.original_taxon_id=m.source_taxon_id) OR (m.source_taxon_id IS NULL AND o.original_taxon_id IS NULL AND o.original_scientific_name=m.original_scientific_name)))")
                 values.append(.text(personID.uuidString))
@@ -91,7 +98,7 @@ enum InboxQuery {
             let scope = filter.personID == nil ? "" : " AND instr(b.observer_ids_json,?)>0"
             if let id = filter.personID { values.append(.text(id.uuidString)) }
             return Query(sql: """
-                SELECT i.id,COALESCE(i.source_record_id,'来源行') AS title,
+                SELECT i.id,COALESCE(i.source_record_id,'\(L("未命名"))') AS title,
                     b.filename||' · '||i.status||' · '||COALESCE(i.message,'') AS detail,i.created_at AS sort_date,
                     NULL AS photo_id,NULL AS observation_id,NULL AS mapping_id,NULL AS photo_batch_id,b.id AS observation_batch_id
                 FROM observation_import_items i JOIN observation_import_batches b ON b.id=i.batch_id

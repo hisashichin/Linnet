@@ -1,3 +1,4 @@
+import NatureAtlasCore
 import SwiftUI
 
 /// The system writes its own items as "关于Linnet", with no space before the app's Latin name. Only their
@@ -70,23 +71,23 @@ struct AtlasCommands: Commands {
     var body: some Commands {
         // The app's own page names its sources; the system's panel stands in where 设置 cannot open (during the first setup).
         CommandGroup(replacing: .appInfo) {
-            Button("关于 Linnet") {
+            Button(L("关于 Linnet")) {
                 if presentation?.showAbout(for: model) != true {
                     NSApp.orderFrontStandardAboutPanel(options: NSImage.appPlate.map { [.applicationIcon: $0] } ?? [:])
                 }
             }
             // Answered on the same page; a version already found shows there.
-            Button("检查更新…") { if presentation?.showAbout(for: model) == true { AppUpdates.shared.check() } }
+            Button(L("检查更新…")) { if presentation?.showAbout(for: model) == true { AppUpdates.shared.check() } }
                 .disabled(presentation == nil || !model.allowsWorkspaceCommands || !AppUpdates.shared.isAvailable)
         }
         CommandGroup(replacing: .appSettings) {
-            Button("设置…") { presentation?.showSettings(for: model) }
+            Button(L("设置…")) { presentation?.showSettings(for: model) }
                 .keyboardShortcut(",")
                 .disabled(presentation == nil || !model.allowsWorkspaceCommands)
         }
         // There is no help book; the system's item only opened "未找到帮助".
         CommandGroup(replacing: .help) {
-            Button("界面介绍") { model.beginTour() }.disabled(!model.canShowTour)
+            Button(L("界面介绍")) { model.beginTour() }.disabled(!model.canShowTour)
         }
         CommandGroup(after: .newItem) {
             Button(L10n.text("library.create")) { run { await $0.chooseNewLibrary() } }
@@ -100,7 +101,7 @@ struct AtlasCommands: Commands {
             Menu(L10n.text("experience.import")) {
                 Button(L10n.text("experience.importCSV")) { run { await $0.chooseObservationCSV() } }
                     .keyboardShortcut("i", modifiers: [.command, .shift])
-                Button("添加原片…") { run { await $0.chooseOriginalsToAdd() } }
+                Button(L("添加原片…")) { run { await $0.chooseOriginalsToAdd() } }
                 Button(L10n.text("experience.importJPEG")) { run { await $0.chooseWorksToAdd() } }
                     .keyboardShortcut("i", modifiers: [.command])
             }.disabled(!canUseLibrary)
@@ -115,19 +116,19 @@ struct AtlasCommands: Commands {
                 .disabled(model.canSearchCurrentPage != true)
         }
         CommandGroup(after: .toolbar) {
-            Toggle("显示检查器", isOn: Binding(get: { model.showsInspector }, set: { model.setInspectorVisible($0) }))
+            Toggle(L("显示检查器"), isOn: Binding(get: { model.showsInspector }, set: { model.setInspectorVisible($0) }))
                 .keyboardShortcut("i", modifiers: [.command, .option])
-                .disabled(!(model.supportsInspector || model.isViewingPhoto))
-            Menu("照片大小") {
+                .disabled(!model.offersInspector)
+            Menu(L("照片大小")) {
                 ForEach(PhotoWallSize.titles.indices, id: \.self) { size in
                     Toggle(PhotoWallSize.titles[size], isOn: Binding(get: { wallSize == size }, set: { if $0 { wallSize = size } }))
                 }
             }
-            .disabled(!model.supportsInspector)
+            .disabled(!model.supportsInspector || !model.offersInspector)
             Divider()
-            Button("继续鉴定") { Task { await model.outingsModel.continueIdentifying() } }
+            Button(L("继续鉴定")) { Task { await model.outingsModel.continueIdentifying() } }
                 .disabled(!opensDesk)
-            Button("继续选片") { model.outingsModel.startPicking() }
+            Button(L("继续选片")) { model.outingsModel.startPicking() }
                 .disabled(!opensDesk)
             Divider()
             Button(L10n.text("action.refresh")) { run { await $0.refresh() } }
@@ -140,13 +141,13 @@ struct AtlasCommands: Commands {
         CommandMenu(L10n.text("experience.go")) {
             ForEach(Array(AtlasDestination.pages.enumerated()), id: \.element.id) { index, destination in
                 Button(destination.title) {
-                    model.navigate(to: destination)
+                    model.openPage(destination)
                 }
                 .keyboardShortcut(KeyEquivalent(Character(String(index + 1))))
                 .disabled(model.snapshot == nil || !model.allowsNavigation)
             }
         }
-        CommandMenu("鉴定") { deskItems }
+        CommandMenu(L("鉴定")) { deskItems }
     }
 
     /// On the outing page with an outing open and the desk not yet over it.
@@ -157,47 +158,47 @@ struct AtlasCommands: Commands {
     /// The desk's keys as menu items, in the order of its own key list (the “?” in its toolbar).
     @ViewBuilder private var deskItems: some View {
         let picking = desk?.picking == true
-        Toggle("鉴定", isOn: Binding(get: { desk != nil && !picking }, set: { if $0 { desk?.mode(.identify) } })).disabled(desk == nil)
-        Toggle("选片", isOn: Binding(get: { picking }, set: { if $0 { desk?.mode(.pick) } })).disabled(desk == nil)
+        Toggle(L("鉴定"), isOn: Binding(get: { desk != nil && !picking }, set: { if $0 { desk?.mode(.identify) } })).disabled(desk == nil)
+        Toggle(L("选片"), isOn: Binding(get: { picking }, set: { if $0 { desk?.mode(.pick) } })).disabled(desk == nil)
         Divider()
         if picking {
-            deskItem("留用", "p") { $0.pick() }
-            deskItem("排除", "x") { $0.exclude() }
-            deskItem("取消旗标", "u") { $0.unflag() }
-            Menu("评星") {
+            deskItem(L("留用"), "p") { $0.pick() }
+            deskItem(L("排除"), "x") { $0.exclude() }
+            deskItem(L("取消旗标", as: "menu"), "u") { $0.unflag() }
+            Menu(L("评星")) {
                 ForEach(1...5, id: \.self) { stars in
                     deskItem(String(repeating: "★", count: stars), KeyEquivalent(Character("\(stars)"))) { $0.rate(stars) }
                 }
             }
             .disabled(desk == nil)
-            deskItem("清除星级", "0") { $0.rate(0) }
-            deskItem("采纳自动星级", .return) { $0.adopt(false) }
-            deskItem("整组采纳", .return, modifiers: .shift) { $0.adopt(true) }
+            deskItem(L("清除星级", as: "menu"), "0") { $0.rate(0) }
+            deskItem(L("采纳自动星级"), .return) { $0.adopt(false) }
+            deskItem(L("整组采纳"), .return, modifiers: .shift) { $0.adopt(true) }
         } else {
-            Menu("确认为候选") {
+            Menu(L("确认为候选")) {
                 ForEach(1...5, id: \.self) { number in
-                    deskItem("候选 \(number)", KeyEquivalent(Character("\(number)"))) { $0.candidate(number, false) }
+                    deskItem(L("候选 \(number)"), KeyEquivalent(Character("\(number)"))) { $0.candidate(number, false) }
                 }
             }
             .disabled(desk == nil)
-            Menu("添加物种") {
+            Menu(L("添加物种")) {
                 ForEach(1...5, id: \.self) { number in
-                    deskItem("候选 \(number)", KeyEquivalent(Character("\(number)")), modifiers: .shift) { $0.candidate(number, true) }
+                    deskItem(L("候选 \(number)"), KeyEquivalent(Character("\(number)")), modifiers: .shift) { $0.candidate(number, true) }
                 }
             }
             .disabled(desk == nil)
-            deskItem("非鸟类", "0") { $0.candidate(0, false) }
-            deskItem("跳过本组", .space) { $0.skip() }
-            deskItem("剔除此照片", "x") { $0.reject() }
-            deskItem("识别此处", "r") { $0.identifyHere() }
-            deskItem("搜索物种", "/") { $0.search() }
+            deskItem(L("非鸟类", as: "menu"), "0") { $0.candidate(0, false) }
+            deskItem(L("跳过本组", as: "menu"), .space) { $0.skip() }
+            deskItem(L("移出本组", as: "menu"), "x") { $0.reject() }
+            deskItem(L("识别此处", as: "menu"), "r") { $0.identifyHere() }
+            deskItem(L("搜索物种", as: "menu"), "/") { $0.search() }
         }
         Divider()
-        deskItem("查看全图 / 放大到鸟", "f") { $0.toggleView() }
-        deskItem("按实际像素显示", "z") { $0.actualSize() }
-        deskItem("自动调亮 / 还原", "a") { $0.autoAdjust() }
+        deskItem(L("查看全图 / 放大鸟体", as: "menu"), "f") { $0.toggleView() }
+        deskItem(L("按实际像素显示", as: "menu"), "z") { $0.actualSize() }
+        deskItem(L("自动调亮 / 还原", as: "menu"), "a") { $0.autoAdjust() }
         Divider()
-        deskItem("返回出行", .escape) { $0.back() }
+        deskItem(L("返回出行"), .escape) { $0.back() }
     }
 
     private func deskItem(_ title: String, _ key: KeyEquivalent, modifiers: EventModifiers = [], _ action: @escaping (DeskMenuActions) -> Void) -> some View {

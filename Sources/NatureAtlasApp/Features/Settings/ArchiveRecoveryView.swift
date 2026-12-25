@@ -16,22 +16,22 @@ struct ArchiveRecoveryView: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        SettingsSheet(title: "已作废与已移除", subtitle: "作废的观察记录与移除的照片保留于此，可随时恢复", width: 680, height: 520) {
+        SettingsSheet(title: L("已作废与已移除"), subtitle: L("可随时恢复"), width: 680, height: 520) {
             VStack(alignment: .leading, spacing: 14) {
                 if loading {
                     ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.top, 60)
                 } else if observations.isEmpty && photos.isEmpty {
                     VStack(spacing: AtlasStyle.Spacing.xs) {
                         AtlasIcon(symbol: "checkmark.circle", size: 22).foregroundStyle(AtlasStyle.Palette.blue)
-                        Text("没有作废或移除的内容").font(AtlasStyle.Scale.cardTitle.weight(.semibold))
+                        Text(L("没有作废或移除的内容")).font(AtlasStyle.Scale.cardTitle.weight(.semibold))
                     }
                     .frame(maxWidth: .infinity).padding(.top, 70)
                 } else {
                     // Both kinds always have their side, with how many, so it is clear which one the list is.
-                    AtlasSegmentedControl(items: [(false, "观察记录 \(observations.count)"), (true, "照片 \(photos.count)")], selection: $showsPhotos) { $0 ? "recovery.photos" : "recovery.observations" }
+                    AtlasSegmentedControl(items: [(false, L("观察记录 \(observations.count)")), (true, L("照片 \(photos.count)"))], selection: $showsPhotos) { $0 ? "recovery.photos" : "recovery.observations" }
                         .fixedSize()
                     if showsPhotos ? photos.isEmpty : observations.isEmpty {
-                        Text(showsPhotos ? "没有移除的照片。" : "没有作废的观察记录。").font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
+                        Text(showsPhotos ? L("没有移除的照片。") : L("没有作废的观察记录。")).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
                             .frame(maxWidth: .infinity).padding(.top, 50)
                     } else {
                         // By the month they were taken out, newest first, the month staying up while its rows scroll by.
@@ -45,13 +45,13 @@ struct ArchiveRecoveryView: View {
                                                 SettingsRow(title: MissingWorksView.name(item.photo), detail: photoDetail(item)) {
                                                     RecoveryThumbnail(photoID: item.photo.id)
                                                 } trailing: {
-                                                    RecoveryCause(text: "已移除", attention: false)
+                                                    RecoveryCause(text: L("已移除"), attention: false)
                                                     restoreButton { try await model.restoreArchive(photos: [item.id]) }
                                                 }
                                             }
                                         }
                                         .padding(.bottom, 14)
-                                    } header: { monthHeader(group.month, count: group.items.count, unit: "张") }
+                                    } header: { monthHeader(group.month, count: group.items.count, unit: L("张")) }
                                 }
                             } else {
                                 ForEach(Self.months(observations, at: \.withdrawnAt), id: \.month) { group in
@@ -60,13 +60,13 @@ struct ArchiveRecoveryView: View {
                                             ForEach(Array(group.items.enumerated()), id: \.element.id) { index, item in
                                                 if index > 0 { SettingsDivider() }
                                                 SettingsRow(title: observationTitle(item), detail: observationDetail(item)) {
-                                                    RecoveryCause(text: item.bySource ? "随文件作废" : "手动作废", attention: item.bySource)
+                                                    RecoveryCause(text: item.bySource ? L("随文件作废") : L("手动作废"), attention: item.bySource)
                                                     restoreButton { try await model.restoreArchive(observations: [item.id]) }
                                                 }
                                             }
                                         }
                                         .padding(.bottom, 14)
-                                    } header: { monthHeader(group.month, count: group.items.count, unit: "条") }
+                                    } header: { monthHeader(group.month, count: group.items.count, unit: L("条")) }
                                 }
                             }
                         }
@@ -95,14 +95,14 @@ struct ArchiveRecoveryView: View {
     }
     private func photoDetail(_ item: RemovedPhoto) -> String {
         let captured = item.photo.fields.correctedCaptureLocal ?? item.photo.fields.captureLocal
-        return [captured.map { Self.day(String($0.prefix(10))) } ?? "拍摄时间未记录", item.reason].filter { !$0.isEmpty }.joined(separator: " · ")
+        return [captured.map { Self.day(String($0.prefix(10))) } ?? L("拍摄时间未记录"), item.reason].filter { !$0.isEmpty }.joined(separator: " · ")
     }
     /// "2026年12月" and how many, with a line under it; it stays at the top while its month scrolls by.
     private func monthHeader(_ month: String, count: Int, unit: String) -> some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(month.isEmpty ? "时间不明" : OutingText.month(month)).font(AtlasStyle.Scale.body.weight(.semibold))
+            Text(month.isEmpty ? L("时间不明") : OutingText.month(month)).font(AtlasStyle.Scale.body.weight(.semibold))
             Spacer()
-            Text("\(count) \(unit)").font(AtlasStyle.Scale.supporting).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft)
+            Text(verbatim: "\(count.grouped) \(unit)").font(AtlasStyle.Scale.supporting).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft)
         }
         .padding(.horizontal, 2).padding(.top, 4).padding(.bottom, 8)
         .overlay(alignment: .bottom) { Rectangle().fill(AtlasStyle.Palette.ink.opacity(0.12)).frame(height: 1) }
@@ -122,12 +122,12 @@ struct ArchiveRecoveryView: View {
     static func day(_ date: String) -> String {
         let parts = date.split(separator: "-").compactMap { Int($0) }
         guard parts.count >= 3 else { return date }
-        return "\(parts[0])年\(parts[1])月\(parts[2])日"
+        return L("\(parts[0])年\(parts[1])月\(parts[2])日")
     }
     private func restoreButton(_ restore: @escaping () async throws -> Void) -> some View {
         Button {
             Task { do { try await restore(); error = nil } catch { self.error = model.describe(error) }; await reload() }
-        } label: { SettingsIconLabel(title: "恢复", symbol: "arrow.uturn.backward") }
+        } label: { SettingsIconLabel(title: L("恢复"), symbol: "arrow.uturn.backward") }
             .buttonStyle(SettingsButtonStyle()).disabled(model.isBusy)
     }
     private func reload() async {
@@ -161,7 +161,7 @@ private struct RecoveryThumbnail: View {
         ZStack {
             AtlasStyle.Palette.raised
             if let image { Image(nsImage: image).resizable().scaledToFill() }
-            else { AtlasIcon(symbol: "photo", size: 14).foregroundStyle(AtlasStyle.Palette.faint) }
+            else { AtlasIcon(symbol: "photo", size: 15).foregroundStyle(AtlasStyle.Palette.faint) }
         }
         .frame(width: 40, height: 40).clipShape(.rect(cornerRadius: AtlasStyle.Radius.thumbnail))
         .task(id: photoID) { image = (try? await model.workspace.library().removedPhotoThumbnail(id: photoID)).flatMap(NSImage.init(data:)) }
@@ -179,19 +179,26 @@ struct ArchiveReasonSheet: View {
     @State private var error: String?
     @State private var working = false
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text(title).font(.title3.weight(.semibold))
-            Text(message).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            TextField("原因", text: $reason).textFieldStyle(.roundedBorder).accessibilityIdentifier("archive.reason")
-            if let error { Text(error).font(.callout).foregroundStyle(AtlasStyle.Palette.amberText) }
-            HStack {
-                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction).disabled(working)
-                Spacer()
-                Button(action) {
-                    working = true
-                    Task { do { try await perform(reason); dismiss() } catch { self.error = model.describe(error) }; working = false }
-                }.keyboardShortcut(.defaultAction).disabled(working || reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        SettingsSheet(title: title, subtitle: message) {
+            VStack(alignment: .leading, spacing: 16) {
+                SettingsGroup {
+                    SettingsRow(title: L("原因")) { SettingsTextField(placeholder: "", text: $reason, width: 300, onSubmit: run).accessibilityLabel(L("原因")).accessibilityIdentifier("archive.reason") }
+                }
+                if let error { SettingsError(text: error) }
             }
-        }.padding(24).frame(width: 440)
+            .disabled(working)
+        } footer: {
+            Button(L("取消")) { dismiss() }.buttonStyle(SettingsButtonStyle()).keyboardShortcut(.cancelAction).disabled(working)
+            Spacer()
+            Button(action, action: run).buttonStyle(SettingsButtonStyle(destructive: true)).keyboardShortcut(.return, modifiers: .command).disabled(working || !named)
+                .accessibilityIdentifier("archive.reason.confirm")
+        }
+        .interactiveDismissDisabled(working)
+    }
+    private var named: Bool { !reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private func run() {
+        guard !working, named else { return }
+        working = true; error = nil
+        Task { do { try await perform(reason); dismiss() } catch { self.error = model.describe(error) }; working = false }
     }
 }

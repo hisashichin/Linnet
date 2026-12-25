@@ -1,7 +1,11 @@
 import AppKit
 import SwiftUI
 
-enum AtlasTooltipEdge { case right, below }
+enum AtlasTooltipEdge {
+    case right, below
+    /// Under what it names, from the same left edge: the whole of a name cut off right above it.
+    case belowLeading
+}
 
 enum AtlasTooltipLayout {
     static let shadowInset = AtlasPopoverStyle.shadowInset
@@ -24,6 +28,11 @@ enum AtlasTooltipLayout {
             if x < safe.minX || x + width > safe.maxX {
                 x = min(anchor.maxX, safe.maxX) - width
             }
+            y = anchor.minY - gap - height
+            if y < safe.minY { y = anchor.maxY + gap }
+        case .belowLeading:
+            x = anchor.minX
+            if x + width > safe.maxX { x = min(anchor.maxX, safe.maxX) - width }
             y = anchor.minY - gap - height
             if y < safe.minY { y = anchor.maxY + gap }
         }
@@ -202,7 +211,7 @@ private struct AtlasTooltipBubble: View {
 #if DEBUG
         if let directory = ProcessInfo.processInfo.environment["NATURE_ATLAS_TOOLTIP_DIAGNOSTICS_PATH"] {
             func rect(_ value: NSRect) -> [CGFloat] { [value.minX, value.minY, value.width, value.height] }
-            let evidence: [String: Any] = ["text": source.text, "edge": source.edge == .right ? "right" : "below",
+            let evidence: [String: Any] = ["text": source.text, "edge": "\(source.edge)",
                                          "anchor": rect(anchor), "panel": rect(panel.frame), "screen": rect(screen.visibleFrame), "availableFrame": rect(availableFrame),
                                          "appearance": source.scheme == .dark ? "dark" : "light", "canBecomeKey": panel.canBecomeKey,
                                          "ignoresMouseEvents": panel.ignoresMouseEvents]

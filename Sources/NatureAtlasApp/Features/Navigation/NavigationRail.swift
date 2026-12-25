@@ -1,3 +1,4 @@
+import NatureAtlasCore
 import AppKit
 import SwiftUI
 
@@ -35,12 +36,12 @@ struct NavigationRail: View {
             VStack(spacing: 4) {
                 BackgroundActivityButton(activity: model.backgroundActivity)
                 UpdateButton(updates: .shared)
-                Button(action: openSettings) {
+                Button { openSettings() } label: {
                     Image("NavSettings").renderingMode(.template).resizable().scaledToFit()
                         .frame(width: 20, height: 20).frame(width: AtlasShellStyle.navigationTargetSize, height: AtlasShellStyle.navigationTargetSize).contentShape(.rect)
                 }
                 .buttonStyle(AtlasButtonStyle(rail: true))
-                .atlasTooltip("设置", edge: .right).accessibilityLabel("设置")
+                .atlasTooltip(L("设置"), edge: .right).accessibilityLabel(L("设置"))
                 .accessibilityIdentifier("nav.settings")
                 .disabled(locked)
             }
@@ -51,7 +52,7 @@ struct NavigationRail: View {
         .frame(maxHeight: .infinity)
         .focusSection()
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("主导航")
+        .accessibilityLabel(L("主导航"))
         .accessibilityIdentifier("navigation.rail")
     }
 
@@ -62,7 +63,7 @@ struct NavigationRail: View {
     private func destination(_ destination: AtlasDestination) -> some View {
         let selected = (model.selection ?? .dashboard).page == destination
         return Button {
-            model.navigate(to: destination)
+            model.openPage(destination)
         } label: {
             Image(destination.iconAsset).renderingMode(.template).resizable().scaledToFit()
                 .frame(width: 20, height: 20)

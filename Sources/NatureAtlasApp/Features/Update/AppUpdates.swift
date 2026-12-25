@@ -1,4 +1,5 @@
 import Foundation
+import NatureAtlasCore
 import SwiftUI
 
 /// A version that can be had, as the release feed describes it.
@@ -108,18 +109,18 @@ struct UpdateProblem: Equatable {
     let title: String
     let reason: String
 
-    init(title: String = "更新未完成", reason: String) { self.title = title; self.reason = reason }
+    init(title: String = L("更新未完成"), reason: String) { self.title = title; self.reason = reason }
     /// `reading`: while the feed was asked, before there was anything to install.
     init(_ error: NSError, reading: Bool = false, host: String = "GitHub") {
         // Sparkle's own numbers (SUErrors.h) and the network's error often lie within a general one.
         let all = Self.chain(error), codes = Set(all.filter { $0.domain != NSURLErrorDomain }.map(\.code))
         if let network = all.first(where: { $0.domain == NSURLErrorDomain }) {
-            self.init(title: "下载中断", reason: network.code == NSURLErrorNotConnectedToInternet ? "未连接网络" : "无法连接 " + host)
-        } else if !codes.isDisjoint(with: [1003, 1005]) { self.init(reason: "请先将 Linnet 移到“应用程序”文件夹")
-        } else if codes.contains(4012) { self.init(reason: "没有写入“应用程序”文件夹的权限")
-        } else if !codes.isDisjoint(with: [3000, 3001, 3002, 4009, 2]) { self.init(reason: reading ? "更新信息核对不符，已忽略" : "安装包核对不符，未安装")
-        } else if codes.contains(where: { (1000..<2100).contains($0) }) { self.init(title: "下载中断", reason: "无法从 \(host) 读取更新")
-        } else { self.init(reason: "安装时出错，仍为原来的版本") }
+            self.init(title: L("下载中断"), reason: network.code == NSURLErrorNotConnectedToInternet ? L("未连接网络") : L("无法连接 ") + host)
+        } else if !codes.isDisjoint(with: [1003, 1005]) { self.init(reason: L("请先将 Linnet 移到“应用程序”文件夹"))
+        } else if codes.contains(4012) { self.init(reason: L("没有写入“应用程序”文件夹的权限"))
+        } else if !codes.isDisjoint(with: [3000, 3001, 3002, 4009, 2]) { self.init(reason: reading ? L("更新信息验证未通过，已忽略") : L("安装包验证未通过，未安装"))
+        } else if codes.contains(where: { (1000..<2100).contains($0) }) { self.init(title: L("下载中断"), reason: L("无法从 \(host) 读取更新"))
+        } else { self.init(reason: L("安装时出错，仍为原来的版本")) }
     }
     private static func chain(_ error: NSError) -> [NSError] {
         let within = (error.userInfo[NSMultipleUnderlyingErrorsKey] as? [NSError] ?? []) + [error.userInfo[NSUnderlyingErrorKey] as? NSError].compactMap { $0 }

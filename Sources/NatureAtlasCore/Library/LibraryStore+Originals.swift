@@ -107,12 +107,12 @@ public enum OriginalDecisionError: Error, LocalizedError, Equatable, Sendable {
     case noPhotos, missingTime, missingReference, taxonomyChanged(String), ambiguousSpecies(String), stale
     public var errorDescription: String? {
         switch self {
-        case .noPhotos: "没有可以确认的照片。"
-        case .missingTime: "部分照片缺少拍摄时间，无法可靠识别，暂不能保存鉴定结果。"
-        case .missingReference: "尚无官方 eBird 名称表，无法新建物种。请先在“名称待对照”中检查新版。"
-        case .taxonomyChanged(let name): "“\(name)”在最新分类中已拆分、合并或改名，请搜索当前的物种名后再确认。"
-        case .ambiguousSpecies(let name): "资料库中的“\(name)”与官方分类不一致，请先在分类管理中核对。"
-        case .stale: "这些照片之后已有新的鉴定，无法撤销较早的一次。"
+        case .noPhotos: L("没有可以确认的照片。")
+        case .missingTime: L("部分照片缺少拍摄时间，无法保存鉴定结果。")
+        case .missingReference: L("尚无 eBird 分类表，无法新增物种。请先在“设置 › 物种资料”中检查更新。")
+        case .taxonomyChanged(let name): L("“\(name)”已在最新分类中拆分、合并或改名，请搜索现用名称。")
+        case .ambiguousSpecies(let name): L("资料库中的“\(name)”与 eBird 分类不一致，请先在“名称待对照”中核对。")
+        case .stale: L("这些照片已有更新的鉴定，无法撤销此次。")
         }
     }
 }
@@ -202,6 +202,19 @@ extension LibraryStore {
         return result
     }
 
+    /// The member's originals with something decided for them, a species or that they show no bird: what is left to identify
+    /// is everything else. Only their names and times, so that it can be asked of a whole library.
+    public func decidedOriginals(personID: UUID) throws -> Set<OriginalIdentity> {
+        var result = Set<OriginalIdentity>()
+        for row in try connection().query("""
+            SELECT o.stem,o.captured_local,o.subsecond FROM originals o WHERE o.deleted_at IS NULL AND o.person_id=?
+            AND EXISTS(SELECT 1 FROM original_identifications i WHERE i.original_id=o.id AND i.deleted_at IS NULL)
+            """, [.text(personID.uuidString)]) {
+            result.insert(try OriginalIdentity(stem: row.string("stem"), capturedAt: row.string("captured_local"), subsecond: row.string("subsecond")))
+        }
+        return result
+    }
+
     /// Every original confirmed as a species in the identification desk, for the members given: where it was last seen
     /// (relative to the member's originals folder) and when it was taken. The atlas shows one of them for a species
     /// that has no finished photo yet.
@@ -219,28 +232,27 @@ extension LibraryStore {
 
     // MARK: works
 
-    /// Called inside the import transaction, so a work arrives together with the species decided on its original.
+    /// Called inside the import transaction, so a work arrives together with the species decided on its original and the
+    /// time that was put right on it.
     func inheritOriginalDecision(photoID: UUID, database db: SQLiteConnection) throws {
-        guard let photo = try db.query("SELECT * FROM photos WHERE id=? AND deleted_at IS NULL AND media_role='personal'", [.text(photoID.uuidString)]).first,
-              let person = try photo.optionalUUID("photographer_person_id"), let time = try photo.optionalString("capture_local") else { return }
-        let stem = ((try photo.string("original_filename")) as NSString).deletingPathExtension
-        let fraction = OriginalIdentity.fraction(try photo.optionalString("subsecond") ?? "")
-        for row in try db.query("SELECT id,stem,subsecond FROM originals WHERE person_id=? AND captured_local=? AND deleted_at IS NULL",
-                                [.text(person.uuidString), .text(time)]) where try OriginalIdentity.isWork(named: stem, fraction: fraction, of: row.string("stem"), fraction: row.string("subsecond")) {
-            _ = try syncInheritance(originalID: row.uuid("id"), database: db)
-        }
+        try followOriginalTime(photoID: photoID, database: db)
+        guard let photo = try db.query("SELECT * FROM photos WHERE id=? AND deleted_at IS NULL AND media_role='personal'", [.text(photoID.uuidString)]).first else { return }
+        for original in try decidedOriginals(of: photo, database: db) { _ = try syncInheritance(originalID: original, database: db) }
     }
 
     /// Follows the decisions only where the person has not said anything about the work itself.
     /// A work gets every species decided on its original, and loses those no longer decided.
-    private func syncInheritance(originalID: UUID, database db: SQLiteConnection) throws -> Int {
+    func syncInheritance(originalID: UUID, database db: SQLiteConnection) throws -> Int {
         guard let original = try db.query("SELECT * FROM originals WHERE id=?", [.text(originalID.uuidString)]).first else { return 0 }
         var wanted: [(taxon: UUID, identification: UUID)] = []
         for row in try db.query("SELECT id,taxon_id FROM original_identifications WHERE original_id=? AND deleted_at IS NULL AND taxon_id IS NOT NULL ORDER BY created_at,id", [.text(originalID.uuidString)]) {
             wanted.append((try row.uuid("taxon_id"), try row.uuid("id")))
         }
         let wantedTaxa = Set(wanted.map(\.taxon))
-        let person = try original.string("person_id"), stem = try original.string("stem"), time = try original.string("captured_local"), fraction = try original.string("subsecond")
+        let person = try original.uuid("person_id"), stem = try original.string("stem"), time = try original.string("captured_local")
+        // Its exports may say the camera's time, or the one it was put right to.
+        let key = stem.precomposedStringWithCanonicalMapping.lowercased(), clocks = try correctedOriginals(personID: person).byStem[key]?.filter { $0.time == time }.map(\.camera) ?? []
+        let works = try works(of: (stem, [time] + clocks, original.string("subsecond"), original.string("camera")), personID: person, database: db)
         /// The note of a link this rule made and nobody has changed since.
         func managed(_ link: SQLiteRow) throws -> InheritedLink? {
             guard let text = try db.query("SELECT value FROM library_metadata WHERE key=?", [.text(Self.inheritedPrefix + link.string("id"))]).first?.string("value"),
@@ -248,9 +260,9 @@ extension LibraryStore {
             return note
         }
         var changed = 0
-        for photo in try db.query("SELECT * FROM photos WHERE deleted_at IS NULL AND media_role='personal' AND file_state='ready' AND photographer_person_id=? AND capture_local=?", [.text(person), .text(time)]) {
-            let name = ((try photo.string("original_filename")) as NSString).deletingPathExtension
-            guard try OriginalIdentity.isWork(named: name, fraction: photo.optionalString("subsecond") ?? "", of: stem, fraction: fraction) else { continue }
+        for photo in works {
+            // One found by its name and part of a second alone belongs here only if no other original fits it as well.
+            if let said = try photo.optionalString("capture_local"), said != time, !clocks.contains(said), try decidedOriginals(of: photo, database: db) != [originalID] { continue }
             let photoID = try photo.uuid("id"); var touched = false
             for link in try db.query("SELECT * FROM photo_taxa WHERE photo_id=? AND deleted_at IS NULL", [.text(photoID.uuidString)]) {
                 guard var note = try managed(link), try !wantedTaxa.contains(link.uuid("taxon_id")) else { continue }
@@ -286,6 +298,14 @@ extension LibraryStore {
             }
         }
         return changed
+    }
+
+    /// A species a work took from its original, put back by an undo, goes on following the original.
+    func keepInheritance(link: UUID, was: Int64, now: Int64, database db: SQLiteConnection) throws {
+        guard was != now, let text = try db.query("SELECT value FROM library_metadata WHERE key=?", [.text(Self.inheritedPrefix + link.uuidString)]).first?.string("value"),
+              var note = try? JSONDecoder().decode(InheritedLink.self, from: Data(text.utf8)), note.active, note.linkRevision == was else { return }
+        note.linkRevision = now
+        try taxonomyMetadata(Self.inheritedPrefix + link.uuidString, value: ImportCanonical.json(note), database: db)
     }
 
     // MARK: helpers

@@ -1,8 +1,35 @@
-import NatureAtlasCore
+@testable import NatureAtlasCore
+import SwiftUI
 import XCTest
 
 final class OrganizePageTests: XCTestCase {
     private func counts(_ values: [InboxCategory: Int]) -> [InboxCategory: Int] { values }
+
+    /// A confirmed original of a folder chosen for one outing (its path runs from the top of the disk) can stand for its species too.
+    @MainActor func testAnOriginalOfAChosenFolderIsFoundForItsSpecies() throws {
+        let base = TestFolder.url.appendingPathComponent("covers-" + UUID().uuidString), root = base.appendingPathComponent("原片"), elsewhere = base.appendingPathComponent("外拍"), manager = FileManager.default
+        for folder in [root, elsewhere] { try manager.createDirectory(at: folder, withIntermediateDirectories: true); try Data("raw".utf8).write(to: folder.appendingPathComponent("DSC_1.NEF")) }
+        XCTAssertEqual(OriginalCover.file("DSC_1.NEF", root: root)?.url.path, root.appendingPathComponent("DSC_1.NEF").path); XCTAssertEqual(OriginalCover.file("DSC_1.NEF", root: root)?.isChosen, false)
+        let path = String(elsewhere.appendingPathComponent("DSC_1.NEF").path.dropFirst())
+        XCTAssertEqual(OriginalCover.file(path, root: root)?.isChosen, true); XCTAssertEqual(OriginalCover.file(path, root: nil)?.url.path, "/" + path); XCTAssertNil(OriginalCover.file(path + "x", root: root))
+    }
+
+    /// What is kept of a photo's picture is known by its content too: an earlier export's goes, and so do the files named without it.
+    @MainActor func testAPictureKeptOfAnEarlierExportIsNotShownAgain() {
+        let id = UUID(), other = UUID(), now = Date()
+        XCTAssertNotEqual(PhotoImageCache.name(id: id, content: "aaaaaaaaaaaa", pixels: 1024), PhotoImageCache.name(id: id, content: "bbbbbbbbbbbb", pixels: 1024))
+        let files = [("\(id.uuidString)-1024.jpg", now), (PhotoImageCache.name(id: id, content: "aaaaaaaaaaaa", pixels: 1024), now - 9), (PhotoImageCache.name(id: id, content: "bbbbbbbbbbbb", pixels: 1024), now),
+                     (PhotoImageCache.name(id: id, content: "aaaaaaaaaaaa", pixels: 2400), now - 9), (PhotoImageCache.name(id: other, content: "aaaaaaaaaaaa", pixels: 1024), now - 9), ("notes.txt", now)]
+        XCTAssertEqual(Set(PhotoImageCache.outdated(files.map { (name: $0.0, written: $0.1) })), [files[0].0, files[1].0])
+        let contents = PhotoContents.shared, before = contents.key(id); contents.changed([id]); XCTAssertNotEqual(contents.key(id), before); XCTAssertEqual(contents.key(other), other.uuidString)
+    }
+
+    /// A long menu says how many rows are below until its end is in view.
+    @MainActor func testALongListSaysHowManyAreBelow() {
+        typealias List = AtlasScrollingList<EmptyView>
+        XCTAssertEqual(List.rows(hidden: 0, rowHeight: 34), 0); XCTAssertEqual(List.rows(hidden: 0.6, rowHeight: 34), 0, "a sliver is the end"); XCTAssertEqual(List.rows(hidden: 8, rowHeight: 34), 1)
+        XCTAssertEqual(List.rows(hidden: 34 * 90, rowHeight: 34), 91, "a hundred checklists, room for ten, the tenth under the line that says so")
+    }
 
     func testTheMostPressingItemIsShownWhenNoneIsPicked() {
         XCTAssertEqual(OrganizeSection.first(counts: counts([.sourceConflicts: 2, .unidentifiedPhotos: 13, .pendingMappings: 1])), .unidentified)
@@ -11,6 +38,7 @@ final class OrganizePageTests: XCTestCase {
         XCTAssertEqual(OrganizeSection.first(counts: counts([.unlinkedObservations: 57])), .unidentified, "nothing left: the latest works, for a look back")
         // In the column's order: works not found and old copies come before the names.
         XCTAssertEqual(OrganizeSection.first(counts: counts([.pendingMappings: 1]), missingWorks: 2), .missingWorks)
+        XCTAssertEqual(OrganizeSection.first(counts: counts([.pendingMappings: 1]), unplacedPhotos: 3, missingWorks: 2), .unplacedPhotos)
         XCTAssertEqual(OrganizeSection.first(counts: counts([.pendingMappings: 1]), leftoverCopies: 10), .leftoverCopies)
         XCTAssertEqual(OrganizeSection.first(counts: counts([.unidentifiedPhotos: 3]), missingWorks: 2), .unidentified)
         XCTAssertEqual(OrganizeSection.unidentified.inboxCategory, .unidentifiedPhotos)
@@ -101,7 +129,7 @@ final class OrganizePageTests: XCTestCase {
         XCTAssertEqual(CSVReviewGroup.dayTitle("2025-07-13"), "2025年7月13日")
         XCTAssertEqual(CSVReviewGroup.dayTitle(""), "未记录日期")
         XCTAssertEqual(CSVReviewGroup.countText("12"), "× 12"); XCTAssertEqual(CSVReviewGroup.countText("X"), "未计数", "eBird's X is seen, not counted")
-        XCTAssertEqual(ImportRowState.new.title, "新增"); XCTAssertEqual(ImportRowState.new.tone, .done)
+        XCTAssertEqual(ImportRowState.new.title, "新增"); XCTAssertEqual(ImportRowState.new.tone, .neutral)
         XCTAssertEqual(ImportRowState.existing.tone, .neutral)
         XCTAssertEqual(ImportRowState.changed.tone, .attention)
         XCTAssertEqual(ImportRowState.problem("冲突").title, "冲突"); XCTAssertEqual(ImportRowState.problem("冲突").tone, .attention)
@@ -144,7 +172,7 @@ final class CSVImportWordingTests: XCTestCase {
     func testAnOrdinaryWithdrawalIsAskedPlainly() {
         let asked = CSVImportWording.confirmation(toImport: 37, withdrawals: 46, doubt: nil, member: "Helen Clark")
         XCTAssertEqual(asked.title, "导入 37 条，并作废 46 条？"); XCTAssertEqual(asked.proceed, "导入并作废"); XCTAssertFalse(asked.cautious)
-        XCTAssertTrue(asked.message.contains("设置 → 已作废与已移除"))
+        XCTAssertTrue(asked.message.contains("设置 › 资料库"))
         XCTAssertEqual(CSVImportWording.confirmation(toImport: 0, withdrawals: 6, doubt: nil, member: "Helen Clark").proceed, "作废")
     }
 
@@ -152,7 +180,7 @@ final class CSVImportWordingTests: XCTestCase {
         let wrong = CSVImportWording.confirmation(toImport: 158, withdrawals: 334, doubt: .noSharedChecklist(stored: 248), member: "Helen Clark")
         XCTAssertEqual(wrong.title, "本文件可能不是 Helen Clark 的"); XCTAssertTrue(wrong.cautious); XCTAssertEqual(wrong.proceed, "仍然导入")
         XCTAssertTrue(wrong.message.contains("已有 248 份清单没有一份相同")); XCTAssertTrue(wrong.message.contains("作废 334 条、导入 158 条"))
-        XCTAssertTrue(wrong.message.contains("永久编号，无法撤回"))
+        XCTAssertTrue(wrong.message.contains("的图鉴。"))
         let older = CSVImportWording.confirmation(toImport: 0, withdrawals: 6, doubt: .olderFile(fileLatest: "2019-11-19", storedLatest: "2019-12-02"), member: "Helen Clark")
         XCTAssertEqual(older.title, "这可能是较旧的下载"); XCTAssertTrue(older.cautious)
         XCTAssertTrue(older.message.hasPrefix("本文件最新的清单是 2019年11月19日，资料库中已有 2019年12月2日 的清单"))
@@ -169,8 +197,8 @@ final class MissingWorksHeldTests: XCTestCase {
 /// An import that cannot go on says so first, and never what it would have done as if it were done.
 @MainActor final class ImportRefusalTests: XCTestCase {
     func testTheCheckPageSaysWhetherItCanGoOnAndWhatItWouldMean() {
-        XCTAssertEqual(CSVImportWording.blocked(rows: 6, checklists: 1), "暂不能导入：6 行需要修正，涉及 1 份清单，原因写在清单或各行下方。")
-        XCTAssertEqual(CSVImportWording.blocked(rows: 2, checklists: 0), "暂不能导入：2 行需要修正，原因写在清单或各行下方。")
+        XCTAssertEqual(CSVImportWording.blocked(rows: 6, checklists: 1), "暂不能导入：6 行需要修正，涉及 1 份清单，原因见各清单和各行。")
+        XCTAssertEqual(CSVImportWording.blocked(rows: 2, checklists: 0), "暂不能导入：2 行需要修正，原因见各清单和各行。")
         XCTAssertEqual(CSVImportWording.differences(renamed: 0, absent: 176, wholeChecklists: 44, applies: true, canImport: false), "与资料库中已有记录相比：文件中没有 176 条（含整份清单 44 份）。")
         XCTAssertEqual(CSVImportWording.differences(renamed: 1, absent: 46, wholeChecklists: 0, applies: true, canImport: true),
                        "与资料库中已有记录不一致：更名 1 条 · 文件中没有 46 条。导入时以本文件为准，更名的沿用原记录，缺少的作废，可在设置中恢复。")
@@ -178,7 +206,6 @@ final class MissingWorksHeldTests: XCTestCase {
         XCTAssertEqual(CSVImportWording.differences(renamed: 2, absent: 0, wholeChecklists: 0, applies: true, canImport: true), "与资料库中已有记录不一致：更名 2 条。导入时以本文件为准，更名的沿用原记录。")
         XCTAssertEqual(CSVImportWording.differences(renamed: 0, absent: 3, wholeChecklists: 0, applies: false, canImport: true), "与资料库中已有记录不一致：文件中没有 3 条。")
         XCTAssertEqual(CSVImportWording.changes(changed: 0, renamed: 0, withdrawn: 0), "无变更"); XCTAssertEqual(CSVImportWording.changes(changed: 2, renamed: 1, withdrawn: 46), "有变更 2 · 更名 1 · 作废 46")
-        XCTAssertEqual(CSVImportWording.kept(80, from: "日本松雀鹰", to: "雀鹰"), "eBird 已将日本松雀鹰改为雀鹰，沿用 No. 0080。")
     }
 
     /// A file that is no download: back where a file is chosen, with its name and why, until another is chosen or the page left.
@@ -190,7 +217,7 @@ final class MissingWorksHeldTests: XCTestCase {
         await app.prepareObservationCSV(try file("没有学名.csv", "Submission ID,Common Name,Count,Date\nS1,Kingfisher,1,2026-10-18\n"))
         XCTAssertNil(app.csvFile); XCTAssertNil(app.csvError); XCTAssertEqual(app.csvRefusal?.text, "无法读取“没有学名.csv”：缺少 Scientific Name 列，请选择从 eBird 下载的完整 MyEBirdData（ZIP 或 CSV）。")
         await app.prepareObservationCSV(try file("inat.csv", "id,observed_on,taxon_id,scientific_name\n1,2026-10-18,2,Alcedo atthis\n"))
-        XCTAssertNil(app.csvFile); XCTAssertEqual(app.csvRefusal?.reason.hasPrefix("这是 iNaturalist 的文件"), true)
+        XCTAssertNil(app.csvFile); XCTAssertEqual(app.csvRefusal?.reason.hasPrefix("此文件来自 iNaturalist"), true)
         await app.prepareObservationCSV(try file("MyEBirdData.csv", "Submission ID,Scientific Name,Count,Date,Time,Location,Location ID,Latitude,Longitude,Protocol\nS1,Alcedo atthis,1,2026-10-18,09:10 AM,TEST,L1,35,139,Test\n"))
         XCTAssertNotNil(app.csvFile); XCTAssertNil(app.csvRefusal, "a file that can be read takes the last refusal away")
         app.clearCSVPreview(); await app.prepareObservationCSV(try file("book.csv", "name,price\nbook,3\n")); XCTAssertNotNil(app.csvRefusal)
@@ -203,8 +230,8 @@ final class MissingWorksHeldTests: XCTestCase {
 final class ConfirmingWordsTests: XCTestCase {
     func testTheDeskSaysHowManyPhotosAKeyConfirms() {
         XCTAssertEqual(IdentificationDesk.scope(confirming: 6, of: 6), "确认本组 6 张"); XCTAssertEqual(IdentificationDesk.scope(confirming: 4, of: 6), "确认本组 4 张")
-        XCTAssertEqual(IdentificationDesk.scope(confirming: 1, of: 6), "确认本组 1 张"); XCTAssertEqual(IdentificationDesk.scope(confirming: 0, of: 6), "本组已全部剔除")
-        XCTAssertNil(IdentificationDesk.scope(confirming: 1, of: 1), "a photo alone needs no count"); XCTAssertEqual(IdentificationDesk.scope(confirming: 0, of: 1), "已剔除")
+        XCTAssertEqual(IdentificationDesk.scope(confirming: 1, of: 6), "确认本组 1 张"); XCTAssertEqual(IdentificationDesk.scope(confirming: 0, of: 6), "本组照片已全部移出")
+        XCTAssertNil(IdentificationDesk.scope(confirming: 1, of: 1), "a photo alone needs no count"); XCTAssertEqual(IdentificationDesk.scope(confirming: 0, of: 1), "已移出")
     }
 
     func testAnOutingIsToldByItsDayAndByItsStartWhenTheDayHasAnother() {
@@ -216,7 +243,7 @@ final class ConfirmingWordsTests: XCTestCase {
     func testCardsAndTheirListSayWhatIsConfirmed() {
         XCTAssertEqual(OutingText.confirmed(0, of: 12), "待确认"); XCTAssertEqual(OutingText.confirmed(5, of: 8), "已确认 5 / 8"); XCTAssertEqual(OutingText.confirmed(5, of: 8, short: true), "5 / 8")
         XCTAssertNil(OutingText.confirmed(6, of: 6), "the circled check says it")
-        XCTAssertEqual(OutingText.species(24, confirmed: 2), "24 种，已确认 2 种"); XCTAssertEqual(OutingText.species(1, confirmed: 0), "1 种，已确认 0 种"); XCTAssertEqual(OutingText.species(2, confirmed: 2), "2 种")
+        XCTAssertEqual(OutingText.species(24, confirmed: 2), "24 种 · 已确认 2 种"); XCTAssertEqual(OutingText.species(1, confirmed: 0), "1 种 · 已确认 0 种"); XCTAssertEqual(OutingText.species(2, confirmed: 2), "2 种")
     }
 }
 
@@ -229,15 +256,101 @@ final class PhotoCopyRenameTests: XCTestCase {
                       .init(source: card.appendingPathComponent("DSC_9002.NEF"), folder: "2026-12-02", name: "DSC_9002.NEF", size: 1)]
         XCTAssertEqual(PhotoCopyPage.renamedShots(plan), 1)
     }
+    /// Any of a species' names finds it, whatever the case, accents or width: the whole name first, then a name's beginning.
+    /// The photo page's 更改物种 looks through all of eBird's species too, not only those the library has.
+    @MainActor func testSpeciesAreFoundByAnyNameTheWholeNameFirst() {
+        func label(_ index: Int, _ code: String, _ scientific: String, _ english: String, _ category: String = "species") -> BirdSpeciesLabel {
+            BirdSpeciesLabel(index: index, ebirdCode: code, scientificName: scientific, englishName: english, category: category)
+        }
+        let labels = [label(0, "a1", "Avis grandis", "Great Test Tern"), label(1, "a2", "Avis minor", "Test Tern"), label(2, "a3", "Avis alba", "Père Bird"), label(3, "a4", "Avis x mixta", "Test Tern (hybrid)", "hybrid")]
+        let names = OutingNames(preference: .chinese, common: ["a1": "大试燕鸥", "a2": "试燕鸥", "a3": "白试鸟"])
+        func found(_ text: String) -> [String] { names.search(text, labels: labels).map(\.ebirdCode) }
+        XCTAssertEqual(found("试燕鸥"), ["a2", "a1"]); XCTAssertEqual(found("TEST TERN"), ["a2", "a1"], "no hybrids"); XCTAssertEqual(found("pere"), ["a3"])
+        XCTAssertEqual(found("ａｖｉｓ"), ["a3", "a1", "a2"]); XCTAssertEqual(found("白"), ["a3"]); XCTAssertEqual(found("a"), [], "one letter is too little"); XCTAssertEqual(found(" ´ "), [])
+        XCTAssertEqual(OutingNames(preference: .english, common: [:]).search("试燕鸥", labels: labels), [], "other names, another index")
+        // Typed in pinyin: whole, by its first letters, or from a later character on; what is written so comes before.
+        XCTAssertEqual(found("shiyanou"), ["a2", "a1"]); XCTAssertEqual(found("syo"), ["a2", "a1"]); XCTAssertEqual(found("bai shi niao"), ["a3"]); XCTAssertEqual(found("hiyan"), [], "not from within a syllable")
+        var fields = TaxonFields(scientificName: "Avis minor"); fields.englishName = "Test Tern"
+        let mine = Taxon(id: UUID(), fields: fields, metadata: RecordMetadata(createdAt: .now, updatedAt: .now, revision: 1, originDeviceID: UUID(), deletedAt: nil))
+        func choices(_ text: String) -> [String] { PhotoAssociationPicker.choices([mine], labels: labels, names: names, search: text).map(\.id) }
+        XCTAssertEqual(choices(" "), [], "the day's checklist stands there instead"); XCTAssertEqual(choices("燕鸥"), ["a1", mine.id.uuidString], "the library's own, where it has it")
+        XCTAssertEqual(choices("白试鸟"), ["a3"], "one the library has not met")
+    }
+
+    func testAChineseNameIsReadAsItIsTyped() {
+        func rank(_ name: String, _ word: String) -> Int? { PinyinName.query(word).flatMap { PinyinName(name)?.rank($0) } }
+        XCTAssertEqual(rank("绿头鸭", "lvtouya"), 0); XCTAssertEqual(rank("绿头鸭", "LUTOUYA"), 0); XCTAssertEqual(rank("绿头鸭", "lty"), 1); XCTAssertEqual(rank("绿头鸭", "lvt"), 1)
+        XCTAssertEqual(rank("绿头鸭", "ya"), 2); XCTAssertNil(rank("绿头鸭", "ouya")); XCTAssertNil(rank("绿头鸭", "duck"))
+        // Characters with more than one reading take the one they have in birds' names.
+        XCTAssertEqual(rank("北长尾山雀", "beichangwei"), 1); XCTAssertEqual(rank("藏雀", "zangque"), 0); XCTAssertEqual(rank("虎斑地鸫", "hbdd"), 1); XCTAssertEqual(rank("虎斑地鸫", "didong"), 2)
+        XCTAssertEqual(rank("小䴙䴘", "xiaopiti"), 0); XCTAssertEqual(rank("白骨顶 (骨顶鸡)", "gudingji"), 2)
+        XCTAssertNil(PinyinName("カワセミ")); XCTAssertNil(PinyinName("Mallard")); XCTAssertNil(PinyinName.query("a")); XCTAssertNil(PinyinName.query("2026")); XCTAssertNil(PinyinName.query("鸭"))
+        XCTAssertTrue(PinyinName.found("cuiniao", in: "普通翠鸟")); XCTAssertTrue(PinyinName.found("翠", in: "普通翠鸟")); XCTAssertFalse(PinyinName.found("cui", in: nil))
+    }
+
+    /// The kinds the app does not take are said with their extensions, each once.
+    func testWhatACardStillHoldsIsSaid() {
+        var sorted = DroppedPhotos()
+        XCTAssertNil(PhotoCopyStatus.leftOut(sorted), "other files are nothing to keep")
+        sorted.videos = ["a.MP4", "b.mp4", "c.MOV"].map { URL(fileURLWithPath: "/card/" + $0) }
+        sorted.unsupported = [URL(fileURLWithPath: "/card/d.X3F")]; sorted.empty = [URL(fileURLWithPath: "/card/e.NEF")]
+        XCTAssertEqual(PhotoCopyStatus.leftOut(sorted), "3 个视频（.mov/.mp4） · 1 个不支持的格式（.x3f） · 1 个空文件")
+    }
+
     /// A copy is not called whole while a sidecar stayed behind, and what to do about it is said.
     func testTheSummarySaysWhatCameAndWhatStayedBehind() {
         func summary(_ originals: Int, _ works: Int = 0, brought: [String] = [], stopped: Bool = false, failed: Int = 0, left: [String] = []) -> String {
             PhotoCopyStatus.summary(originals: originals, works: works, sidecarsBrought: brought, stopped: stopped, failed: failed, sidecarsFailed: left)
         }
         XCTAssertEqual(summary(12), "已复制原片 12 张"); XCTAssertEqual(summary(2, 3), "已复制原片 2 张、成片 3 张")
-        XCTAssertEqual(summary(12, left: ["DSC_1.xmp"]), "已复制原片 12 张 · 1 个 .xmp 未能复制，再次添加这些原片可补上")
-        XCTAssertEqual(summary(0, brought: ["DSC_1.xmp", "DSC_1.acr"]), "已补上 2 个 .acr/.xmp")
-        XCTAssertEqual(summary(1, brought: ["DSC_2.xmp"], stopped: true, failed: 2), "已复制原片 1 张 · 已补上 1 个 .xmp · 已停止，其余未复制 · 2 个未能复制")
+        XCTAssertEqual(summary(12, left: ["DSC_1.xmp"]), "已复制原片 12 张 · 1 个 .xmp 未能复制，重新添加这些原片即可补全")
+        XCTAssertEqual(summary(0, brought: ["DSC_1.xmp", "DSC_1.acr"]), "已补全 2 个 .acr/.xmp")
+        XCTAssertEqual(summary(1, brought: ["DSC_2.xmp"], stopped: true, failed: 2), "已复制原片 1 张 · 已补全 1 个 .xmp · 已停止，其余未复制 · 2 个未能复制")
         XCTAssertEqual(summary(0), "没有复制照片")
+        XCTAssertEqual(PhotoCopyStatus.summary(originals: 5, works: 0, sidecarsBrought: [], stopped: true, failed: 1, sidecarsFailed: ["a.xmp"], moving: true, trashed: true, kept: 2),
+                       "已移动原片 5 张 · 原文件已移到废纸篓 · 其中 2 张的原文件保留在原位置 · 已停止，其余未移动 · 1 个未能移动 · 1 个 .xmp 未能移动，保留在原位置")
+    }
+
+    /// Beside 复制 | 移动 stands what moving means for where these files are, or why they can only be copied.
+    func testWhatMovingMeansIsSaidForEachPlace() {
+        func note(_ places: Set<SourceDisposal>, _ moving: Bool = true, present: Int = 0) -> String { PhotoCopyStatus.moveNote(places, moving: moving, present: present) }
+        XCTAssertEqual(note([.sameDisk], false), "原文件保留在原位置"); XCTAssertEqual(note([.sameDisk]), "直接移至目标文件夹，不占用额外空间")
+        XCTAssertEqual(note([.trash, .sameDisk], present: 3), "复制并校验后，原文件移到废纸篓；已添加过的 3 张，原文件移到废纸篓")
+        XCTAssertEqual(note([.trash, .card]), "复制并校验后，原文件移到废纸篓；部分照片所在位置仅支持复制")
+        XCTAssertEqual(note([.card]), "相机存储卡仅支持复制"); XCTAssertEqual(note([.readOnly]), "所在磁盘为只读，仅支持复制"); XCTAssertEqual(note([.card, .readOnly]), "所在位置仅支持复制")
+    }
+}
+
+/// The lists a bird is chosen from: the desk's under its search, and the day's in the windows that name a photo.
+final class DayListTests: XCTestCase {
+    private func species(_ id: String, taxon: UUID? = UUID(), uncounted: EBirdUncountedName? = nil) -> OutingSpecies {
+        OutingSpecies(id: id, taxonID: taxon, taxon: nil, originalName: id, scientificName: "Avis " + id, ebirdCode: taxon == nil ? nil : id, count: 1, hasUncounted: false, uncountedAs: uncounted)
+    }
+    /// The checklist is whole whatever the photos were read as, its two parts make up its number, and a bird confirmed off it
+    /// stands apart, to be chosen again as the same species.
+    func testTheDesksListIsWholeAndBirdsOffItStandApart() throws {
+        let egret = species("egret"), heron = species("heron"), unmapped = species("odd", taxon: nil), sp = species("sp", taxon: nil, uncounted: .spuh), duck = UUID()
+        let labels = ["egret", "heron", "duck", "gull"].enumerated().map { BirdSpeciesLabel(index: $0.offset, ebirdCode: $0.element, scientificName: "Avis " + $0.element, englishName: $0.element, category: "species") }
+        let photos = (0..<3).map { OriginalPhoto(path: "A/\($0).NEF", fileSize: 1, modified: 1, capturedAt: "2026-11-19T13:0\($0):00") }
+        func decision(_ id: UUID, _ code: String) -> OriginalDecision { OriginalDecision(taxonID: id, taxon: TaxonFields(scientificName: "Avis " + code), ebirdCode: code, batchID: UUID(), decidedAt: "") }
+        let review = OutingReview.build(species: [egret, heron, unmapped, sp], photos: photos, readings: [:], labels: labels, decisions: [
+            OriginalIdentity(photos[0])!: [decision(egret.taxonID!, "egret")], OriginalIdentity(photos[1])!: [decision(duck, "duck")]])
+        let lists = DeskDayLists(species: [egret, heron, unmapped, sp], rows: review.rows)
+        XCTAssertEqual(lists.confirmed.map(\.id), ["egret"]); XCTAssertEqual(lists.open.map(\.id), ["heron", "odd"], "one not in the library yet is listed too; a name that is no species is not")
+        XCTAssertEqual(lists.unlisted.map { $0.label?.ebirdCode }, ["duck"]); XCTAssertEqual(lists.unlisted.first?.choice, .taxon(duck))
+        // ＋ becomes a check by any name the species goes by.
+        let marks = try XCTUnwrap(lists.unlisted.first?.marks)
+        XCTAssertFalse(marks.isDisjoint(with: DeskDayLists.marks(nil, "duck", nil))); XCTAssertFalse(marks.isDisjoint(with: DeskDayLists.marks(duck, nil, nil)))
+        XCTAssertTrue(marks.isDisjoint(with: DeskDayLists.marks(egret.taxonID, "egret", "Avis egret")))
+        XCTAssertTrue(DeskDayLists(species: [egret, heron], rows: []).unlisted.isEmpty)
+    }
+    /// Two outings of a day in one list: eBird's order, as each has it, not the numbers seen.
+    func testTheDaysListKeepsTheChecklistsOrder() {
+        let now = Date(), person = Person(id: UUID(), displayName: "Hana Tori", photographerCode: "HT", isActive: true, metadata: RecordMetadata(createdAt: now, updatedAt: now, revision: 1, originDeviceID: UUID(), deletedAt: nil))
+        func outing(_ place: String, _ list: [OutingSpecies]) -> Outing {
+            Outing(id: OutingKey(personID: person.id, date: "2026-11-19", place: place), person: person, placeName: place, latitude: nil, longitude: nil, regionCode: nil, checklists: [], species: list)
+        }
+        let merged = OrganizeDaySpecies.merge([outing("a", ["duck", "gull", "heron"].map { species($0) }), outing("b", ["grebe", "gull", "tern", "robin"].map { species($0) })]) { $0.originalName }
+        XCTAssertEqual(merged.map(\.id), ["grebe", "duck", "gull", "tern", "robin", "heron"])
     }
 }

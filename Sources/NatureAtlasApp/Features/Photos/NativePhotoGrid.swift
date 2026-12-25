@@ -37,7 +37,7 @@ struct NativePhotoGrid: NSViewRepresentable {
         context.coordinator.observer = NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: scroll.contentView, queue: .main) { [weak coordinator = context.coordinator] _ in
             MainActor.assumeIsolated { coordinator?.publishAnchor() }
         }
-        scroll.setAccessibilityLabel("成片照片墙，可滚动、选择照片及使用空格预览")
+        scroll.setAccessibilityLabel(L("成片照片墙，可滚动、选择照片及使用空格预览"))
         return scroll
     }
     func updateNSView(_ scroll: NSScrollView, context: Context) {

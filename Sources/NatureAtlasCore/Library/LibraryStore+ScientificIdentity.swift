@@ -10,7 +10,7 @@ extension LibraryStore {
               (try? JSONSerialization.jsonObject(with: Data(record.evidenceJSON.utf8))) != nil,
               ImportCanonical.hash(Data(record.evidenceJSON.utf8)) == record.payloadSHA256,
               record.names.allSatisfy({ !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0.name.count <= 300 && $0.language.count <= 40 }) else {
-            throw TaxonomySyncError.invalidResponse("来源、身份、名称或快照校验失败")
+            throw TaxonomySyncError.invalidResponse(L("资料校验失败"))
         }
         _ = try RecordTimestamp.decode(record.fetchedAt); _ = try RecordTimestamp.decode(record.expiresAt)
     }
@@ -33,63 +33,63 @@ extension LibraryStore {
         func row(_ kind: TaxonomyDifferenceKind, _ reason: String, safe: Bool = false, freeze: Bool = false, after: TaxonFields? = nil) -> TaxonomyDifference {
             TaxonomyDifference(id: UUID(), candidate: candidate, kind: kind, reason: reason, taxonID: local?.id, before: local?.fields, after: after, isSafe: safe, freezesIdentity: freeze && local != nil && reliableBinding)
         }
-        if target.taxonID != nil && requested == nil { return row(.unresolved, "指定的本地物种已不存在，需重新预览") }
+        if target.taxonID != nil && requested == nil { return row(.unresolved, L("物种已不存在，请重新检查")) }
         if r.provider.isAuxiliary {
             let valid = r.status == "accepted" && r.rank == "species" && EBirdTaxonomyReference.nameKey(r.scientificName) == EBirdTaxonomyReference.nameKey(target.scientificName)
-            return row(.auxiliary, valid ? "严格学名及分类核对；辅助来源不自动改变本地身份" : "接受名、同义名或候选存在差异；仅作辅助核对")
+            return row(.auxiliary, valid ? L("学名与分类一致，仅供参考") : L("学名有差异，仅供参考"))
         }
         if let source = DataSource(rawValue: r.provider.rawValue), try !db.query("SELECT id FROM taxon_source_mappings WHERE source=? AND source_taxon_id=? AND status='rejected' AND deleted_at IS NULL LIMIT 1", [.text(source.rawValue), .text(r.externalID)]).isEmpty {
-            return row(.unresolved, "此来源身份已有人工拒绝记录，不能自动重新关联")
+            return row(.unresolved, L("此前已否定此对应"))
         }
-        guard target.provider == r.provider, target.version == r.version else { return row(.unresolved, "来源或分类版本不一致") }
-        if let expected = target.externalID, expected != r.externalID { return row(.identityConflict, "返回 ID 与请求 ID 不同", freeze: true) }
-        if boundIDs.count > 1 || (local != nil && !boundIDs.isEmpty && !boundIDs.contains(local!.id)) { return row(.identityConflict, "来源 ID 已绑定其他本地 Taxon", freeze: true) }
-        if r.status != "accepted" || (r.acceptedID != nil && r.acceptedID != r.externalID) { return row(.synonym, "来源已不接受此身份；可能发生合并或替换", freeze: !bindings.isEmpty || target.externalID != nil) }
-        guard r.rank == "species", r.scientificName.split(separator: " ").count == 2 else { return row(.nonSpecies, "来源分类不在 species 级别", freeze: !bindings.isEmpty || target.externalID != nil) }
+        guard target.provider == r.provider, target.version == r.version else { return row(.unresolved, L("分类版本不一致")) }
+        if let expected = target.externalID, expected != r.externalID { return row(.identityConflict, L("返回的物种与请求的不同"), freeze: true) }
+        if boundIDs.count > 1 || (local != nil && !boundIDs.isEmpty && !boundIDs.contains(local!.id)) { return row(.identityConflict, L("已对应到资料库中的其他物种"), freeze: true) }
+        if r.status != "accepted" || (r.acceptedID != nil && r.acceptedID != r.externalID) { return row(.synonym, L("此名称已不再使用，可能已合并或替换"), freeze: !bindings.isEmpty || target.externalID != nil) }
+        guard r.rank == "species", r.scientificName.split(separator: " ").count == 2 else { return row(.nonSpecies, L("名称未确定到种"), freeze: !bindings.isEmpty || target.externalID != nil) }
         if r.provider == .inaturalist {
             for binding in bindings {
-                guard let saved = try db.query("SELECT record_json FROM taxonomy_documents WHERE id=?", [.text(binding.string("document_id"))]).first else { return row(.unresolved, "来源身份的旧快照缺失") }
+                guard let saved = try db.query("SELECT record_json FROM taxonomy_documents WHERE id=?", [.text(binding.string("document_id"))]).first else { return row(.unresolved, L("缺少此前的资料，无法比对")) }
                 let previous = try JSONDecoder().decode(TaxonomyRemoteRecord.self, from: Data(saved.string("record_json").utf8))
-                if TaxonomyIdentitySafety.inaturalistHistoryChanged(previous, r) { return row(.identityConflict, "iNaturalist 分类变更历史或同义身份集合改变；拆分／合并需人工核对", freeze: true) }
+                if TaxonomyIdentitySafety.inaturalistHistoryChanged(previous, r) { return row(.identityConflict, L("iNaturalist 的分类有变更，需人工核对"), freeze: true) }
             }
         }
         if r.provider == .ebird {
-            guard let concept = r.conceptID, !concept.isEmpty, let reference = target.conceptID else { return row(.unresolved, "缺少校验过的 eBird 分类概念快照") }
+            guard let concept = r.conceptID, !concept.isEmpty, let reference = target.conceptID else { return row(.unresolved, L("缺少相应的 eBird 分类表")) }
             let pinned = try localEBirdReferences().filter { $0.manifest.version == r.version }.compactMap { $0.byCode[r.externalID] }
-            guard pinned.contains(where: { $0.conceptID == concept && $0.scientificName == r.scientificName && $0.category == r.rank }) else { return row(.unresolved, "在线资料尚未通过本地 CSV 身份与版本核验") }
-            if concept != reference { return row(.identityConflict, "eBird 分类概念标识已改变；拆分／合并待裁定", freeze: true) }
+            guard pinned.contains(where: { $0.conceptID == concept && $0.scientificName == r.scientificName && $0.category == r.rank }) else { return row(.unresolved, L("与本机的 eBird 分类表不一致")) }
+            if concept != reference { return row(.identityConflict, L("eBird 的分类有变更，可能已拆分或合并，待核对"), freeze: true) }
             if bindings.contains(where: { (try? $0.optionalString("concept_id")) != nil && (try? $0.optionalString("concept_id")) != concept }) {
-                return row(.identityConflict, "历史来源概念与新版本不同", freeze: true)
+                return row(.identityConflict, L("与新版分类不同，待核对"), freeze: true)
             }
             if let id = local?.id {
                 for old in try db.query("SELECT m.id,v.value FROM taxon_source_mappings m JOIN library_metadata v ON v.key='taxonomy.mapping.v1.'||m.id WHERE m.taxon_id=? AND m.source='ebird' AND m.status='confirmed' AND m.deleted_at IS NULL", [.text(id.uuidString)]) {
                     let verified = try JSONDecoder().decode(TaxonomyMappingVerification.self, from: Data(old.string("value").utf8))
-                    if verified.taxon.conceptID != concept { return row(.identityConflict, "Phase 1 概念与更新不同；保留原编号并冻结审核", freeze: true) }
+                    if verified.taxon.conceptID != concept { return row(.identityConflict, L("eBird 的分类有变更，待核对"), freeze: true) }
                 }
             }
         }
         let exactRequestedName = EBirdTaxonomyReference.nameKey(r.scientificName) == EBirdTaxonomyReference.nameKey(target.scientificName)
-        if !exactRequestedName { return row(.identityConflict, "来源 ID 的学名发生变化，尚无可靠概念变更依据", freeze: true) }
+        if !exactRequestedName { return row(.identityConflict, L("学名有变更，待核对"), freeze: true) }
         if local == nil {
             let matches = try db.query("SELECT * FROM taxa WHERE scientific_name=? AND deleted_at IS NULL", [.text(r.scientificName)]).map { try ArchiveRepository.decode(TaxonFields.self, $0) }
-            if matches.count > 1 { return row(.unresolved, "同一学名存在多个本地身份") }
+            if matches.count > 1 { return row(.unresolved, L("资料库中有多个同名物种")) }
             if let existing = matches.first {
-                guard strictLineage(existing.fields.lineage, r.lineage) else { return row(.unresolved, "只有名称一致，缺少充分的谱系校验") }
+                guard strictLineage(existing.fields.lineage, r.lineage) else { return row(.unresolved, L("仅名称一致，分类未能核对")) }
                 local = existing
             }
         }
         if target.externalID == nil {
-            guard let local, strictLineage(local.fields.lineage, r.lineage) else { return row(.unresolved, "无来源 ID，名称与完整分类核验不足") }
+            guard let local, strictLineage(local.fields.lineage, r.lineage) else { return row(.unresolved, L("资料不足，无法核对")) }
         }
         if let local {
             guard local.metadata.deletedAt == nil, local.fields.rank == .species, local.fields.status == .accepted,
-                  !LifeDexEvidenceQuery.isTestLabel(local.fields.classificationSource) else { return row(.unresolved, "本地 Taxon 尚未具备可靠 species 身份") }
+                  !LifeDexEvidenceQuery.isTestLabel(local.fields.classificationSource) else { return row(.unresolved, L("资料库中的名称未确定到种")) }
             if ![local.fields.lineage.kingdom, local.fields.lineage.className].enumerated().allSatisfy({ index, old in
                 let next = index == 0 ? r.lineage.kingdom : r.lineage.className
                 return old == nil || next == nil || old == next
-            }) { return row(.identityConflict, "界或纲冲突；不能按相似名称自动关联", freeze: true) }
-            if EBirdTaxonomyReference.nameKey(local.fields.scientificName) != EBirdTaxonomyReference.nameKey(r.scientificName), !(r.provider == .ebird && reliableBinding && r.conceptID != nil) { return row(.identityConflict, "现有本地学名与来源不一致", freeze: true) }
-            if try !db.query("SELECT id FROM taxonomy_reviews WHERE taxon_id=? AND " + LibraryStore.reviewBlocks + " LIMIT 1", [.text(local.id.uuidString)]).isEmpty { return row(.identityConflict, "已有未裁定的分类概念冻结；同步不能绕过", freeze: true) }
+            }) { return row(.identityConflict, L("所属的界或纲不同，未自动对应"), freeze: true) }
+            if EBirdTaxonomyReference.nameKey(local.fields.scientificName) != EBirdTaxonomyReference.nameKey(r.scientificName), !(r.provider == .ebird && reliableBinding && r.conceptID != nil) { return row(.identityConflict, L("与资料库中的学名不一致"), freeze: true) }
+            if try !db.query("SELECT id FROM taxonomy_reviews WHERE taxon_id=? AND " + LibraryStore.reviewBlocks + " LIMIT 1", [.text(local.id.uuidString)]).isEmpty { return row(.identityConflict, L("分类变更尚待核对，未作更新"), freeze: true) }
         }
         var after = local?.fields ?? TaxonFields(scientificName: r.scientificName)
         if r.provider == .ebird && reliableBinding { after.scientificName = r.scientificName }
@@ -113,9 +113,9 @@ extension LibraryStore {
             let stored = try db.query("SELECT name,language FROM taxon_names WHERE taxon_id=? AND source=? AND deleted_at IS NULL", [.text(local.id.uuidString), .text(source)])
             let allNames = try r.names.allSatisfy { name in try stored.contains { try $0.string("name") == name.name && $0.string("language") == name.language } }
             let pending = try db.query("SELECT id FROM observations WHERE source=? AND original_taxon_id=? AND identification_status!='confirmed' AND deleted_at IS NULL LIMIT 1", [.text(r.provider.rawValue), .text(r.externalID)])
-            if allNames && pending.isEmpty { return row(.unchanged, "缓存、名称及来源关联均已存在；重复执行无变化") }
+            if allNames && pending.isEmpty { return row(.unchanged, L("没有变化")) }
         }
-        return row(kind, target.externalID == nil ? "严格学名与纲、科／目一致" : "来源 ID、species 等级、学名及分类身份一致", safe: true, after: after)
+        return row(kind, target.externalID == nil ? L("学名与分类一致") : L("学名与分类一致"), safe: true, after: after)
     }
 
     func bindScientificIdentity(_ r: TaxonomyRemoteRecord, taxonID: UUID, database db: SQLiteConnection) throws {
@@ -127,11 +127,24 @@ extension LibraryStore {
         }
     }
 
-    func associateScientificObservations(_ candidate: TaxonomySyncCandidate, taxonID: UUID, references: [EBirdTaxonomyReference], database db: SQLiteConnection) throws -> Int {
+    /// The observations still waiting for a species, by their source and the name they came with. Read once for a whole
+    /// update: gone through again for each of its species, a first import of 30,000 records took minutes.
+    func waitingScientificObservations(database db: SQLiteConnection) throws -> [DataSource: [String: [String]]] {
+        var waiting: [DataSource: [String: [String]]] = [:]
+        for row in try db.query("SELECT id,source,original_scientific_name FROM observations WHERE deleted_at IS NULL AND identification_status!='confirmed' ORDER BY rowid") {
+            guard let source = try DataSource(rawValue: row.string("source")) else { continue }
+            waiting[source, default: [:]][EBirdTaxonomyReference.nameKey(try row.optionalString("original_scientific_name") ?? ""), default: []].append(try row.string("id"))
+        }
+        return waiting
+    }
+
+    func associateScientificObservations(_ candidate: TaxonomySyncCandidate, taxonID: UUID, waiting: [DataSource: [String: [String]]], references: [EBirdTaxonomyReference], database db: SQLiteConnection) throws -> Int {
         let record = candidate.record
         guard let source = DataSource(rawValue: record.provider.rawValue), source != .manual else { return 0 }
         var count = 0
-        for row in try db.query("SELECT * FROM observations WHERE source=? AND deleted_at IS NULL AND identification_status!='confirmed' AND (taxon_id IS NULL OR taxon_id=?)", [.text(source.rawValue), .text(taxonID.uuidString)]) {
+        for id in waiting[source]?[EBirdTaxonomyReference.nameKey(record.scientificName)] ?? [] {
+            guard let row = try db.query("SELECT * FROM observations WHERE id=? AND source=? AND deleted_at IS NULL AND identification_status!='confirmed' AND (taxon_id IS NULL OR taxon_id=?)",
+                                         [.text(id), .text(source.rawValue), .text(taxonID.uuidString)]).first else { continue }
             let observation = try ArchiveRepository.decode(ObservationFields.self, row), f = observation.fields
             guard EBirdTaxonomyReference.nameKey(f.originalScientificName ?? "") == EBirdTaxonomyReference.nameKey(record.scientificName),
                   f.originalTaxonID == nil || f.originalTaxonID == record.externalID else { continue }

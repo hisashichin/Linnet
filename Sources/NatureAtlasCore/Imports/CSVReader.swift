@@ -53,7 +53,7 @@ enum CSVReader {
             guard let decoded = String(data: data, encoding: .utf8) else { throw ObservationImportError.unsupportedEncoding }
             text = decoded.hasPrefix("\u{feff}") ? String(decoded.dropFirst()) : decoded; encoding = "UTF-8"
         }
-        guard !text.contains("\0") else { throw ObservationImportError.invalid("CSV 含有 NUL 字符，无法安全解析。") }
+        guard !text.contains("\0") else { throw ObservationImportError.invalid(L("文件含有无法识别的字符。")) }
         let bytes = Array(text.utf8)
         var records: [CSVTable.Row] = []; var fields: [String] = []; var field: [UInt8] = []
         var state = 0; var line = 1; var startLine = 1; var index = 0
@@ -82,17 +82,17 @@ enum CSVReader {
                 try finishRecord(); state = 0
                 if byte == 13 && index + 1 < bytes.count && bytes[index + 1] == 10 { index += 1 }
                 line += 1; startLine = line
-            } else if state == 3 { throw ObservationImportError.malformed(line, "引号结束后只能是逗号或换行。") }
+            } else if state == 3 { throw ObservationImportError.malformed(line, L("引号位置有误。")) }
             else if byte == 34 {
-                guard state == 0 && field.isEmpty else { throw ObservationImportError.malformed(line, "未转义的引号。") }
+                guard state == 0 && field.isEmpty else { throw ObservationImportError.malformed(line, L("引号位置有误。")) }
                 state = 2
             } else { field.append(byte); state = 1 }
             guard field.count <= 1_000_000 else { throw ObservationImportError.limitExceeded }
             index += 1
         }
-        guard state != 2 else { throw ObservationImportError.malformed(startLine, "引号字段没有闭合。") }
+        guard state != 2 else { throw ObservationImportError.malformed(startLine, L("引号没有成对出现。")) }
         if !field.isEmpty || !fields.isEmpty || state != 0 { try finishRecord() }
-        guard let first = records.first else { throw ObservationImportError.invalid("CSV 为空。") }
+        guard let first = records.first else { throw ObservationImportError.invalid(L("文件为空。")) }
         let headers = first.values.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
         return CSVTable(headers: headers, rows: Array(records.dropFirst()), encoding: encoding, headerLine: first.line)
     }
@@ -100,7 +100,7 @@ enum CSVReader {
     static func checked(_ table: CSVTable) throws -> CSVTable {
         let normalized = table.headers.map(normalizeHeader)
         guard normalized.allSatisfy({ !$0.isEmpty }), Set(normalized).count == normalized.count else {
-            throw ObservationImportError.malformed(table.headerLine, "表头为空或存在重复列名。")
+            throw ObservationImportError.malformed(table.headerLine, L("表头为空或有重复的列名。"))
         }
         return table
     }

@@ -19,6 +19,8 @@ public struct LibraryLayout: Sendable {
     public var photos: URL { root.appendingPathComponent("Photos", isDirectory: true) }
     public var thumbnails: URL { root.appendingPathComponent("Thumbnails", isDirectory: true) }
     public var importLogs: URL { root.appendingPathComponent("ImportLogs", isDirectory: true) }
+    /// What was read of the originals (`OriginalsCache`); made when first needed.
+    public var readings: URL { root.appendingPathComponent("Readings", isDirectory: true) }
     public var manifest: URL { root.appendingPathComponent("manifest.json") }
 
     public init(root: URL) { self.root = root.standardizedFileURL }

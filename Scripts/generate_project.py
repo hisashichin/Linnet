@@ -64,15 +64,17 @@ objects[localization]["name"] = "zh-Hans"
 resources = add("localizations", "PBXVariantGroup", children=[localization], name="Localizable.strings", sourceTree="<group>")
 map_resource = file("Sources/NatureAtlasApp/Resources/world-regions.json", "text.json")
 province_resource = file("Sources/NatureAtlasApp/Resources/world-provinces.json", "text.json")
+translations = file("Sources/NatureAtlasApp/Resources/Translations.json", "text.json")
 app_icon = file("Sources/NatureAtlasApp/Resources/AppIcon.icon", "folder.iconcomposer.icon")
 navigation_icons = file("Sources/NatureAtlasApp/Resources/NavigationIcons.xcassets", "folder.assetcatalog")
 lucide_license = file("Sources/NatureAtlasApp/Resources/Lucide-LICENSE.txt", "text")
 avilist_resource = file("Sources/NatureAtlasApp/Resources/avilist-iucn.json", "text.json")
+region_resource = file("Sources/NatureAtlasApp/Resources/region-species.json", "text.json")
 avilist_license = file("Sources/NatureAtlasApp/Resources/AviList-LICENSE.txt", "text")
 birdtrace_license = file("Sources/NatureAtlasApp/Resources/BirdTrace-LICENSE.txt", "text")
 sparkle_license = file("Sources/NatureAtlasApp/Resources/Sparkle-LICENSE.txt", "text")
 info = file("Sources/NatureAtlasApp/Resources/Info.plist", "text.plist.xml")
-app_group = add("app-group", "PBXGroup", children=app_sources + [resources, map_resource, province_resource, app_icon, navigation_icons, lucide_license, avilist_resource, avilist_license, birdtrace_license, sparkle_license, info], name="NatureAtlasApp", sourceTree="<group>")
+app_group = add("app-group", "PBXGroup", children=app_sources + [resources, map_resource, province_resource, translations, app_icon, navigation_icons, lucide_license, avilist_resource, region_resource, avilist_license, birdtrace_license, sparkle_license, info], name="NatureAtlasApp", sourceTree="<group>")
 core_group = add("core-group", "PBXGroup", children=core_sources, name="NatureAtlasCore", sourceTree="<group>")
 test_group = add("test-group", "PBXGroup", children=test_sources + presentation_sources, name="Tests", sourceTree="<group>")
 docs = [file(name, "net.daringfireball.markdown") for name in
@@ -93,7 +95,7 @@ app_framework_phase = add("app-frameworks", "PBXFrameworksBuildPhase", buildActi
 tests_framework_phase = add("test-frameworks", "PBXFrameworksBuildPhase", buildActionMask="2147483647",
                             files=[build_file("test-core", productRef=core_product)], runOnlyForDeploymentPostprocessing="0")
 resource_phase = add("app-resources", "PBXResourcesBuildPhase", buildActionMask="2147483647",
-                     files=[build_file("localizations", fileRef=resources), build_file("world-map", fileRef=map_resource), build_file("world-provinces", fileRef=province_resource), build_file("app-icon", fileRef=app_icon), build_file("navigation-icons", fileRef=navigation_icons), build_file("lucide-license", fileRef=lucide_license), build_file("avilist-iucn", fileRef=avilist_resource), build_file("avilist-license", fileRef=avilist_license), build_file("birdtrace-license", fileRef=birdtrace_license), build_file("sparkle-license", fileRef=sparkle_license)], runOnlyForDeploymentPostprocessing="0")
+                     files=[build_file("localizations", fileRef=resources), build_file("world-map", fileRef=map_resource), build_file("world-provinces", fileRef=province_resource), build_file("translations", fileRef=translations), build_file("app-icon", fileRef=app_icon), build_file("navigation-icons", fileRef=navigation_icons), build_file("lucide-license", fileRef=lucide_license), build_file("avilist-iucn", fileRef=avilist_resource), build_file("region-species", fileRef=region_resource), build_file("avilist-license", fileRef=avilist_license), build_file("birdtrace-license", fileRef=birdtrace_license), build_file("sparkle-license", fileRef=sparkle_license)], runOnlyForDeploymentPostprocessing="0")
 
 # The bird model (LocalModels/BirdTrace, about 108 MB, CC BY-NC, kept out of Git) goes inside the app when this machine has
 # it; without it the app still builds, and looks for a model chosen by hand.
@@ -164,7 +166,7 @@ project = add("project", "PBXProject", attributes={
     "BuildIndependentTargetsInParallel": "YES", "LastSwiftUpdateCheck": "2700", "LastUpgradeCheck": "2700",
     "TargetAttributes": {app_target: {"CreatedOnToolsVersion": "27.1"}, test_target: {"CreatedOnToolsVersion": "27.1"}}
 }, buildConfigurationList=project_configs, compatibilityVersion="Xcode 14.0", developmentRegion="zh-Hans",
-   hasScannedForEncodings="0", knownRegions=["zh-Hans", "Base"], mainGroup=root_group,
+   hasScannedForEncodings="0", knownRegions=["zh-Hans", "en", "ja", "Base"], mainGroup=root_group,
    packageReferences=[package, sparkle], productRefGroup=products_group, projectDirPath="", projectRoot="", targets=[app_target, test_target, presentation_target])
 project_path = ROOT / "NatureAtlasStudio.xcodeproj"
 project_path.mkdir(exist_ok=True)

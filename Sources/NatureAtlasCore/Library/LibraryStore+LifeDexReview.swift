@@ -48,45 +48,4 @@ extension LibraryStore {
             return records
         }
     }
-
-    /// Explicit owner correction with an optimistic token; never infers provenance or moves numbers.
-    public func correctLifeDexOwnership(_ selection: LifeDexEvidenceSelection, personIDs: [UUID], expectedFingerprint: String, reason: String) throws {
-        try DataValidation.nonempty(reason, "reviewReason")
-        guard !isImportingPhotos else { throw AtlasDataError.operationInProgress }
-        let db = try connection()
-        try db.transaction {
-            guard try LifeDexEvidenceQuery.sourceFingerprint(selection.kind, id: selection.recordID, database: db) == expectedFingerprint else { throw LifeDexError.stalePreview }
-            let ids = Set(personIDs), people = try ConfigurationRepository.people(db)
-            guard !ids.isEmpty, ids.allSatisfy({ id in people.contains { $0.id == id && $0.isActive && !LifeDexEvidenceQuery.isTestLabel($0.displayName) } }), selection.kind != .photo || ids.count == 1 else { throw LifeDexError.invalidScope }
-            let now = RecordTimestamp.encode(Date())
-            let before: [UUID]
-            switch selection.kind {
-            case .observation:
-                _ = try ArchiveRepository.record(ObservationFields.self, id: selection.recordID, in: db)
-                let links = try db.query("SELECT * FROM observation_observers WHERE observation_id=?", [.text(selection.recordID.uuidString)]).map { try ArchiveRepository.decode(ObserverFields.self, $0) }
-                before = links.filter { $0.metadata.deletedAt == nil }.map { $0.fields.personID }
-                for link in links {
-                    let shouldBeActive = ids.contains(link.fields.personID)
-                    if shouldBeActive == (link.metadata.deletedAt == nil) { continue }
-                    try db.execute("UPDATE observation_observers SET deleted_at=?,updated_at=?,revision=revision+1 WHERE id=?", [shouldBeActive ? .null : .text(now), .text(now), .text(link.id.uuidString)])
-                }
-                for id in ids where !links.contains(where: { $0.fields.personID == id }) {
-                    _ = try ArchiveRepository.insert(ObserverFields(observationID: selection.recordID, personID: id), into: db, origin: manifest.originDeviceID)
-                }
-            case .photo:
-                let photo = try ArchiveRepository.record(PhotoFields.self, id: selection.recordID, in: db)
-                guard photo.fields.mediaRole == .personal else { throw AtlasDataError.invalidRelationship }
-                before = photo.fields.photographerPersonID.map { [$0] } ?? []
-                if Set(before) != ids {
-                    var fields = photo.fields; fields.photographerPersonID = ids.first!
-                    _ = try updateImportedFields(fields, id: photo.id, revision: photo.metadata.revision, database: db)
-                }
-            }
-            if Set(before) == ids { return }
-            struct Audit: Encodable { let operation: String; let selection: LifeDexEvidenceSelection; let before: [UUID]; let after: [UUID]; let reason: String; let originalFingerprint: String }
-            let audit = Audit(operation: "ownershipCorrection", selection: selection, before: before.sorted { $0.uuidString < $1.uuidString }, after: ids.sorted { $0.uuidString < $1.uuidString }, reason: reason, originalFingerprint: expectedFingerprint)
-            let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
-            try db.execute("INSERT INTO lifedex_events(id,kind,payload_json,recorded_at) VALUES (?,'assessment',?,?)", [.text(UUID().uuidString), .text(String(decoding: try encoder.encode(audit), as: UTF8.self)), .text(now)])
-        }
-    }
 }

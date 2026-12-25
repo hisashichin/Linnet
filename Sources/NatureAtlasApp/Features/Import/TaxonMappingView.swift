@@ -7,6 +7,10 @@ struct TaxonMappingView: View {
     @State private var plan: TaxonomyMatchPlan?
     @State private var expanded: UUID?
     @State private var showsConfirmed = false
+    /// What eBird's own rules settled: forms counted as their species, and names counted as none.
+    @State private var settled: (counted: [EBirdCountedForm], uncounted: [EBirdUncountedEntry]) = ([], [])
+    @AppStorage(SpeciesNamePreference.key) private var preference = SpeciesNamePreference.automatic
+    private var names: OutingNames { OutingNames(preference: preference, common: model.outingsModel.commonNames) }
     @Environment(\.atlasPageInset) private var pageInset
     private static let top = "mapping.top"
 
@@ -17,24 +21,29 @@ struct TaxonMappingView: View {
         let confirmed = model.mappings.filter { $0.fields.status == .confirmed }
         let checks = plan.map { NameCheckIndex.build(NameCheckIndex.rows($0)) }
         let tally = checks.map { NameCheckIndex.tally(pending.map(\.fields), $0) }
-        let pendingCount = model.inboxCategory == .pendingMappings ? model.inboxTotal : pending.count
+        // While the list is being read, the number the left column already has: 0 would read as "all matched".
+        let listed = model.inboxCategory == .pendingMappings ? model.inboxTotal : pending.count
+        let pendingCount = listed == 0 && model.isBrowsingInbox ? model.organizeCounts[.pendingMappings] ?? 0 : listed
         VStack(spacing: 0) {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                         // The title row every page of 整理 starts with: the count and what it means on the line under it.
-                        ImportTitleRow(title: "名称待对照", subtitle: "\(pendingCount) 个待对照 · 对照前，这些记录不计入图鉴") { EmptyView() }
+                        ImportTitleRow(title: L("名称待对照"), subtitle: pendingCount > 0 ? L("对照前，相应记录不计入图鉴") : "") { EmptyView() }
                         // Only while names wait (or a check is under way): with nothing to check the card has nothing to do.
                         if pendingCount > 0 || plan != nil { OfficialNameCard(plan: $plan, tally: tally).padding(.bottom, AtlasStyle.Spacing.small) }
                         Section {
                             // The lists swap at once: only the switch's plate slides, nothing else moves.
                             Group {
-                                names(showsConfirmed ? confirmed : pending, checks: checks)
+                                if showsConfirmed || pendingCount > 0 || settled.counted.isEmpty && settled.uncounted.isEmpty {
+                                    names(showsConfirmed ? confirmed : pending, reading: !showsConfirmed && pendingCount > 0, checks: checks)
+                                }
+                                if !showsConfirmed { settledNames(below: pendingCount > 0) }
                                 footer
-                            }.transaction { $0.animation = nil }
+                            }.transaction(value: showsConfirmed) { $0.animation = nil }
                         } header: {
                             // Waiting or confirmed, one at a time; pinned, so it stays in reach however far the list scrolls.
-                            AtlasSegmentedControl(items: [(false, "待对照 \(pendingCount)"), (true, "已确认 \(confirmed.count)")],
+                            AtlasSegmentedControl(items: [(false, L("待对照 \(pendingCount)")), (true, L("已确认 \(confirmed.count)"))],
                                                   selection: $showsConfirmed) { $0 ? "mapping.show.confirmed" : "mapping.show.pending" }
                                 .fixedSize()
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -53,11 +62,14 @@ struct TaxonMappingView: View {
                 }
                 .onChange(of: expanded) { _, id in
                     guard let id else { return }
-                    withAnimation(AtlasStyle.Motion.curve(AtlasStyle.Motion.change, reduceMotion: false)) { proxy.scrollTo(id, anchor: UnitPoint(x: 0.5, y: 0.08)) }
+                    withAnimation(AtlasStyle.Motion.curve(AtlasStyle.Motion.unfold, reduceMotion: false)) { proxy.scrollTo(id, anchor: UnitPoint(x: 0.5, y: 0.08)) }
                 }
             }
         }
         .task { await model.reloadMappings() }
+        .task(id: "\(model.archiveDisplayRevision)|\(model.inboxTotal)|\(model.selectedPersonID?.uuidString ?? "")") {
+            if let found = try? await model.workspace.library().namesSettledByEBird(personID: model.selectedPersonID), !Task.isCancelled { settled = found }
+        }
         .task(id: model.requestedMappingID) {
             guard let id = model.requestedMappingID else { return }
             model.requestedMappingID = nil
@@ -66,12 +78,17 @@ struct TaxonMappingView: View {
         }
     }
 
-    @ViewBuilder private func names(_ shown: [TaxonSourceMapping], checks: [String: NameCheck]?) -> some View {
-        if shown.isEmpty {
+    /// `reading`: names wait but none is here yet — still being read, or being matched after an import — which is not "all matched".
+    @ViewBuilder private func names(_ shown: [TaxonSourceMapping], reading: Bool, checks: [String: NameCheck]?) -> some View {
+        if shown.isEmpty, reading {
+            ProgressView(model.isSyncingTaxonomy ? L("正在取得物种名称与分类…") : L("正在读取…")).controlSize(.small)
+                .frame(maxWidth: .infinity).padding(.vertical, AtlasStyle.Spacing.large)
+                .background(AtlasStyle.Palette.card, in: .rect(cornerRadius: AtlasStyle.Radius.card))
+        } else if shown.isEmpty {
             VStack(spacing: AtlasStyle.Spacing.xs) {
                 AtlasIcon(symbol: "checkmark.circle", size: 22).foregroundStyle(AtlasStyle.Palette.faint)
-                Text(showsConfirmed ? "尚无已确认的名称" : model.mappings.isEmpty ? "尚无来源名称" : "名称均已对照").font(AtlasStyle.Scale.cardTitle.weight(.semibold))
-                Text(showsConfirmed ? "确认对应的物种后，名称将列于此处，可展开更正。" : "导入 eBird 清单后，无法直接对应到物种的名称将列于此处。")
+                Text(showsConfirmed ? L("尚无已确认的名称") : model.mappings.isEmpty ? L("尚无待对照的名称") : L("名称均已对照")).font(AtlasStyle.Scale.cardTitle.weight(.semibold))
+                Text(showsConfirmed ? L("确认后的名称列于此处，可更正。") : L("无法直接对应到物种的清单名称将列于此处。"))
                     .font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
             }
             .frame(maxWidth: .infinity).padding(.vertical, AtlasStyle.Spacing.large)
@@ -91,9 +108,53 @@ struct TaxonMappingView: View {
         }
     }
 
+    /// Forms counted as their species, then the names that count as none: nothing to do about either.
+    @ViewBuilder private func settledNames(below others: Bool) -> some View {
+        if !settled.counted.isEmpty {
+            settledSection(L("自动计入"), settled.counted.count, first: !others) {
+                ForEach(settled.counted) { form in
+                    settledRow(form.scientificName, form.commonName, line: form.id != settled.counted.last?.id) {
+                        Text.run([Text(L("计入")).foregroundColor(AtlasStyle.Palette.soft), AtlasTypesetting.text(names.taxon(form.species))], separator: " ")
+                    }
+                }
+            }
+        }
+        if !settled.uncounted.isEmpty {
+            settledSection(L("不计入种数"), settled.uncounted.count, first: !others && settled.counted.isEmpty) {
+                ForEach(settled.uncounted) { entry in
+                    settledRow(entry.scientificName, entry.commonName, line: entry.id != settled.uncounted.last?.id) { Text(entry.kind.title).foregroundStyle(AtlasStyle.Palette.soft) }
+                }
+            }
+        }
+    }
+    private func settledSection(_ title: String, _ count: Int, first: Bool, @ViewBuilder _ rows: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(title).font(AtlasStyle.Scale.body.weight(.semibold))
+                Text(verbatim: count.grouped).font(AtlasStyle.Scale.supporting).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft)
+            }
+            .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
+            VStack(spacing: 0) { rows() }.padding(.vertical, 4).background(AtlasStyle.Palette.card, in: .rect(cornerRadius: AtlasStyle.Radius.card))
+        }
+        .padding(.top, first ? 0 : AtlasStyle.Spacing.large)
+    }
+    private func settledRow(_ name: String, _ common: String?, line: Bool, @ViewBuilder _ trailing: () -> some View) -> some View {
+        HStack(spacing: AtlasStyle.Spacing.small) {
+            VStack(alignment: .leading, spacing: 2) {
+                AtlasTypesetting.text(name).italic().font(AtlasStyle.Scale.body.weight(.medium)).lineLimit(1)
+                if let common, !common.isEmpty { AtlasTypesetting.text(common).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).lineLimit(1) }
+            }
+            Spacer(minLength: 8)
+            trailing().font(AtlasStyle.Scale.body).lineLimit(1)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 8)
+        .overlay(alignment: .bottom) { if line { Divider().padding(.leading, 14) } }
+        .accessibilityElement(children: .combine)
+    }
+
     @ViewBuilder private var footer: some View {
         if model.mappingHasMore || (!showsConfirmed && model.inboxEntries.count < model.inboxTotal) {
-            Button("载入更多名称") { Task { await model.reloadMappings(loadMore: model.mappingHasMore); await model.reloadInbox(loadMore: true) } }
+            Button(L("载入更多名称")) { Task { await model.reloadMappings(loadMore: model.mappingHasMore); await model.reloadInbox(loadMore: true) } }
                 .buttonStyle(AtlasButtonStyle(kind: .secondary)).padding(.top, AtlasStyle.Spacing.medium)
         }
     }
@@ -103,6 +164,19 @@ struct TaxonMappingView: View {
         Task {
             await model.reloadInbox()
             if plan != nil { plan = try? await model.workspace.library().previewInstalledEBirdMatch() }
+        }
+    }
+}
+
+extension EBirdUncountedName {
+    /// Why eBird counts it as no species.
+    var title: String {
+        switch self {
+        case .spuh: L("未定到种")
+        case .slash: L("多种之一")
+        case .hybrid: L("杂交")
+        case .domestic: L("家养型")
+        case .form: L("未描述的形态")
         }
     }
 }
@@ -170,41 +244,41 @@ enum NameCheckIndex {
 
     static func title(_ reason: String) -> String {
         [
-            "release_not_installed": "来自本机未保存的名称表版本",
-            "concept_changed_since_release": "官方分类已拆分或合并",
-            "renamed_since_release": "官方学名已变更",
-            "name_not_found": "名称表中没有此学名",
-            "source_id_not_found": "名称表中没有此物种代码",
-            "not_species_level": "不是种级名称",
-            "taxonomic_order_conflict": "官方序号不一致",
-            "missing_corroboration": "缺少官方序号，无法核对",
-            "source_version_conflict": "来源分类版本不同",
-            "human_rejected_mapping": "此前已被否定",
-            "local_taxon_conflict": "与库中物种资料不一致",
-            "existing_observation_taxon_conflict": "观察已对应到其他物种",
-            "multiple_local_concept_targets": "库中有多个物种对应同一分类",
-            "local_concept_name_change": "库中物种名称与官方不同",
-            "local_concept_conflict": "库中物种已对应其他分类",
-            "reference_concept_changed": "官方分类概念已变更",
-            "mapping_conflict": "与已有对照不一致",
-            "multiple_local_taxa": "库中有多个同名物种",
-            "existing_mapping_target_conflict": "已有对照指向其他物种",
-        ][reason] ?? "需人工核对"
+            "release_not_installed": L("名称来自其他版本的分类表"),
+            "concept_changed_since_release": L("eBird 已拆分或合并此物种"),
+            "renamed_since_release": L("eBird 已更改此学名"),
+            "name_not_found": L("分类表中没有此学名"),
+            "source_id_not_found": L("分类表中没有此物种代码"),
+            "not_species_level": L("名称未确定到种"),
+            "taxonomic_order_conflict": L("与分类表中的序号不一致"),
+            "missing_corroboration": L("清单中缺少分类序号，无法核对"),
+            "source_version_conflict": L("分类表版本不同"),
+            "human_rejected_mapping": L("此前已否定此对应"),
+            "local_taxon_conflict": L("与资料库中的物种不一致"),
+            "existing_observation_taxon_conflict": L("相应记录已对应到其他物种"),
+            "multiple_local_concept_targets": L("资料库中有多个物种可对应"),
+            "local_concept_name_change": L("资料库中的名称与 eBird 不同"),
+            "local_concept_conflict": L("资料库中的物种已对应其他分类"),
+            "reference_concept_changed": L("eBird 已调整此物种的分类"),
+            "mapping_conflict": L("与已有的对照不一致"),
+            "multiple_local_taxa": L("资料库中有多个同名物种"),
+            "existing_mapping_target_conflict": L("已对照到其他物种"),
+        ][reason] ?? L("需人工确认")
     }
 }
 
 extension TaxonRank {
     var chineseTitle: String {
         switch self {
-        case .kingdom: "界"
-        case .phylum: "门"
-        case .class: "纲"
-        case .order: "目"
-        case .family: "科"
-        case .genus: "属"
-        case .species: "种"
-        case .subspecies: "亚种"
-        case .unknown: "未确定"
+        case .kingdom: L("界")
+        case .phylum: L("门")
+        case .class: L("纲")
+        case .order: L("目")
+        case .family: L("科")
+        case .genus: L("属")
+        case .species: L("种", as: "rank")
+        case .subspecies: L("亚种")
+        case .unknown: L("未确定")
         }
     }
 

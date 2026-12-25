@@ -25,8 +25,15 @@ public struct OutingSpeciesRow: Equatable, Sendable, Identifiable {
     /// The decided species when it is on no checklist and the model has no class for it.
     public let decidedTaxon: TaxonFields?
     public let groups: [OriginalGroup]
+    /// Finished photos made from these originals.
     public let workIDs: [UUID]
-    public var status: Status { species == nil ? .photoOnly : groups.isEmpty ? .listOnly : .both }
+    /// Finished photos named as this species whose original is not here, oldest first.
+    public let loneWorkIDs: [UUID]
+    public var status: Status { species == nil ? .photoOnly : groups.isEmpty && loneWorkIDs.isEmpty ? .listOnly : .both }
+    /// Only finished photos show it: there is nothing to confirm or pick.
+    public var hasOnlyWorks: Bool { groups.isEmpty && !loneWorkIDs.isEmpty }
+    /// A person said at least one photo shows it.
+    public var isConfirmed: Bool { decidedCount > 0 || !loneWorkIDs.isEmpty }
     public var photoCount: Int { groups.reduce(0) { $0 + $1.photos.count } }
     public var decidedCount: Int { groups.filter { $0.decision != nil }.reduce(0) { $0 + $1.photos.count } }
     public var openGroups: [OriginalGroup] { groups.filter { $0.decision == nil } }
@@ -40,15 +47,34 @@ public struct OutingReview: Equatable, Sendable {
     public let pending: Int
     /// Finished works among these originals, whether or not their species is settled.
     public let workIDs: Set<UUID>
+    /// Finished photos of the outing without an original here, oldest first.
+    public let loneWorks: [OutingWork]
+    public var workCount: Int { workIDs.count + loneWorks.count }
+    /// Those nobody has named yet.
+    public var unnamedWorkIDs: [UUID] { loneWorks.filter { !$0.isNamed }.map(\.photoID) }
     /// What each photo was read as here, so that the place shown is the place that was judged.
     public let identifications: [String: BirdIdentification]
     /// Photos with at least one decision, each counted once however many species it shows.
     public let decidedPhotoCount: Int
     public func rows(_ status: OutingSpeciesRow.Status) -> [OutingSpeciesRow] { rows.filter { $0.status == status } }
     /// Species a person confirmed in photos that the checklist does not have. Nothing is added to the checklist here.
-    public var missingFromChecklist: [OutingSpeciesRow] { rows.filter { $0.species == nil && $0.decidedCount > 0 } }
-    public var decidedCount: Int { decidedPhotoCount }
+    public var missingFromChecklist: [OutingSpeciesRow] { rows.filter { $0.species == nil && $0.isConfirmed } }
+    /// The originals decided and the finished photos named, each picture once.
+    public var decidedCount: Int { decidedPhotoCount + loneWorks.filter(\.isNamed).count }
 
+    /// The same review with its species where they stood in `earlier`: those with photos keep their places, whatever their
+    /// numbers are now, and those that have photos only now come after them. While photos are being identified the numbers
+    /// change every few seconds, and a card that changed places under the pointer was another bird by the time it was clicked.
+    public func keepingOrder(of earlier: OutingReview) -> OutingReview {
+        func pictured(_ row: OutingSpeciesRow) -> Bool { row.photoCount > 0 || row.hasOnlyWorks }
+        let places = Dictionary(earlier.rows.filter(pictured).enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let stood = rows.filter { pictured($0) && places[$0.id] != nil }.sorted { places[$0.id]! < places[$1.id]! }
+        let others = rows.filter { !pictured($0) || places[$0.id] == nil }
+        return OutingReview(rows: stood + others, undecided: undecided, notBirds: notBirds, pending: pending, workIDs: workIDs, loneWorks: loneWorks,
+                            identifications: identifications, decidedPhotoCount: decidedPhotoCount)
+    }
+
+    /// `works` are the outing's finished photos, as `WorksSorter` found them.
     public static func build(species: [OutingSpecies], photos: [OriginalPhoto], readings: [String: BirdPhotoReading],
                              labels: [BirdSpeciesLabel], region: BirdRegion? = nil, works: [OutingWork] = [],
                              decisions: [OriginalIdentity: [OriginalDecision]] = [:]) -> OutingReview {
@@ -112,14 +138,24 @@ public struct OutingReview: Equatable, Sendable {
             if clear, strong { matched[top, default: []].append(group) } else { undecided.append(group) }
         }
         // Every export of these originals, matched by the same rule that carries their species over.
-        let worksBySecond = Dictionary(grouping: works) { String($0.capturedAt.prefix(19)) }
+        let originals = WorkOriginals(photos, of: works), madeFrom = Dictionary(grouping: works) { originals.original(of: $0)?.id }
         func workIDs(of photos: [OriginalPhoto]) -> [UUID] {
             var seen = Set<UUID>()
-            return photos.flatMap { photo in
-                (photo.capturedAt.flatMap { worksBySecond[$0] } ?? []).filter { OriginalIdentity.isWork(named: $0.stem, fraction: $0.subsecond ?? "", of: photo.stem, fraction: photo.subsecond ?? "") }.map(\.photoID)
-            }.filter { seen.insert($0).inserted }
+            return photos.flatMap { madeFrom[$0.id] ?? [] }.map(\.photoID).filter { seen.insert($0).inserted }
         }
         func workIDs(_ groups: [OriginalGroup]) -> [UUID] { workIDs(of: groups.flatMap(\.photos)) }
+        // The others stand by themselves, each under the species it was named as.
+        let lone = (madeFrom[nil] ?? []).sorted(by: OutingWork.earlier)
+        var loneIn: [String: [UUID]] = [:], loneTaxa: [Int: TaxonFields] = [:]
+        for work in lone {
+            for named in work.species {
+                let wanted = label(code: named.ebirdCode, name: named.taxon.scientificName), row: String
+                if let item = byTaxon[named.taxonID] ?? wanted.flatMap({ listed[$0.index] }) { row = "list:" + item.id }
+                else if let wanted { row = "photo:" + wanted.ebirdCode; matched[wanted.index, default: []] += []; loneTaxa[wanted.index] = named.taxon }
+                else { row = "taxon:" + named.taxonID.uuidString; elsewhere[named.taxonID, default: (named.taxon, [])].1 += [] }
+                loneIn[row, default: []].append(work.photoID)
+            }
+        }
         // What still needs a look comes first.
         func sorted(_ groups: [OriginalGroup]) -> [OriginalGroup] {
             groups.sorted { a, b in (a.decision == nil ? 1 : 0, a.suggestion?.score ?? 0, b.id) > (b.decision == nil ? 1 : 0, b.suggestion?.score ?? 0, a.id) }
@@ -127,14 +163,21 @@ public struct OutingReview: Equatable, Sendable {
         let listedIDs = Dictionary(listed.map { ($0.value.id, $0.key) }, uniquingKeysWith: { a, _ in a })
         var rows = species.map { item -> OutingSpeciesRow in
             let index = listedIDs[item.id], groups = sorted((index.flatMap { matched[$0] } ?? []) + (listOnlyDecided[item.id] ?? []))
-            return OutingSpeciesRow(id: "list:" + item.id, species: item, label: index.map { labels[$0] }, decidedTaxon: nil, groups: groups, workIDs: workIDs(groups))
+            return OutingSpeciesRow(id: "list:" + item.id, species: item, label: index.map { labels[$0] }, decidedTaxon: nil, groups: groups, workIDs: workIDs(groups), loneWorkIDs: loneIn["list:" + item.id] ?? [])
         }
         rows += matched.filter { listed[$0.key] == nil }.map { index, groups in
-            OutingSpeciesRow(id: "photo:" + labels[index].ebirdCode, species: nil, label: labels[index], decidedTaxon: groups.lazy.compactMap { $0.decision?.taxon }.first, groups: sorted(groups), workIDs: workIDs(groups))
+            OutingSpeciesRow(id: "photo:" + labels[index].ebirdCode, species: nil, label: labels[index], decidedTaxon: groups.lazy.compactMap { $0.decision?.taxon }.first ?? loneTaxa[index], groups: sorted(groups), workIDs: workIDs(groups),
+                             loneWorkIDs: loneIn["photo:" + labels[index].ebirdCode] ?? [])
         }
-        rows += elsewhere.map { id, value in OutingSpeciesRow(id: "taxon:" + id.uuidString, species: nil, label: nil, decidedTaxon: value.0, groups: sorted(value.1), workIDs: workIDs(value.1)) }
-        rows.sort { a, b in (a.photoCount, a.label?.scientificName ?? a.species?.scientificName ?? "") > (b.photoCount, b.label?.scientificName ?? b.species?.scientificName ?? "") }
+        rows += elsewhere.map { id, value in OutingSpeciesRow(id: "taxon:" + id.uuidString, species: nil, label: nil, decidedTaxon: value.0, groups: sorted(value.1), workIDs: workIDs(value.1), loneWorkIDs: loneIn["taxon:" + id.uuidString] ?? []) }
+        // Most photos first, then those only finished photos show, most of them first; as many (or none), in the checklist's
+        // order, and what is not on it after, by name.
+        let places = Dictionary(species.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
+        func place(_ row: OutingSpeciesRow) -> (Int, Int, Int, String) {
+            (-row.photoCount, row.photoCount == 0 ? -row.loneWorkIDs.count : 0, row.species.flatMap { places[$0.id] } ?? .max, row.label?.scientificName ?? row.species?.scientificName ?? row.decidedTaxon?.scientificName ?? "")
+        }
+        rows.sort { place($0) < place($1) }
         let allWorks = Set(workIDs(of: photos))
-        return OutingReview(rows: rows, undecided: undecided, notBirds: notBirds, pending: pending, workIDs: allWorks, identifications: seen, decidedPhotoCount: decidedPhotos)
+        return OutingReview(rows: rows, undecided: undecided, notBirds: notBirds, pending: pending, workIDs: allWorks, loneWorks: lone, identifications: seen, decidedPhotoCount: decidedPhotos)
     }
 }

@@ -15,7 +15,7 @@ struct OrganizeIdentifyPane: View {
                let photo = model.activePhotos.first(where: { $0.id == id }) {
                 OrganizeIdentifyInspector(photo: photo, chosen: chosen)
             } else if !model.activePhotos.isEmpty {
-                AtlasInspectorEmpty(icon: "photo", title: "未选择照片", message: "单击一张照片，在此指定物种\n按住 ⌘ 或 ⇧ 可多选，一并指定")
+                AtlasInspectorEmpty(icon: "photo", title: L("未选择照片"), message: L("单击一张照片，在此指定物种\n按住 ⌘ 或 ⇧ 可多选，一并指定"))
                     .containerRelativeFrame(.vertical)
             }
         }
@@ -31,27 +31,28 @@ struct OrganizeDaySpecies: Identifiable, Equatable {
     let scientificName: String
     let taxonID: UUID?
     let ebirdCode: String?
-    let count: Int64?
-    let uncounted: Bool
-    /// eBird's X is a species seen but not counted.
-    var countText: String { count.map { String($0) + (uncounted ? "+" : "") } ?? (uncounted ? "未计数" : "") }
 
-    /// The species of these outings, each once, the most numerous first.
+    /// The species of these outings, each once, in eBird's order, which each outing's own have already: one the outings
+    /// before it lack goes in after its neighbour there.
     static func merge(_ outings: [Outing], name: (OutingSpecies) -> String) -> [OrganizeDaySpecies] {
         var order: [String] = [], merged: [String: OrganizeDaySpecies] = [:]
-        for species in outings.flatMap(\.species) {
-            let key = species.ebirdCode ?? species.scientificName.lowercased()
-            if let known = merged[key] {
-                let count: Int64? = switch (known.count, species.count) { case (nil, nil): nil; case let (a, b): (a ?? 0) + (b ?? 0) }
-                merged[key] = OrganizeDaySpecies(id: key, name: known.name, scientificName: known.scientificName, taxonID: known.taxonID ?? species.taxonID,
-                                                 ebirdCode: known.ebirdCode, count: count, uncounted: known.uncounted || species.hasUncounted)
-            } else {
-                order.append(key)
-                merged[key] = OrganizeDaySpecies(id: key, name: name(species), scientificName: species.scientificName, taxonID: species.taxonID,
-                                                 ebirdCode: species.ebirdCode, count: species.count, uncounted: species.hasUncounted)
+        for outing in outings {
+            var next = 0
+            // A name eBird counts as no species ("Anas sp.") is none to choose.
+            for species in outing.species where species.uncountedAs == nil {
+                let key = species.ebirdCode ?? species.scientificName.lowercased()
+                if let known = merged[key] {
+                    if known.taxonID == nil, species.taxonID != nil {
+                        merged[key] = OrganizeDaySpecies(id: key, name: known.name, scientificName: known.scientificName, taxonID: species.taxonID, ebirdCode: known.ebirdCode)
+                    }
+                    next = (order.firstIndex(of: key) ?? next) + 1
+                } else {
+                    order.insert(key, at: next); next += 1
+                    merged[key] = OrganizeDaySpecies(id: key, name: name(species), scientificName: species.scientificName, taxonID: species.taxonID, ebirdCode: species.ebirdCode)
+                }
             }
         }
-        return order.compactMap { merged[$0] }.sorted { ($0.count ?? 0, $1.name) > ($1.count ?? 0, $0.name) }
+        return order.compactMap { merged[$0] }
     }
 }
 
@@ -72,9 +73,12 @@ struct OrganizeIdentifyInspector: View {
     @State private var readings: [UUID: OrganizeReading] = [:]
     @State private var taxa: [Taxon] = []
     @State private var search = ""
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var detailsShown = false
     @State private var working = false
     @State private var error: String?
+    /// eBird's table is being fetched before the first species can be named.
+    @State private var fetching = false
     /// The work as the library has it, for its species: a work already named (the list keeps it until 整理 is left) shows
     /// its name, not 未标物种.
     @State private var detail: PhotoDetail?
@@ -138,7 +142,7 @@ struct OrganizeIdentifyInspector: View {
         }
         .onChange(of: photo.id) { _, _ in search = ""; error = nil }
         // 1–3 name the work as a suggestion, 0 marks it 非鸟类 — as on the outings desk. Typing in any field is left alone.
-        .background(OrganizeDigitKeys { digit in
+        .background(SpeciesDigitKeys { digit in
             if digit == 0 { markNonBird(); return true }
             guard !several, !probablyNotBird, digit <= suggestions.count else { return false }
             assign(label: suggestions[digit - 1].label); return true
@@ -150,8 +154,8 @@ struct OrganizeIdentifyInspector: View {
     @ViewBuilder private var header: some View {
         if several {
             VStack(alignment: .leading, spacing: 4) {
-                Text("已选 \(chosen) 张照片").font(AtlasStyle.Scale.section).monospacedDigit()
-                Text("下方所选物种或“非鸟类”将一并用于全部所选照片").font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
+                Text(L("已选 \(chosen) 张照片")).font(AtlasStyle.Scale.section).monospacedDigit()
+                Text(L("所选物种将用于全部所选照片")).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
                     .fixedSize(horizontal: false, vertical: true)
             }
         } else {
@@ -175,7 +179,7 @@ struct OrganizeIdentifyInspector: View {
         case .one(let outing):
             return AtlasTypesetting.text(locationNameParts(outing.placeName).primary, region: outing.regionCode)
         case .several(let list):
-            return Text.run(list.map { AtlasTypesetting.text(locationNameParts($0.placeName).primary, region: $0.regionCode) }, separator: " 或 ")
+            return Text.run(list.map { AtlasTypesetting.text(locationNameParts($0.placeName).primary, region: $0.regionCode) }, separator: L(" 或 "))
         case .none: return nil
         }
     }
@@ -184,30 +188,30 @@ struct OrganizeIdentifyInspector: View {
 
     private var suggestionSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            sectionTitle("识别建议")
+            SpeciesSectionTitle(text: L("识别建议"))
             switch reading {
             case .none, .reading?:
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text("正在识别…").font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
+                    Text(L("正在识别…")).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
                 }
                 .frame(height: 36)
             case .noModel?:
-                note("未安装识鸟模型，请搜索物种或从当天清单中选择。")
+                note(L("未安装识鸟模型，请搜索物种或从当天清单中选择。"))
             case .failed?:
-                note("无法读取此照片，请搜索物种或从当天清单中选择。")
+                note(L("无法读取此照片，请搜索物种或从当天清单中选择。"))
             case .done?:
                 if probablyNotBird {
                     // In place of the suggestions: the model's doubt, with 非鸟类 just under it.
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         AtlasIcon(symbol: "exclamationmark.triangle", size: 12).foregroundStyle(AtlasStyle.Palette.amberText)
-                        Text("画面中可能没有鸟。若为风景、足迹等，请标为非鸟类；若确有鸟，请搜索物种。")
+                        Text(L("画面中可能没有鸟。可标为非鸟类，或搜索物种。"))
                             .font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.ink).fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(12).frame(maxWidth: .infinity, alignment: .leading)
                     .background(AtlasStyle.Palette.amber.opacity(0.12), in: .rect(cornerRadius: AtlasStyle.Radius.control))
                 } else if suggestions.isEmpty {
-                    note("无可用的建议，请搜索物种或从当天清单中选择。")
+                    note(L("无可用的建议，请搜索物种或从当天清单中选择。"))
                 } else {
                     VStack(spacing: 2) {
                         ForEach(Array(suggestions.enumerated()), id: \.element.id) { index, candidate in suggestionRow(index + 1, candidate) }
@@ -218,47 +222,17 @@ struct OrganizeIdentifyInspector: View {
         }
     }
 
-    /// A suggestion: its key, name, whether that day's checklist has it, the likelihood, and a thin bar (blue when on the
-    /// checklist) — as on the outings desk.
     private func suggestionRow(_ number: Int, _ candidate: BirdCandidate) -> some View {
-        let title = labelName(candidate.label)
-        return Button { assign(label: candidate.label) } label: {
-            HStack(spacing: 10) {
-                keycap(String(number))
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        AtlasTypesetting.text(title).font(AtlasStyle.Scale.body.weight(.medium)).lineLimit(1)
-                        if candidate.recordedOnOuting {
-                            Text("清单有").font(AtlasStyle.Scale.label.weight(.semibold)).foregroundStyle(AtlasStyle.Palette.blue).fixedSize()
-                        } else if candidate.regionWeight < 1 {
-                            Text("本地罕见").font(AtlasStyle.Scale.label).foregroundStyle(AtlasStyle.Palette.amberText).fixedSize()
-                        }
-                        Spacer(minLength: 4)
-                        Text(candidate.score < 0.01 ? "<1%" : "\(Int((candidate.score * 100).rounded()))%")
-                            .font(AtlasStyle.Scale.supporting).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft).fixedSize()
-                    }
-                    Capsule().fill(AtlasStyle.Palette.ink.opacity(0.08)).frame(height: 3)
-                        .overlay(alignment: .leading) {
-                            GeometryReader { proxy in
-                                Capsule().fill(candidate.recordedOnOuting ? AtlasStyle.Palette.blue : AtlasStyle.Palette.soft)
-                                    .frame(width: max(3, proxy.size.width * candidate.score))
-                            }
-                        }
-                }
-            }
-            .padding(.horizontal, 8).padding(.vertical, 6).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
-        }
-        .buttonStyle(AtlasButtonStyle(kind: .row))
-        .atlasTooltip(title + "  " + candidate.label.scientificName + "（按 \(number) 指定）")
-        .accessibilityIdentifier("organize.identify.suggestion.\(number)")
+        SpeciesSuggestionRow(number: number, candidate: candidate, title: labelName(candidate.label)) { assign(label: candidate.label) }
+            .accessibilityIdentifier("organize.identify.suggestion.\(number)")
     }
 
     /// Plain while the model sees a bird; amber and filled when it doubts there is one.
     private var nonBirdButton: some View {
         Button { markNonBird() } label: {
             HStack(spacing: 8) {
-                keycap("0")
-                Text(several ? "全部标为非鸟类" : "标为非鸟类").lineLimit(1)
+                SpeciesKeycap(key: "0")
+                Text(several ? L("全部标为非鸟类") : L("标为非鸟类")).lineLimit(1)
                 Spacer(minLength: 0)
             }
             .font(AtlasStyle.Scale.body.weight(probablyNotBird ? .semibold : .regular))
@@ -267,8 +241,7 @@ struct OrganizeIdentifyInspector: View {
             .background(probablyNotBird ? AtlasStyle.Palette.amber.opacity(0.14) : AtlasStyle.Palette.raised, in: .rect(cornerRadius: AtlasStyle.Radius.control))
             .contentShape(.rect)
         }
-        .buttonStyle(.plain).atlasHover(radius: 8)
-        .atlasTooltip("风景、飞机、足迹等不含鸟的成片：不再列入待鉴定成片，可撤销（按 0）")
+        .buttonStyle(.plain).atlasHover()
         .accessibilityIdentifier("organize.identify.nonBird")
     }
 
@@ -276,19 +249,10 @@ struct OrganizeIdentifyInspector: View {
 
     private var searchAndChecklist: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                AtlasIcon(symbol: "magnifyingglass", size: 12).foregroundStyle(AtlasStyle.Palette.faint)
-                TextField("搜索中文、英文或学名", text: $search).textFieldStyle(.plain).font(AtlasStyle.Scale.body)
-                    .onSubmit { submitSearch() }
-                    .accessibilityIdentifier("organize.identify.search")
-                if !search.isEmpty {
-                    Button { search = "" } label: { AtlasIcon(symbol: "xmark.circle.fill", size: 12).foregroundStyle(AtlasStyle.Palette.faint) }
-                        .buttonStyle(.plain).accessibilityLabel("清除")
-                }
-            }
-            .padding(.horizontal, 10).frame(height: 30).background(AtlasStyle.Palette.raised, in: .rect(cornerRadius: AtlasStyle.Radius.control))
+            SpeciesSearchField(text: $search) { submitSearch() }.accessibilityIdentifier("organize.identify.search")
+            if fetching { Text(L("正在取得 eBird 分类表…")).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft) }
             if let error {
-                Text(error).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.amberText).fixedSize(horizontal: false, vertical: true)
+                Text(error).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.red).fixedSize(horizontal: false, vertical: true)
             }
             if !search.trimmingCharacters(in: .whitespaces).isEmpty {
                 searchResults
@@ -301,14 +265,14 @@ struct OrganizeIdentifyInspector: View {
     @ViewBuilder private var searchResults: some View {
         let labels = labelResults, library = labels.isEmpty ? libraryResults : []
         if labels.isEmpty && library.isEmpty {
-            note("无匹配的物种。")
+            note(L("无匹配的物种。"))
         } else {
             VStack(spacing: 2) {
                 ForEach(labels, id: \.ebirdCode) { label in
-                    choiceRow(title: labelName(label), subtitle: label.scientificName, trailing: nil, id: "label." + label.ebirdCode) { assign(label: label) }
+                    choiceRow(title: labelName(label), subtitle: label.scientificName, id: "label." + label.ebirdCode) { assign(label: label) }
                 }
                 ForEach(library, id: \.id) { taxon in
-                    choiceRow(title: names.taxon(taxon.fields), subtitle: taxon.fields.scientificName, trailing: nil, id: "taxon." + taxon.id.uuidString) {
+                    choiceRow(title: names.taxon(taxon.fields), subtitle: taxon.fields.scientificName, id: "taxon." + taxon.id.uuidString) {
                         assign(taxonID: taxon.id)
                     }
                 }
@@ -320,20 +284,20 @@ struct OrganizeIdentifyInspector: View {
     @ViewBuilder private var checklist: some View {
         let items = daySpecies
         VStack(alignment: .leading, spacing: 6) {
-            sectionTitle("当天清单", count: items.isEmpty ? nil : "\(items.count) 种")
+            SpeciesSectionTitle(text: L("当天清单"), count: items.isEmpty ? nil : L("\(items.count) 种"))
             if items.isEmpty {
-                note(outings.isEmpty ? "当天无出行记录，请搜索物种。" : "当天清单无物种记录，请搜索物种。")
+                note(outings.isEmpty ? L("当天无出行记录，请搜索物种。") : L("当天清单无物种记录，请搜索物种。"))
             } else {
                 VStack(spacing: 2) {
                     ForEach(items) { item in
                         let label = item.ebirdCode.flatMap { code in model.outingsModel.labels.first { $0.ebirdCode == code } }
                         let usable = item.taxonID != nil || label != nil
-                        choiceRow(title: item.name, subtitle: nil, trailing: item.countText, id: "day." + item.id) {
+                        choiceRow(title: item.name, subtitle: nil, id: "day." + item.id) {
                             if let id = item.taxonID { assign(taxonID: id) } else if let label { assign(label: label) }
                         }
                         .disabled(!usable)
                         .opacity(usable ? 1 : 0.45)
-                        .atlasTooltip(usable ? item.name + "  " + item.scientificName : "此名称尚未对照到物种，请先在“名称待对照”中确认")
+                        .atlasTooltip(usable ? "" : L("此名称尚未对照到物种，请先在“名称待对照”中确认"))
                     }
                 }
                 .padding(.horizontal, -8)
@@ -347,69 +311,45 @@ struct OrganizeIdentifyInspector: View {
         model.snapshot?.cameras.first { $0.id == photo.fields.cameraDeviceID }?.displayName ?? PhotoCaptureSummary(json: photo.fields.exifJSON).camera
     }
     private var details: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Button { detailsShown.toggle() } label: {
+        VStack(alignment: .leading, spacing: 0) {
+            Button { withAnimation(AtlasStyle.Motion.curve(AtlasStyle.Motion.unfold, reduceMotion: reduceMotion)) { detailsShown.toggle() } } label: {
                 HStack(spacing: 6) {
                     AtlasIcon(symbol: "chevron.right", size: 10).rotationEffect(.degrees(detailsShown ? 90 : 0))
                         .foregroundStyle(AtlasStyle.Palette.faint)
-                    Text("拍摄参数").font(AtlasStyle.Scale.supporting.weight(.medium)).foregroundStyle(AtlasStyle.Palette.soft)
+                    Text(L("拍摄参数")).font(AtlasStyle.Scale.supporting.weight(.medium)).foregroundStyle(AtlasStyle.Palette.soft)
                     Spacer(minLength: 6)
                     if !detailsShown, let camera {
                         Text(camera).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.faint).lineLimit(1)
                     }
                 }
-                .contentShape(.rect)
+                .atlasTextHover()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("organize.identify.details")
-            if detailsShown {
-                PhotoCameraCard(photo: photo)
-                Button { Task { await model.revealPhoto(photo.id) } } label: {
-                    HStack(spacing: 6) { AtlasIcon(symbol: "folder", size: 12); Text("在 Finder 中显示").lineLimit(1) }
-                        .font(AtlasStyle.Scale.supporting.weight(.medium)).foregroundStyle(AtlasStyle.Palette.soft)
-                        .frame(maxWidth: .infinity).frame(height: 32)
-                        .background(AtlasStyle.Palette.raised, in: .rect(cornerRadius: AtlasStyle.Radius.control)).contentShape(.rect)
+            AtlasDrawer(open: detailsShown, gap: 10) {
+                VStack(alignment: .leading, spacing: 10) {
+                    PhotoCameraCard(photo: photo)
+                    Button { Task { await model.revealPhoto(photo.id) } } label: {
+                        HStack(spacing: 6) { AtlasIcon(symbol: "folder", size: 12); Text(L("在 Finder 中显示")).lineLimit(1) }
+                            .font(AtlasStyle.Scale.supporting.weight(.medium)).foregroundStyle(AtlasStyle.Palette.soft)
+                            .frame(maxWidth: .infinity).frame(height: 32)
+                            .background(AtlasStyle.Palette.raised, in: .rect(cornerRadius: AtlasStyle.Radius.control)).contentShape(.rect)
+                    }
+                    .buttonStyle(.plain).atlasHover()
                 }
-                .buttonStyle(.plain).atlasHover(radius: 8)
             }
         }
     }
 
     // MARK: Pieces
 
-    private func sectionTitle(_ text: String, count: String? = nil) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(text).font(AtlasStyle.Scale.body.weight(.semibold))
-            if let count { Text(count).font(AtlasStyle.Scale.supporting).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft) }
-        }
-    }
     private func note(_ text: String) -> some View {
         Text(text).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).fixedSize(horizontal: false, vertical: true)
     }
     /// The hairline between the inspector's parts, run to its edges.
     private var hairline: some View { Rectangle().fill(AtlasStyle.Palette.ink.opacity(0.08)).frame(height: 1).padding(.horizontal, -20) }
-    private func keycap(_ key: String) -> some View {
-        Text(key).font(AtlasStyle.Scale.keycap).foregroundStyle(AtlasStyle.Palette.soft)
-            .frame(minWidth: 18).padding(.horizontal, 4).padding(.vertical, 2)
-            .background(AtlasStyle.Palette.raised, in: .rect(cornerRadius: AtlasStyle.Radius.photo))
-            .overlay { RoundedRectangle(cornerRadius: AtlasStyle.Radius.photo).strokeBorder(AtlasStyle.Palette.ink.opacity(0.12), lineWidth: 0.5) }
-    }
-    private func choiceRow(title: String, subtitle: String?, trailing: String?, id: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 1) {
-                    AtlasTypesetting.text(title).font(AtlasStyle.Scale.body).lineLimit(1)
-                    if let subtitle { AtlasTypesetting.text(subtitle).font(AtlasStyle.Scale.supporting).italic().foregroundStyle(AtlasStyle.Palette.soft).lineLimit(1) }
-                }
-                Spacer(minLength: 4)
-                if let trailing, !trailing.isEmpty {
-                    Text(trailing).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).monospacedDigit().fixedSize()
-                }
-            }
-            .padding(.horizontal, 8).padding(.vertical, 5).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
-        }
-        .buttonStyle(AtlasButtonStyle(kind: .row))
-        .accessibilityIdentifier("organize.identify.choice." + id)
+    private func choiceRow(title: String, subtitle: String?, id: String, action: @escaping () -> Void) -> some View {
+        SpeciesChoiceRow(title: title, subtitle: subtitle, action: action).accessibilityIdentifier("organize.identify.choice." + id)
     }
 
     // MARK: Names
@@ -458,7 +398,7 @@ struct OrganizeIdentifyInspector: View {
         if let id = daySpecies.first(where: { $0.ebirdCode == label.ebirdCode })?.taxonID ?? libraryTaxon(scientific: label.scientificName)?.id {
             assign(taxonID: id); return
         }
-        run { let id = try await model.workspace.library().birdTaxon(for: label); try await name(id) }
+        run { let id = try await model.withEBirdReference(fetching: { fetching = true }) { try await model.workspace.library().birdTaxon(for: label) }; try await name(id) }
     }
     private func assign(taxonID: UUID) { run { try await name(taxonID) } }
 
@@ -482,7 +422,7 @@ struct OrganizeIdentifyInspector: View {
         working = true; error = nil
         Task {
             do { try await operation(); search = "" } catch { self.error = model.describe(error) }
-            working = false
+            working = false; fetching = false
         }
     }
     private func advance(to next: UUID?) {
@@ -498,41 +438,13 @@ struct OrganizeIdentifyInspector: View {
     }
 }
 
-/// Number keys for 整理's inspector while it is on screen. A key typed into a text field, or held with ⌘, ⌥ or ⌃, goes on as
-/// usual; a key the handler does not use goes on too.
-private struct OrganizeDigitKeys: NSViewRepresentable {
-    let handle: (Int) -> Bool
-    func makeCoordinator() -> Coordinator { Coordinator() }
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView(), coordinator = context.coordinator
-        coordinator.handle = handle
-        coordinator.monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak view, weak coordinator] event in
-            guard let view, let window = view.window, event.window === window, !PageTourWindowLayer.covers(window), let coordinator,
-                  event.modifierFlags.intersection([.command, .option, .control]).isEmpty,
-                  !(window.firstResponder is NSText), let characters = event.charactersIgnoringModifiers,
-                  characters.count == 1, let digit = Int(characters), (0...3).contains(digit) else { return event }
-            return coordinator.handle?(digit) == true ? nil : event
-        }
-        return view
-    }
-    func updateNSView(_ view: NSView, context: Context) { context.coordinator.handle = handle }
-    static func dismantleNSView(_ view: NSView, coordinator: Coordinator) {
-        if let monitor = coordinator.monitor { NSEvent.removeMonitor(monitor) }
-        coordinator.monitor = nil
-    }
-    final class Coordinator {
-        var monitor: Any?
-        var handle: ((Int) -> Bool)?
-    }
-}
-
 /// Finding a library species by what a person types.
 enum TaxonSearch {
     /// A species is found by any of its names: Chinese, Japanese, English or scientific.
     static func matches(_ fields: TaxonFields, _ search: String) -> Bool {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         return !query.isEmpty && [fields.chineseName, fields.japaneseName, fields.englishName, fields.scientificName]
-            .contains { $0?.localizedCaseInsensitiveContains(query) == true }
+            .contains { PinyinName.found(query, in: $0) }
     }
     static let limit = 8
     static func matches(_ taxa: [Taxon], _ search: String) -> [Taxon] {

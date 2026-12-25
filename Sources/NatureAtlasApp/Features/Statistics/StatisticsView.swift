@@ -67,7 +67,9 @@ private struct StatisticsPage: View {
             } else if cards.isEmpty, model.isEnrichingAfterImport {
                 NamesArrivingView()
             } else if cards.isEmpty {
-                BrowseEmptyState(title: "尚未收录物种", symbol: "chart.bar", message: "导入 eBird 清单，或在出行中确认照片。") { EmptyView() }
+                BrowseEmptyState(title: L("尚无可统计的记录"), symbol: "chart.bar", message: L("导入 eBird 清单，或鉴定成片。")) {
+                    Button(L("导入 eBird 清单")) { Task { await model.chooseObservationCSV() } }.buttonStyle(AtlasTintedButtonStyle(role: .main)).disabled(model.isBusy)
+                }
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: AtlasStyle.Spacing.section) {
@@ -77,25 +79,26 @@ private struct StatisticsPage: View {
                         HStack(alignment: .top, spacing: AtlasStyle.Spacing.section) {
                             // Folded, both lists show as many rows as the window leaves and stand equally tall; unfolded,
                             // they keep that height and scroll inside, so the page stays one screen however long they get.
+                            // One that has fewer rows than that ends with its last.
                             let groups = regionGroups, families = familyRows, fit = layout.rows
                             let foldedRegions = regionRows(groups, fitting: fit), foldedFamilies = Array(families.prefix(fit))
                             let height = CGFloat(max(foldedRegions.count, foldedFamilies.count)) * StatisticsBarRow.height
                             let regionTotal = groups.reduce(0) { $0 + 1 + $1.provinces.count }
                             // Unfolding never shows less than before: countries whose provinces were showing start open.
-                            breakdown("按地区", folded: foldedRegions, total: regionTotal, expanded: $allRegions, height: height,
+                            breakdown(L("按地区"), folded: foldedRegions, total: regionTotal, expanded: $allRegions, height: height,
                                       top: groups.map(\.country.count).max() ?? 1, identifier: "statistics.regions",
                                       onExpand: { openCountries = Set(foldedRegions.filter(\.indented).compactMap { $0.id.split(separator: "-").first.map(String.init) }) }) { top in
                                 ForEach(groups, id: \.country.id) { group in
                                     let open = openCountries.contains(group.country.id)
                                     StatisticsBarRow(row: group.country, top: top, disclosure: group.provinces.isEmpty ? .empty : open ? .open : .closed) {
-                                        withAnimation(AtlasStyle.Motion.curve(AtlasStyle.Motion.progress, reduceMotion: reduceMotion)) {
+                                        withAnimation(AtlasStyle.Motion.curve(AtlasStyle.Motion.unfold, reduceMotion: reduceMotion)) {
                                             if open { openCountries.remove(group.country.id) } else { openCountries.insert(group.country.id) }
                                         }
                                     }
-                                    if open { ForEach(group.provinces) { StatisticsBarRow(row: $0, top: top, disclosure: .empty) } }
+                                    AtlasDrawer(open: open) { VStack(spacing: 0) { ForEach(group.provinces) { StatisticsBarRow(row: $0, top: top, disclosure: .empty) } } }
                                 }
                             }
-                            breakdown("按科", folded: foldedFamilies, total: families.count, expanded: $allFamilies, height: height,
+                            breakdown(L("按科"), folded: foldedFamilies, total: families.count, expanded: $allFamilies, height: height,
                                       top: families.map(\.count).max() ?? 1, identifier: "statistics.families") { top in
                                 ForEach(families) { StatisticsBarRow(row: $0, top: top) }
                             }
@@ -116,10 +119,12 @@ private struct StatisticsPage: View {
     /// titles, spacing) are taken: the chart about 40 % (200–360), the lists the rest, at least four rows. The growth
     /// curve has the line that chooses its stretch under it, so the two together take a little more.
     private var layout: (chart: CGFloat, rows: Int) {
-        let fixed: CGFloat = 48 + (26 + 24) + (30 + 24) + (16 * 2 + 22 + 12) + (year == nil ? 20 : 12 + 16) + 24 + (26 + 12 + 12)
+        let fixed: CGFloat = 48 + (26 + 24) + (30 + 24) + (16 * 2 + 22 + 9) + (year == nil ? 20 : 12 + 16) + 24 + (22 + 12 + 12)
         let rest = max(0, pageHeight - fixed)
         let chart = year == nil ? min(400, max(230, (rest * 0.46).rounded(.down))) : min(360, max(200, (rest * 0.4).rounded(.down)))
-        return (chart, max(4, Int((rest - chart) / StatisticsBarRow.height)))
+        let rows = max(4, Int((rest - chart) / StatisticsBarRow.height))
+        // What is too little for another row goes to the chart, so the page ends as far from its foot as the others.
+        return (chart + max(0, rest - chart - CGFloat(rows) * StatisticsBarRow.height).rounded(.down), rows)
     }
 
     // MARK: Top
@@ -128,15 +133,17 @@ private struct StatisticsPage: View {
     private var yearPills: some View {
         let years = years, shown = years.count > 4 ? Array(years.prefix(3)) : years, older = Array(years.dropFirst(shown.count))
         return HStack(spacing: 6) {
-            StatisticsYearPill(title: "全部", selected: year == nil) { choose(nil) }
+            StatisticsYearPill(title: L("全部"), selected: year == nil) { choose(nil) }
             ForEach(shown, id: \.self) { value in StatisticsYearPill(title: value, selected: year == value) { choose(Int(value)) } }
             if !older.isEmpty {
                 let picked = year.flatMap { older.contains($0) ? $0 : nil }
-                StatisticsYearPill(title: (picked ?? "更多") + " ▾", selected: picked != nil) { earlierYears.toggle() }
+                StatisticsYearPill(title: picked ?? L("更多"), symbol: "chevron.down", selected: picked != nil) { earlierYears.toggle() }
                     .atlasFloatingMenu(isPresented: $earlierYears, width: 140) {
-                        VStack(spacing: AtlasChoiceMenuMetrics.rowSpacing) {
-                            ForEach(older, id: \.self) { value in
-                                AtlasMenuRow(title: value, selected: year == value) { earlierYears = false; choose(Int(value)) }
+                        AtlasMenuList {
+                            VStack(spacing: AtlasChoiceMenuMetrics.rowSpacing) {
+                                ForEach(older, id: \.self) { value in
+                                    AtlasMenuRow(title: value, selected: year == value) { earlierYears = false; choose(Int(value)) }
+                                }
                             }
                         }
                         .padding(AtlasPopoverStyle.inset)
@@ -152,17 +159,17 @@ private struct StatisticsPage: View {
     private var metrics: some View {
         let scoped = scoped, outings = outingYear
         return HStack(alignment: .firstTextBaseline, spacing: 22) {
-            metric(scoped.count, "种").accessibilityIdentifier("statistics.species")
-            if let year { metric(cards.filter { firstYear($0) == year }.count, "种新增").accessibilityIdentifier("statistics.new") }
-            metric(outings.outings, "次出行")
-            metric(outings.complete, "份完整清单")
-            metric(scoped.filter(browser.hasPicture).count, "种有照片")
-                .help(browser.worksCount(scoped) < scoped.filter(browser.hasPicture).count ? "其中 \(browser.worksCount(scoped)) 种有成片，其余只有鉴定过的原片" : "")
+            metric(scoped.count, L("种")).accessibilityIdentifier("statistics.species")
+            if let year { metric(cards.filter { firstYear($0) == year }.count, L("种新增")).accessibilityIdentifier("statistics.new") }
+            metric(outings.outings, L("次出行", as: outings.outings == 1 ? "one" : nil))
+            metric(outings.complete, L("份完整清单", as: outings.complete == 1 ? "one" : nil))
+            metric(scoped.filter(browser.hasPicture).count, L("种有照片"))
+                .help(browser.worksCount(scoped) < scoped.filter(browser.hasPicture).count ? L("其中 \(browser.worksCount(scoped)) 种有成片，其余仅有原片") : "")
         }
     }
     private func metric(_ value: Int, _ unit: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
-            Text(value.formatted(.number.grouping(.never))).font(AtlasStyle.Scale.metric).contentTransition(.numericText())
+            Text(value.grouped).font(AtlasStyle.Scale.metric).contentTransition(.numericText())
             Text(unit).font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.soft)
         }.accessibilityElement(children: .combine)
     }
@@ -183,12 +190,11 @@ private struct StatisticsPage: View {
         }
         .padding(16).background(AtlasStyle.Palette.card, in: .rect(cornerRadius: AtlasStyle.Radius.card))
     }
-    private static let day: DateFormatter = { let f = DateFormatter(); f.calendar = Calendar(identifier: .gregorian); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"; return f }()
     /// The life list climbing species by species, over a stretch of time chosen on the line under it (`GrowthCurve`).
     private var cumulative: some View {
-        let dates = cards.compactMap { $0.firstDate.flatMap { Self.day.date(from: String($0.prefix(10))) } }.sorted()
+        let dates = cards.compactMap { $0.firstDate.flatMap(GrowthTimeline.day) }.sorted()
         let reached = LifeMilestones.reached(in: cards, personID: browser.numberingPerson?.id)
-        let marks = reached.compactMap { m in m.date.flatMap(Self.day.date(from:)).map { GrowthCurve.Mark(count: m.count, date: $0, name: browser.names(m.card.taxon, preference: preference).primary) } }
+        let marks = reached.compactMap { m in m.date.flatMap(GrowthTimeline.day).map { GrowthCurve.Mark(count: m.count, date: $0, name: browser.names(m.card.taxon, preference: preference).primary) } }
         return GrowthCurve(dates: dates, marks: marks, next: LifeMilestones.next(after: dates.count), height: layout.chart,
                            storageKey: GrowthTimeline.key(library: model.snapshot?.manifest.libraryID, person: browser.personID))
     }
@@ -198,16 +204,16 @@ private struct StatisticsPage: View {
         let months = (1...12).map { month -> (label: String, seen: Int, new: Int) in
             let key = year + String(format: "-%02d", month)
             let seen = cards.filter { browser.sightings(of: $0)?.months.contains(key) == true || $0.firstDate?.hasPrefix(key) == true }.count
-            return ("\(month)月", seen, cards.filter { $0.firstDate?.hasPrefix(key) == true }.count)
+            return (L("\(month)月"), seen, cards.filter { $0.firstDate?.hasPrefix(key) == true }.count)
         }
-        sectionTitle("每月", "")
+        sectionTitle(L("每月"), "")
         let tallest = max(1, months.map(\.seen).max() ?? 1)
         Chart {
             ForEach(months, id: \.label) { month in
                 // One bar a month: the new species are part of those seen, so they fill the bar from its foot.
-                BarMark(x: .value("月", month.label), yStart: .value("种", 0), yEnd: .value("种", month.seen), width: .ratio(0.55))
+                BarMark(x: .value(L("月"), month.label), yStart: .value(L("种"), 0), yEnd: .value(L("种"), month.seen), width: .ratio(0.55))
                     .foregroundStyle(AtlasStyle.Palette.blue.opacity(0.32))
-                BarMark(x: .value("月", month.label), yStart: .value("种", 0), yEnd: .value("种", month.new), width: .ratio(0.55))
+                BarMark(x: .value(L("月"), month.label), yStart: .value(L("种"), 0), yEnd: .value(L("种"), month.new), width: .ratio(0.55))
                     .foregroundStyle(AtlasStyle.Palette.blue)
             }
         }
@@ -215,7 +221,7 @@ private struct StatisticsPage: View {
         // its next tick (42 became 60) only for some years.
         .chartYScale(domain: 0...max(4, Double(tallest) * 1.15))
         .chartXAxis { AxisMarks { _ in AxisValueLabel().foregroundStyle(AtlasStyle.Palette.soft) } }
-        .chartYAxis { AxisMarks(position: .trailing) { _ in AxisGridLine().foregroundStyle(AtlasStyle.Palette.faint.opacity(0.4)); AxisValueLabel().foregroundStyle(AtlasStyle.Palette.soft) } }
+        .chartYAxis { AxisMarks(position: .trailing) { _ in AxisGridLine().foregroundStyle(AtlasStyle.Palette.grid.opacity(0.4)); AxisValueLabel(format: IntegerFormatStyle<Int>.number.grouping(.never)).foregroundStyle(AtlasStyle.Palette.soft) } }
         .chartOverlay { proxy in
             GeometryReader { geometry in
                 if let pointer, let plotAnchor = proxy.plotFrame {
@@ -229,7 +235,7 @@ private struct StatisticsPage: View {
                             Rectangle().fill(AtlasStyle.Palette.card.opacity(0.62)).frame(width: band, height: plot.height)
                                 .position(x: plot.minX + band * (CGFloat(other) + 0.5), y: plot.midY)
                         }
-                        StatisticsTooltip(title: "\(year)年\(month.label)", lines: ["看到 \(month.seen) 种", "其中新增 \(month.new) 种"])
+                        StatisticsTooltip(title: L("\(year)年\(index + 1)月"), lines: [L("观察到 \(month.seen) 种"), L("其中新增 \(month.new) 种")])
                             .placed(above: CGPoint(x: plot.minX + band * (CGFloat(index) + 0.5), y: plot.minY + plot.height * (1 - CGFloat(Double(month.seen) / top))), in: plot)
                     }
                 }
@@ -239,8 +245,8 @@ private struct StatisticsPage: View {
         .onContinuousHover { phase in if case .active(let location) = phase { pointer = location } else { pointer = nil } }
         .frame(height: layout.chart)
         HStack(spacing: 14) {
-            legend(AtlasStyle.Palette.blue.opacity(0.32), "观察到的物种")
-            legend(AtlasStyle.Palette.blue, "其中新增")
+            legend(AtlasStyle.Palette.blue.opacity(0.32), L("观察到的物种"))
+            legend(AtlasStyle.Palette.blue, L("其中新增"))
         }
     }
     private func legend(_ color: Color, _ title: String) -> some View {
@@ -290,26 +296,29 @@ private struct StatisticsPage: View {
         let top = max(1, top)
         return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
-                sectionTitle(title, "")
+                Text(title).font(AtlasStyle.Scale.section)
                 Spacer(minLength: 8)
                 if total > folded.count || expanded.wrappedValue {
-                    Button(expanded.wrappedValue ? "收起" : "全部 \(total) 项") {
+                    Button(expanded.wrappedValue ? L("收起") : L("全部 \(total) 项")) {
                         if !expanded.wrappedValue { onExpand() }
-                        withAnimation(AtlasStyle.Motion.curve(AtlasStyle.Motion.progress, reduceMotion: reduceMotion)) { expanded.wrappedValue.toggle() }
-                    }.buttonStyle(AtlasTintedButtonStyle(tint: AtlasStyle.Palette.blue, symbol: expanded.wrappedValue ? "chevron.up" : "chevron.down"))
+                        // In the same height, the same rows first: faded into each other they dimmed for a moment.
+                        expanded.wrappedValue.toggle()
+                    }.buttonStyle(AtlasTintedButtonStyle(symbol: expanded.wrappedValue ? "chevron.up" : "chevron.down"))
                 }
             }
+            // As tall with the button as without, so the two cards begin on one line.
+            .frame(height: 22)
             if folded.isEmpty {
-                Text("尚无可统计的记录。").font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.soft)
+                Text(L("尚无可统计的记录。")).font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.soft)
             } else {
                 Group {
                     if expanded.wrappedValue {
-                        StatisticsScrollingList { full(top) }
+                        AtlasScrollingList { full(top) }
                     } else {
                         VStack(spacing: 0) { ForEach(folded) { StatisticsBarRow(row: $0, top: top) } }.frame(maxHeight: .infinity, alignment: .top)
                     }
                 }
-                .frame(height: height)
+                .frame(height: total > folded.count || expanded.wrappedValue ? height : CGFloat(folded.count) * StatisticsBarRow.height)
                 .padding(6).background(AtlasStyle.Palette.card, in: .rect(cornerRadius: AtlasStyle.Radius.card))
             }
         }
@@ -344,8 +353,6 @@ extension View {
         alignmentGuide(.leading) { _ in 0 }
             .modifier(StatisticsTooltipPlacement(point: point, plot: plot))
     }
-}
-private extension View {
     /// A chart card centred over a point (the top of a month's bars), kept inside the plot sideways.
     func placed(above point: CGPoint, in plot: CGRect) -> some View { modifier(StatisticsTooltipAbove(point: point, plot: plot)) }
 }
@@ -383,7 +390,8 @@ struct StatisticsTooltip: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(title).font(AtlasStyle.Scale.body.weight(.semibold)).monospacedDigit().foregroundStyle(AtlasStyle.Palette.ink)
-            ForEach(lines, id: \.self) { Text($0).font(AtlasStyle.Scale.supporting).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft) }
+            // By place: by its words, a changed line was another one, and for a moment both stood there.
+            ForEach(Array(lines.enumerated()), id: \.offset) { Text($0.element).font(AtlasStyle.Scale.supporting).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft) }
         }
         .padding(.horizontal, 12).padding(.vertical, 9)
         .background(AtlasStyle.Palette.content, in: .rect(cornerRadius: AtlasStyle.Radius.control))
@@ -395,16 +403,21 @@ struct StatisticsTooltip: View {
 
 private struct StatisticsYearPill: View {
     let title: String
+    var symbol: String? = nil
     let selected: Bool
     let action: () -> Void
     @State private var hovered = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         Button(action: action) {
-            Text(title).font(AtlasStyle.Scale.supporting.weight(.semibold)).monospacedDigit()
+            HStack(spacing: 4) {
+                Text(title)
+                if let symbol { AtlasIcon(symbol: symbol, size: 10) }
+            }
+                .font(AtlasStyle.Scale.supporting.weight(.semibold)).monospacedDigit()
                 .foregroundStyle(selected ? AtlasStyle.Palette.blue : AtlasStyle.Palette.soft)
                 .padding(.horizontal, 12).frame(height: 26)
-                .background(selected ? AtlasStyle.Palette.selectedFill : AtlasStyle.Palette.soft.opacity(hovered ? 0.16 : 0.10), in: .capsule)
+                .background(selected ? AtlasStyle.Palette.selectedFill : AtlasStyle.Palette.ink.opacity(hovered ? AtlasStyle.Fill.hover : AtlasStyle.Fill.rest), in: .capsule)
                 .contentShape(.capsule)
         }
         .buttonStyle(.plain)
@@ -422,64 +435,21 @@ private struct StatisticsRow: Identifiable {
     let open: () -> Void
 }
 
-/// An unfolded list scrolling inside its card. Until its end is in view, the bottom fades into the card and a small
-/// line says there is more below (macOS hides scroll bars until one scrolls, so the list would otherwise look unchanged).
-/// A list that scrolls inside a fixed height, saying how many rows are still below; the statistics' lists and the
-/// species page's sightings use it.
-struct StatisticsScrollingList<Content: View>: View {
-    private static var space: String { "statistics.list" }
-    var rowHeight: CGFloat = 34
-    var unit = "项"
-    @ViewBuilder let content: () -> Content
-    /// The list's visible height, and where its last line sits in it; the end is in view once that line is inside.
-    @State private var viewport: CGFloat = 0
-    @State private var endY: CGFloat = .infinity
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private var atEnd: Bool { endY <= viewport + 1 }
-    /// Rows still below the visible part, counted as the list scrolls.
-    private var remaining: Int { endY.isFinite ? max(1, Int(((endY - viewport) / rowHeight).rounded(.up))) : 1 }
-    var body: some View {
-        ScrollView {
-            VStack(spacing: 0) {
-                content()
-                Color.clear.frame(height: 1)
-                    .onGeometryChange(for: CGFloat.self) { [space = Self.space] in $0.frame(in: .named(space)).minY } action: { endY = $0 }
-            }
-        }
-        .coordinateSpace(name: Self.space)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewport = $0 }
-        .scrollIndicators(.automatic)
-        .overlay(alignment: .bottom) {
-            if !atEnd {
-                VStack(spacing: 0) {
-                    LinearGradient(colors: [AtlasStyle.Palette.card.opacity(0), AtlasStyle.Palette.card], startPoint: .top, endPoint: .bottom).frame(height: 28)
-                    HStack(spacing: 5) {
-                        AtlasIcon(symbol: "chevron.down", size: 10)
-                        Text("向下滚动，还有 \(remaining) \(unit)")
-                    }
-                    .font(AtlasStyle.Scale.supporting.weight(.medium)).foregroundStyle(AtlasStyle.Palette.soft)
-                    .frame(maxWidth: .infinity).frame(height: 24).background(AtlasStyle.Palette.card)
-                }
-                .allowsHitTesting(false).transition(.opacity)
-            }
-        }
-        .animation(AtlasStyle.Motion.curve(AtlasStyle.Motion.change, reduceMotion: reduceMotion), value: atEnd)
-    }
-}
-
 /// In the full list of places: a country with provinces has an arrow before its name that unfolds them; other rows keep
 /// the arrow's room so the names line up.
 enum StatisticsDisclosure { case none, empty, closed, open }
 
-/// A place or family with a bar for its species, shaded like the outings map (deeper blue for more species); under the
-/// pointer the row lights up and says where a click goes.
+/// A place or family with a bar for its species, shaded like the outings map (deeper blue for more species); the most
+/// species fill the line. Under the pointer the row lights up, its number turns blue and takes an arrow.
 private struct StatisticsBarRow: View {
     let row: StatisticsRow
     let top: Int
     var disclosure: StatisticsDisclosure = .none
     var toggle: () -> Void = {}
-    private static let hintWidth: CGFloat = 96
-    static let height: CGFloat = 34  // StatisticsScrollingList counts its rows with the same height
+    /// English families have long names ("Ducks, Geese, and Waterfowl"), and "57 species" is wider than "57 种".
+    private static var titleWidth: CGFloat { InterfaceLanguage.current == .english ? 186 : 118 }
+    private static var countWidth: CGFloat { InterfaceLanguage.current == .english ? 80 : 58 }
+    static let height: CGFloat = 34  // AtlasScrollingList counts its rows with the same height
     @State private var hovered = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var share: Double { Double(row.count) / Double(max(top, 1)) }
@@ -487,36 +457,37 @@ private struct StatisticsBarRow: View {
         HStack(spacing: 0) {
             if disclosure != .none {
                 Button(action: toggle) {
-                    AtlasIcon(symbol: "chevron.right", size: 11).foregroundStyle(AtlasStyle.Palette.soft)
+                    AtlasIcon(symbol: "chevron.right", size: 12).foregroundStyle(AtlasStyle.Palette.soft)
                         .rotationEffect(.degrees(disclosure == .open ? 90 : 0))
-                        .frame(width: 22, height: Self.height).contentShape(.rect)
+                        .frame(width: 22, height: 22).atlasHover(radius: AtlasStyle.Radius.thumbnail).frame(height: Self.height).contentShape(.rect)
                 }
                 .buttonStyle(.plain).opacity(disclosure == .empty ? 0 : 1).disabled(disclosure == .empty)
-                .accessibilityLabel(disclosure == .open ? "收起\(row.title)的省份" : "展开\(row.title)的省份")
+                .accessibilityLabel(disclosure == .open ? L("收起\(row.title)的省份") : L("展开\(row.title)的省份"))
             }
             Button(action: row.open) {
                 HStack(spacing: 12) {
                     Text(row.title).font(AtlasStyle.Scale.body).foregroundStyle(row.indented ? AtlasStyle.Palette.soft : AtlasStyle.Palette.ink)
                         // A province's name is indented; every bar starts on the same line, so lengths compare.
-                        .lineLimit(1).padding(.leading, row.indented ? 14 : 0).frame(width: 118, alignment: .leading)
-                    // The bars leave room at their end for the hint, so it never sits on a bar.
+                        .lineLimit(1).padding(.leading, row.indented ? 14 : 0).frame(width: Self.titleWidth, alignment: .leading)
                     GeometryReader { proxy in
                         Capsule().fill(AtlasStyle.Palette.blue.opacity(0.28 + 0.72 * share))
-                            .frame(width: max(4, (proxy.size.width - Self.hintWidth) * CGFloat(share)), height: 8)
+                            .frame(width: max(4, proxy.size.width * CGFloat(share)), height: 8)
                             .frame(maxHeight: .infinity, alignment: .center)
                     }
-                    .overlay(alignment: .trailing) {
-                        Text("前往图鉴").font(AtlasStyle.Scale.supporting.weight(.semibold)).foregroundStyle(AtlasStyle.Palette.blue)
-                            .fixedSize().opacity(hovered ? 1 : 0)
+                    HStack(spacing: 3) {
+                        Text(L("\(row.count) 种")).monospacedDigit().lineLimit(1)
+                        // Its room is kept, so the number stays where it is.
+                        AtlasIcon(symbol: "chevron.right", size: 10).opacity(hovered ? 1 : 0)
                     }
-                    Text("\(row.count) 种").font(AtlasStyle.Scale.supporting).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft).frame(width: 48, alignment: .trailing)
+                    .font(AtlasStyle.Scale.supporting.weight(hovered ? .semibold : .regular)).foregroundStyle(hovered ? AtlasStyle.Palette.blue : AtlasStyle.Palette.soft)
+                    .frame(width: Self.countWidth, alignment: .trailing)
                 }
                 .padding(.horizontal, 10).frame(height: Self.height).contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .atlasHover(radius: 6)
+            .atlasHover(radius: AtlasStyle.Radius.thumbnail)
             .onHover { hovered = $0 }
-            .accessibilityLabel(row.title + "，\(row.count) 种").accessibilityHint("前往图鉴")
+            .accessibilityLabel(row.title + L("，\(row.count) 种")).accessibilityHint(L("前往图鉴"))
         }
         .animation(AtlasStyle.Motion.curve(AtlasStyle.Motion.highlight, reduceMotion: reduceMotion), value: hovered)
     }

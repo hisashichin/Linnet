@@ -178,7 +178,7 @@ extension LibraryStore {
                 if let attemptedPath, (try? files.sharesInode(job.stage, attemptedPath)) == true { published = true }
                 cancelled = true
                 if !published { try? files.removeStage(job.stage) }
-                try PhotoImportRepository.updateItem(job.id, status: published ? "needs_review" : "cancelled", message: "导入已取消。", in: db)
+                try PhotoImportRepository.updateItem(job.id, status: published ? "needs_review" : "cancelled", message: L("导入已取消。"), in: db)
                 break
             } catch {
                 if let attemptedPath, (try? files.sharesInode(job.stage, attemptedPath)) == true { published = true }
@@ -188,7 +188,7 @@ extension LibraryStore {
             }
         }
         if cancelled {
-            try db.execute("UPDATE photo_import_items SET status='cancelled',error_message='导入已取消。',updated_at=?,revision=revision+1 WHERE batch_id=? AND status='planned'",
+            try db.execute("UPDATE photo_import_items SET status='cancelled',error_message='\(L("导入已取消。"))',updated_at=?,revision=revision+1 WHERE batch_id=? AND status='planned'",
                 [.text(RecordTimestamp.encode(Date())), .text(batchID.uuidString)])
         }
         try PhotoImportRepository.finishBatch(batchID, cancelled: cancelled, in: db)
@@ -299,6 +299,13 @@ extension LibraryStore {
         var values: [SQLiteValue] = personID.map { [.text($0.uuidString)] } ?? []
         values += [.integer(Int64(limit)), .integer(Int64(offset))]
         return try connection().query(sql, values).map { try ArchiveRepository.decode(PhotoFields.self, $0) }
+    }
+
+    /// The start of the photo's content hash, for naming what is kept of its picture: a work exported again in Lightroom keeps
+    /// its ID, its name and its place, and only this tells its old picture from the new.
+    public func photoContentKey(id: UUID) throws -> String {
+        guard let row = try connection().query("SELECT sha256 FROM photos WHERE id=?", [.text(id.uuidString)]).first else { throw AtlasDataError.recordNotFound }
+        return String(try row.string("sha256").prefix(12))
     }
 
     public func photoImageData(id: UUID, maxPixelSize: Int = 640) throws -> Data {

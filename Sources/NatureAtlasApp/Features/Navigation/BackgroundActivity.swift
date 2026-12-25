@@ -6,7 +6,7 @@ import SwiftUI
 /// One piece of work behind the pages, as the left rail's list shows it.
 struct BackgroundActivityItem: Identifiable {
     enum State { case running, paused, finished }
-    typealias Action = (title: String, hint: String, tint: Color, symbol: String, run: () -> Void)
+    typealias Action = (title: String, hint: String, role: AtlasTintedButtonStyle.Role, symbol: String?, run: () -> Void)
     let id: String
     let title: String
     let detail: String
@@ -15,6 +15,8 @@ struct BackgroundActivityItem: Identifiable {
     let total: Int?
     let unit: String
     var state = State.running
+    /// The detail begins with what it is doing now ("正在识别 · …"), which is left out once done.
+    var stage = false
     var action: Action?
     var open: (() -> Void)?
     /// As the list shows it once done: the full count, no "正在…" stage, nothing to press but the outing.
@@ -22,7 +24,7 @@ struct BackgroundActivityItem: Identifiable {
         var item = self
         if let total { item.done = total }
         let parts = detail.components(separatedBy: " · ")
-        if parts.count > 1, parts[0].hasPrefix("正在") {
+        if parts.count > 1, stage {
             item = BackgroundActivityItem(id: id, title: title, detail: parts.dropFirst().joined(separator: " · "), done: item.done, total: total, unit: unit, state: state, action: nil, open: open)
         }
         item.action = nil
@@ -178,43 +180,46 @@ struct BackgroundActivityItem: Identifiable {
             }
             if let work = outings.work, outings.isProcessing {
                 items.append(BackgroundActivityItem(
-                    id: "outing", title: "识别与自动评星", detail: (outings.identifying ? "正在识别" : "正在自动评星") + " · " + place,
-                    done: work.done, total: work.total, unit: "张",
-                    action: ("暂停处理", "暂停本次出行的处理；可在此继续", AtlasStyle.Palette.amber, "arrow.right", { outings.pauseProcessing() }), open: open))
+                    id: "outing", title: L("识别与自动评星"), detail: (outings.identifying ? L("正在识别") : L("正在自动评星")) + " · " + place,
+                    done: work.done, total: work.total, unit: L("张"), stage: true,
+                    action: (L("暂停处理"), L("暂停本次出行的处理；可在此继续"), .plain, nil, { outings.pauseProcessing() }), open: open))
             } else if let work = outings.work {
-                let title = work.title.replacingOccurrences(of: "正在", with: "").replacingOccurrences(of: "…", with: "")
+                let title = L("读取原片")
+                // The whole folder is read, whichever outing asked for it; only folders chosen for one are that outing's.
+                let owner = model.perspectivePeople.first { $0.id == outing.id.personID }?.displayName
+                let whose = outings.originalsRoot == nil ? place : owner.map { L("\($0) 的原片文件夹") } ?? L("原片文件夹")
                 items.append(BackgroundActivityItem(
-                    id: "outing", title: title, detail: place, done: work.done, total: work.total, unit: "张",
-                    action: ("停止", "停止读取；可在出行页重新扫描", AtlasStyle.Palette.soft, "stop.fill", { outings.cancel() }), open: open))
+                    id: "outing", title: title, detail: whose, done: work.done, total: work.total, unit: L("张"),
+                    action: (L("停止"), L("停止读取；可在出行页继续"), .plain, "stop.fill", { outings.stop() }), open: open))
             } else {
                 let total = outings.photos.count
                 items.append(BackgroundActivityItem(
-                    id: "outing", title: "识别与自动评星", detail: place, done: total - outings.unreadCount, total: total, unit: "张", state: .paused,
-                    action: ("继续处理", "继续识别与自动评星", AtlasStyle.Palette.amber, "arrow.right", { outings.resumeProcessing() }), open: open))
+                    id: "outing", title: L("识别与自动评星"), detail: place, done: total - outings.unreadCount, total: total, unit: L("张"), state: .paused,
+                    action: (L("继续处理"), L("继续识别与自动评星"), .pending, nil, { outings.resumeProcessing() }), open: open))
             }
         }
         // Photos being copied into the photo folders (整理's page shows the same; the copy goes on wherever one is).
         if let run = PhotoCopyStatus.shared.run, !run.finished, let progress = run.progress {
             items.append(BackgroundActivityItem(
-                id: "photo-copy", title: "复制原片", detail: WorksFolderText.bytes(progress.bytesDone) + " / " + WorksFolderText.bytes(progress.bytesTotal),
-                done: progress.done, total: progress.total, unit: "张",
-                action: ("停止", "已复制完整的照片保留，其余不再复制", AtlasStyle.Palette.soft, "stop.fill", { model.stopPhotoCopy() }),
+                id: "photo-copy", title: run.moving ? L("移动原片") : L("复制原片"), detail: WorksFolderText.bytes(progress.bytesDone) + " / " + WorksFolderText.bytes(progress.bytesTotal),
+                done: progress.done, total: progress.total, unit: L("张"),
+                action: (L("停止"), run.moving ? L("已移动的照片保留在目标文件夹，其余不再移动") : L("已复制完整的照片保留，其余不再复制"), .plain, "stop.fill", { model.stopPhotoCopy() }),
                 open: { [weak model] in if let kind = PhotoCopyStatus.shared.pending?.kind { model?.openOrganize(.photos(kind)) } }))
         }
         if iucn.running, iucn.total > 0 {
             items.append(BackgroundActivityItem(
-                id: "iucn", title: "取得 IUCN 保护等级", detail: "AviList 未涵盖的物种 · 仅发送学名", done: iucn.done, total: iucn.total, unit: "种",
-                action: ("停止", "已取得的保护等级将保留；其余物种将在下次启动或导入后继续取得", AtlasStyle.Palette.soft, "stop.fill", { iucn.stop() })))
+                id: "iucn", title: L("取得 IUCN 保护等级"), detail: L("AviList 未涵盖的物种 · 仅发送学名"), done: iucn.done, total: iucn.total, unit: L("种"),
+                action: (L("停止"), L("已取得的保护等级将保留；其余物种将在下次启动或导入后继续取得"), .plain, "stop.fill", { iucn.stop() })))
         }
         // 设置's check goes on with 设置 closed; its preview waits in 物种资料.
         let check = TaxonomySettingsModel.shared
         if check.checking {
             items.append(BackgroundActivityItem(
-                id: "taxonomy-check", title: "检查分类资料", detail: (check.progress?.message ?? "名称表与物种资料") + " · 结果在设置 › 物种资料",
-                done: check.progress?.completed ?? 0, total: check.progress.map(\.total), unit: "种"))
+                id: "taxonomy-check", title: L("检查物种资料"), detail: (check.progress?.message ?? L("eBird 分类表和物种名称")) + L(" · 结果见“设置 › 物种资料”"),
+                done: check.progress?.completed ?? 0, total: check.progress.map(\.total), unit: L("种")))
         }
         if model.isEnrichingAfterImport {
-            items.append(BackgroundActivityItem(id: "taxonomy", title: "补充分类资料", detail: "导入完成后自动进行", done: 0, total: nil, unit: ""))
+            items.append(BackgroundActivityItem(id: "taxonomy", title: L("取得物种名称"), detail: L("导入完成后自动进行"), done: 0, total: nil, unit: ""))
         }
         return items
     }
@@ -236,8 +241,8 @@ struct BackgroundActivityButton: View {
             }
             .buttonStyle(AtlasButtonStyle(selected: presented, rail: true))
             .onHover { activity.hovering = $0 }
-            .atlasTooltip(Self.summary(items, prefix: "后台任务 · "), edge: .right)
-            .accessibilityLabel(Self.summary(items, prefix: "后台任务，"))
+            .atlasTooltip(Self.summary(items, prefix: L("后台任务 · ")), edge: .right)
+            .accessibilityLabel(Self.summary(items, prefix: L("后台任务，")))
             .accessibilityIdentifier("nav.activity")
             .atlasFloatingMenu(isPresented: $presented, width: 320, edge: .trailing, takesKeyboardFocus: false) {
                 BackgroundActivityPanel(items: items, close: { presented = false })
@@ -249,8 +254,8 @@ struct BackgroundActivityButton: View {
     }
     static func summary(_ items: [BackgroundActivityItem], prefix: String = "") -> String {
         let running = items.filter { $0.state == .running }.count, paused = items.filter { $0.state == .paused }.count
-        if running == 0 && paused == 0 { return prefix + "全部完成" }
-        return prefix + [running > 0 ? "\(running) 项进行中" : nil, paused > 0 ? "\(paused) 项已暂停" : nil].compactMap { $0 }.joined(separator: " · ")
+        if running == 0 && paused == 0 { return prefix + L("全部完成") }
+        return prefix + [running > 0 ? L("\(running) 项进行中") : nil, paused > 0 ? L("\(paused) 项已暂停") : nil].compactMap { $0 }.joined(separator: " · ")
     }
 }
 
@@ -327,7 +332,7 @@ struct BackgroundActivityPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
-                Text("后台任务").font(AtlasStyle.Scale.cardTitle)
+                Text(L("后台任务")).font(AtlasStyle.Scale.cardTitle)
                 Spacer(minLength: 8)
                 Text(BackgroundActivityButton.summary(items)).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).monospacedDigit()
             }
@@ -338,7 +343,7 @@ struct BackgroundActivityPanel: View {
             }
         }
         .padding(16)
-        .accessibilityElement(children: .contain).accessibilityLabel("后台任务")
+        .accessibilityElement(children: .contain).accessibilityLabel(L("后台任务"))
     }
 
     private func row(_ item: BackgroundActivityItem) -> some View {
@@ -346,7 +351,7 @@ struct BackgroundActivityPanel: View {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(item.title).font(AtlasStyle.Scale.body.weight(.semibold)).lineLimit(1)
                 if item.state == .paused {
-                    Text("已暂停").font(AtlasStyle.Scale.label).foregroundStyle(AtlasStyle.Palette.soft)
+                    Text(L("已暂停")).font(AtlasStyle.Scale.label).foregroundStyle(AtlasStyle.Palette.soft)
                         .padding(.horizontal, 6).padding(.vertical, 1).background(AtlasStyle.Palette.ink.opacity(0.1), in: .rect(cornerRadius: AtlasStyle.Radius.tag))
                 }
                 Spacer(minLength: 8)
@@ -367,18 +372,18 @@ struct BackgroundActivityPanel: View {
                 HStack(spacing: 8) {
                     if item.state == .finished {
                         HStack(spacing: 5) {
-                            AtlasIcon(symbol: "checkmark.circle", size: 13)
-                            Text("已完成")
+                            AtlasIcon(symbol: "checkmark.circle", size: 12)
+                            Text(L("已完成"))
                         }
                         .font(AtlasStyle.Scale.supporting.weight(.semibold)).foregroundStyle(AtlasStyle.Palette.blue)
                         Spacer(minLength: 8)
                     }
                     if let action = item.action {
-                        Button(action.title) { action.run() }.buttonStyle(AtlasTintedButtonStyle(tint: action.tint, symbol: action.symbol))
+                        Button(action.title) { action.run() }.buttonStyle(AtlasTintedButtonStyle(role: action.role, symbol: action.symbol))
                             .atlasTooltip(action.hint).accessibilityIdentifier("activity." + item.id + ".action")
                     }
                     if let open = item.open {
-                        Button("打开出行") { close(); open() }.buttonStyle(AtlasTintedButtonStyle(tint: AtlasStyle.Palette.blue))
+                        Button(L("打开出行")) { close(); open() }.buttonStyle(AtlasTintedButtonStyle(symbol: "arrow.right"))
                             .accessibilityIdentifier("activity." + item.id + ".open")
                     }
                 }
@@ -389,8 +394,8 @@ struct BackgroundActivityPanel: View {
     }
 
     private func count(_ item: BackgroundActivityItem) -> String {
-        if let total = item.total, total > 0 { return "\(item.done) / \(total) \(item.unit)" }
+        if let total = item.total, total > 0 { return "\(item.done.grouped) / \(total.grouped) \(item.unit)" }
         if item.state == .finished { return "" }
-        return item.done > 0 ? "\(item.done) \(item.unit)" : "进行中"
+        return item.done > 0 ? "\(item.done.grouped) \(item.unit)" : L("进行中")
     }
 }

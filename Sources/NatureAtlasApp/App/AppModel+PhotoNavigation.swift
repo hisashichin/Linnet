@@ -117,6 +117,15 @@ extension AppModel {
         photoBrowserID = nil; photoBrowserContext = nil; isPhotoImmersive = false
     }
 
+    /// Photos just taken out are looked at no more: the viewer goes on to the next one, or closes after the last.
+    func leaveViewer(of gone: Set<UUID>) {
+        guard let id = photoBrowserID, let context = photoBrowserContext, !gone.isDisjoint(with: context.photoIDs) else { return }
+        let left = context.photoIDs.filter { !gone.contains($0) }, at = context.photoIDs.firstIndex(of: id) ?? 0
+        guard let next = gone.contains(id) ? context.photoIDs[at...].first(where: { !gone.contains($0) }) ?? left.last : id else { closePhotoViewer(); return }
+        photoBrowserContext = PhotoBrowserContext(photoIDs: left, backTitle: context.backTitle, photos: left.compactMap { context.photos[$0] })
+        photoBrowserID = next
+    }
+
     func performPhotoQuickCommand(_ command: PhotoQuickCommand, ids: Set<UUID>) async {
         guard !isBusy, !activePhotoSelectionIsUpdating, !ids.isEmpty, ids.count <= 500 else { return }
         var edit = PhotoEdit()

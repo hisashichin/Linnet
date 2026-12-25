@@ -1,3 +1,4 @@
+import NatureAtlasCore
 import AppKit
 import SwiftUI
 
@@ -8,11 +9,11 @@ struct PageIntroduction: Identifiable {
     var id: String { page.rawValue }
     /// 首页 has none: its three steps are the guide there.
     static let all: [PageIntroduction] = [
-        .init(page: .outings, text: "每份 eBird 清单对应一次出行，当天的原片自动归入。打开出行即可鉴定和选片。"),
-        .init(page: .species, text: "记录过的鸟种，按首次记录的顺序编号。点开可查看每次观察、成片和分类。"),
-        .init(page: .photos, text: "全部成片，可按鸟名、地点和日期搜索。点开查看大图和拍摄参数。"),
-        .init(page: .statistics, text: "种数随时间的增长，以及各地区、各科的种数。"),
-        .init(page: .inbox, text: "导入清单和照片，处理尚未鉴定的成片和尚未对照的名称。"),
+        .init(page: .outings, text: L("每份 eBird 清单对应一次出行，当天的原片自动归入。打开出行即可鉴定和选片。")),
+        .init(page: .species, text: L("记录过的鸟种，按首次记录的顺序编号。打开可查看每次观察、成片和分类。")),
+        .init(page: .photos, text: L("全部成片，可按鸟名、地点和日期搜索。打开可查看大图和拍摄参数。")),
+        .init(page: .statistics, text: L("种数随时间的增长，以及各地区、各科的种数。")),
+        .init(page: .inbox, text: L("导入清单和照片，处理尚未鉴定的成片和尚未对照的名称。")),
     ]
 }
 
@@ -178,14 +179,14 @@ private struct PageTourView: View {
             HStack(spacing: 8) {
                 Text("\(step + 1) / \(PageIntroduction.all.count)").font(AtlasStyle.Scale.supporting).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft)
                 Spacer()
-                if !last { Button("跳过") { model.endTour() }.accessibilityIdentifier("tour.skip") }
-                Button(last ? "完成" : "下一个") { model.advanceTour() }.buttonStyle(SettingsButtonStyle(prominent: true)).accessibilityIdentifier("tour.next")
+                if !last { Button(L("跳过")) { model.endTour() }.accessibilityIdentifier("tour.skip") }
+                Button(last ? L("完成") : L("下一个")) { model.advanceTour() }.buttonStyle(SettingsButtonStyle(prominent: true)).accessibilityIdentifier("tour.next")
             }
             .buttonStyle(SettingsButtonStyle()).padding(.top, 14)
         }
         .foregroundStyle(AtlasStyle.Palette.ink)
         .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 14).frame(width: Self.width, alignment: .leading)
         .modifier(AtlasFloatingSurface(radius: AtlasPopoverStyle.menuRadius))
-        .accessibilityElement(children: .contain).accessibilityLabel("界面介绍").accessibilityAddTraits(.isModal)
+        .accessibilityElement(children: .contain).accessibilityLabel(L("界面介绍")).accessibilityAddTraits(.isModal)
     }
 }

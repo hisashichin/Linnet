@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Whether eBird has published a taxonomy newer than the official tables kept in the library. At launch, at most once a
 /// day and never with 设置's "仅使用离线缓存", one small public request reads the version eBird marks as latest (no key,
-/// nothing about the library sent); no month is assumed, so a release is seen whenever it comes. 设置's 官方名称表 row
+/// nothing about the library sent); no month is assumed, so a release is seen whenever it comes. 设置's 分类表 row
 /// then says "v2027 已发布"; downloading and applying it stays 检查更新's, with its preview.
 @MainActor
 final class EBirdReleaseWatch: ObservableObject {

@@ -8,6 +8,8 @@ final class AppModel: ObservableObject {
     @Published var selection: AtlasDestination? = .dashboard {
         didSet {
             isInspectorPresented = supportsInspector && inspectorPreference
+            // What was just done is said where it was done; on the next page it would be about nothing there (⌘Z still undoes it).
+            if oldValue != selection { photoFeedback = nil }
         }
     }
     @Published var selectedPersonID: UUID? {
@@ -31,15 +33,25 @@ final class AppModel: ObservableObject {
                 restoreBrowsePreferences()
                 selectedPhotoIDs = []; selectedPhotoID = nil
             }
+            if oldValue != selectedPersonID { emptyPages = [] }
             personalLifeDex.personID = selectedPersonID
             persistPerspective()
         }
     }
+    /// The pages found to hold nothing at all for this member, as each was last read (see `isEmpty`).
+    @Published private(set) var emptyPages: Set<AtlasDestination> = []
+    func found(_ page: AtlasDestination, empty: Bool) {
+        if empty { if !emptyPages.contains(page) { emptyPages.insert(page) } } else if emptyPages.contains(page) { emptyPages.remove(page) }
+    }
     var isRestoringBrowsePreferences = false
+    /// The photos page's search for each library and member, while the app is open.
+    var photoSearches: [String: (words: String, read: [PhotoSearchWord]?)] = [:]
     @Published var filterTaxa: [Taxon] = []
     @Published var filterTaxaError: String?
     var filterTaxaRoot: URL?
-    @Published var memberAvatars: [UUID: NSImage] = [:]
+    @Published var memberAvatars: [UUID: NSImage] = [:] { didSet { memberAvatarData = nil } }
+    /// The pictures' files they were made from.
+    var memberAvatarData: [UUID: Data]?
     @Published var isActivatingLibrary = false
     var avatarLoadRequest = UUID()
     @Published var isInspectorPresented = false {
@@ -62,6 +74,8 @@ final class AppModel: ObservableObject {
     var photoWallScrolled: CGFloat = 0
     /// Viewers put aside per page while another page is shown.
     var parkedViewers: [AtlasDestination: ParkedViewer] = [:]
+    /// The page the species' page was opened from, when that is not 图鉴: its back button leads there. Gone once 图鉴 is left.
+    @Published var speciesReturn: AtlasDestination?
     /// The viewer's inspector, open unless closed by hand; remembered.
     @Published var viewerInspectorShown = UserDefaults.standard.object(forKey: "viewer.inspector") as? Bool ?? true {
         didSet { UserDefaults.standard.set(viewerInspectorShown, forKey: "viewer.inspector") }
@@ -70,8 +84,6 @@ final class AppModel: ObservableObject {
     let personalLifeDex = LifeDexBrowserModel()
     /// One outings model for the outings page and the home page, so both show the same outing and its progress.
     let outingsModel = OutingsModel()
-    @Published var isLifeDexPreparationPresented = false
-    @Published var isLifeDexWorking = false
     @Published var isSyncingTaxonomy = false
     @Published var taxonomySyncMessage: String?
     /// The taxonomy filled in by itself after an import, shown with the other background work in the left rail.
@@ -88,12 +100,18 @@ final class AppModel: ObservableObject {
         didSet {
             guard let request = outingRequest else { return }
             if request.opensList, outingsModel.browsing == .map { outingsModel.browsing = .list }
+            // The outing opens now, not once the page has read its list again: the last one opened stood there until then.
+            if let key = request.outing, key.personID == outingsModel.loadedPerson { outingsModel.select(key) }
             // A link to an outing, a list or the map has to show it: a desk left open covers the page, so it closes before
             // the page is built.
             if case .desk = request {} else { outingsModel.closeDesk() }
         }
     }
     @Published var searchFocusRequest = UUID()
+    /// The pages, the toolbar and the open settings are built anew in it (`.id` in RootView and AtlasSettingsView).
+    @Published var language = InterfaceLanguage.current {
+        didSet { guard language != oldValue else { return }; language.choose(); Task { await refresh() } }
+    }
     @Published var appearance = AtlasAppearance(rawValue: UserDefaults.standard.string(forKey: "workspace.appearance") ?? "system") ?? .system {
         didSet { UserDefaults.standard.set(appearance.rawValue, forKey: "workspace.appearance"); appearance.applyFading() }
     }
@@ -145,6 +163,8 @@ final class AppModel: ObservableObject {
     /// Bumped when Settings changes someone's originals folder, so an open outing reads the new one.
     @Published var originalsRevision = 0
     @Published var photoTotal = 0
+    /// The days of all of them and how many are from each, loaded or not (nil while a list of its own, such as an import's, is shown).
+    @Published var photoDays: [String: Int]?
     @Published var photoEditorSelection: PhotoEditorSelection?
     @Published var isEditingArchive = false
     @Published var species: [SpeciesEntry] = []
@@ -169,6 +189,8 @@ final class AppModel: ObservableObject {
     @Published var importLogItems: [PhotoImportItem] = []
     @Published var photoRecoveryCount = 0
     @Published var csvFile: ObservationImportFile?
+    /// Where that file is, and whether it goes to the Trash once imported.
+    @Published var csvSource: ChecklistSource?
     @Published var csvAccountID: UUID?
     @Published var csvObserverIDs = Set<UUID>()
     @Published var csvPolicy = ObservationChangePolicy.keepExisting
@@ -180,14 +202,14 @@ final class AppModel: ObservableObject {
     @Published var isImportingCSV = false
     @Published var csvProgress: ObservationImportProgress?
     @Published var csvMessage: String?
-    /// The numbers this import kept through a change of identification, a line for each.
-    @Published var csvCarryOvers: [String] = []
     @Published var csvError: String?
     /// A file that could not be read at all, so there is nothing to check: said where another is chosen.
     @Published var csvRefusal: CSVRefusal?
     @Published var csvBatches: [ObservationImportBatch] = []
     @Published var selectedCSVBatchID: UUID?
     @Published var csvLog: [ObservationImportLogItem] = []
+    /// What the imports and matched names on 整理 were last read for (`reloadObservationData`).
+    var observationDataRead: String?
     @Published var csvLogHasMore = false
     @Published var mappings: [TaxonSourceMapping] = []
     @Published var mappingTaxa: [Taxon] = [] {
@@ -216,7 +238,7 @@ final class AppModel: ObservableObject {
     @Published var selectedInboxPhotoID: UUID?
     @Published var inboxPhotoScrollAnchorID: UUID?
     var inboxPhotoSelectionAnchorID: UUID?
-    @Published var inboxScopeName = "所选照片"
+    @Published var inboxScopeName = L("所选照片")
     @Published var inboxPhotoScope: Set<UUID>?
     @Published var isBrowsingInbox = false
     @Published var requestedMappingID: UUID?
@@ -224,6 +246,8 @@ final class AppModel: ObservableObject {
     @Published var isMaintaining = false
     @Published var maintenanceProgress: LibraryOperationProgress?
     @Published var maintenanceError: String?
+    /// Whether what was last said is about the full check, not a backup: each is said under its own card.
+    var maintenanceIsCheck = false
     @Published var maintenanceMessage: String?
     @Published var verification: LibraryVerification?
     @Published var backupInspection: BackupInspection?
@@ -241,7 +265,7 @@ final class AppModel: ObservableObject {
     let opening: OpeningModel
     init(opens: Bool = false) { opening = OpeningModel(plays: opens) }
 
-    var isBusy: Bool { isLoading || isSaving || isCheckingHealth || isImportingPhotos || isPreparingCSV || isImportingCSV || isEditingArchive || isMaintaining || isLifeDexWorking || isSyncingTaxonomy }
+    var isBusy: Bool { isLoading || isSaving || isCheckingHealth || isImportingPhotos || isPreparingCSV || isImportingCSV || isEditingArchive || isMaintaining || isSyncingTaxonomy }
     /// The library given at launch: NATURE_ATLAS_LIBRARY_PATH, else the path the review copy carries in its Info.plist.
     var launchLibraryPath: String? {
         if let path = ProcessInfo.processInfo.environment["NATURE_ATLAS_LIBRARY_PATH"], !path.isEmpty { return path }
@@ -252,7 +276,7 @@ final class AppModel: ObservableObject {
 
     var perspectivePeople: [Person] { isActivatingLibrary ? [] : snapshot?.people.filter(\.isAvailableForPerspective) ?? [] }
     var currentPerspectivePerson: Person? { perspectivePeople.first { $0.id == selectedPersonID } }
-    var perspectiveName: String { currentPerspectivePerson?.displayName ?? "没有成员" }
+    var perspectiveName: String { currentPerspectivePerson?.displayName ?? L("没有成员") }
 
     func loadIfNeeded() async {
         guard snapshot == nil, !isLoading else { return }
@@ -297,12 +321,13 @@ final class AppModel: ObservableObject {
             await reloadObservationData()
             await reloadSpecies()
             await reloadReviewData()
-            watchWorksFolders()
+            watchPhotoFolders()
             // Whether eBird has published a newer taxonomy (at most once a day; 设置 says so, nothing is downloaded).
             let client = taxonomyHTTPClient
             Task { await EBirdReleaseWatch.shared.checkIfDue(store: library, client: client) }
-            // The first import could not fetch the official table (no network then): tried again now.
-            if (try? await library.needsEBirdReference()) == true { Task { await enrichImportedTaxonomyIfEnabled() } }
+            // An import whose names were not matched to the end (no network then, or the app was quit meanwhile): gone on with now.
+            if (try? await library.awaitsNamesAfterImport()) == true { Task { await enrichImportedTaxonomyIfEnabled() } }
+            else { Task { await countFormsByEBirdRules() } }
         } catch {
             errorMessage = describe(error); opening.giveUp()
         }
@@ -338,9 +363,16 @@ final class AppModel: ObservableObject {
         await library.setWorksFolders(folders)
     }
 
+    @discardableResult
     func admitNewSpecies(_ library: LibraryStore) async -> Bool {
         guard let people = try? await library.snapshot().people.filter(\.canPrepareLifeDex).map(\.id), !people.isEmpty else { return false }
         return ((try? await library.autoAdmitLifeDex(personIDs: people)) ?? nil) != nil
+    }
+
+    /// Sets it only to another value: the pages on screen are drawn again each time anything here is set, even to what it
+    /// was, and a refresh reads a dozen things of which naming one photo changes two or three (75 ms each).
+    func settle<Value: Equatable>(_ path: ReferenceWritableKeyPath<AppModel, Value>, _ value: Value) {
+        if self[keyPath: path] != value { self[keyPath: path] = value }
     }
 
     func refresh() async {
@@ -356,10 +388,10 @@ final class AppModel: ObservableObject {
             await loadFilterTaxa()
             await reloadMemberAvatars()
             await reloadPhotoLibrary()
-            await reloadObservationData()
+            await reloadObservationData(onlyIfChanged: true)
             await reloadSpecies()
             await reloadReviewData()
-            errorMessage = nil
+            if errorMessage != nil { errorMessage = nil }
             archiveDisplayRevision = UUID()
         } catch { errorMessage = describe(error) }
     }
@@ -405,6 +437,7 @@ final class AppModel: ObservableObject {
         do {
             let selected = try await workspace.activate(root: url, mode: mode)
             snapshot = selected; health = nil; errorMessage = nil; declinedFormalLibrary = false
+            clearMaintenanceResults()
             setup = nil; beginSetupIfNeeded()
             _ = try await connectLibrary()
             personalLifeDex.clearForLibrary(selected.root, libraryID: selected.manifest.libraryID)
@@ -417,7 +450,7 @@ final class AppModel: ObservableObject {
             photoBrowserID = nil; isPhotoImmersive = false; photoBrowserContext = nil; parkedViewers = [:]; photoWallAnchor = nil; photoSelectionAnchorID = nil; photoScrollAnchorID = nil; speciesNavigation = []; photoFeedback = nil; photoAssociationCanUndo = false; photoImportPaths = nil
             species = []; speciesFilter = SpeciesFilter(); speciesRequestID = UUID(); speciesError = nil
             photoMessage = nil; photoError = nil; photoBrowseError = nil; selectedImportBatchID = nil
-            clearCSVPreview(); csvMessage = nil; csvCarryOvers = []; selectedCSVBatchID = nil
+            clearCSVPreview(); csvMessage = nil; selectedCSVBatchID = nil
             resetReviewState()
             filterTaxaRoot = nil; filterTaxa = []; filterTaxaError = nil
             restoreBrowsePreferences()
@@ -427,17 +460,17 @@ final class AppModel: ObservableObject {
             await reloadSpecies()
             await reloadReviewData()
             if !usesLaunchOverride { LibraryPreferences.remember(selected.root) }
-            watchWorksFolders()
+            watchPhotoFolders()
         } catch { errorMessage = describe(error); await reloadMemberAvatars() }
     }
 
     private func confirmDiscardingImportPreviews() async -> Bool {
         guard hasPendingImportPreview else { return true }
         let alert = NSAlert.atlas()
-        alert.messageText = "切换资料库并放弃导入预览？"
-        alert.informativeText = "当前尚未确认的 CSV 预览将清空。已导入的数据与来源文件保持不变。"
-        alert.addButton(withTitle: "切换资料库")
-        alert.addButton(withTitle: "保留当前资料库")
+        alert.messageText = L("切换资料库？")
+        alert.informativeText = L("尚未导入的清单需重新选择。")
+        alert.addButton(withTitle: L("切换资料库"))
+        alert.addButton(withTitle: L("取消"))
         if let window = NSApp.keyWindow {
             return await alert.beginSheetModal(for: window) == .alertFirstButtonReturn
         }
@@ -449,7 +482,9 @@ final class AppModel: ObservableObject {
         isSaving = true
         defer { isSaving = false }
         let store = try await workspace.library()
-        let saved = try await store.savePerson(input, id: existing?.id, expectedRevision: existing?.metadata.revision)
+        // A member added later is told apart by colour as well, as those of the first setup are.
+        let newID = existing == nil ? SetupModel.distinctID(from: try await store.snapshot().people.map(\.id)) : nil
+        let saved = try await store.savePerson(input, id: existing?.id, newID: newID, expectedRevision: existing?.metadata.revision)
         snapshot = try await store.snapshot(); reconcilePerspective(); errorMessage = nil
         if existing == nil { await giveStandardFolders(to: saved) }
         archiveDisplayRevision = UUID()

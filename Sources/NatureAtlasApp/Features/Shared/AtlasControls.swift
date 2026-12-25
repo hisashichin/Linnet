@@ -1,3 +1,4 @@
+import NatureAtlasCore
 import AppKit
 import SwiftUI
 
@@ -40,7 +41,7 @@ struct AtlasIcon: View {
     private static let assets: [String: String] = [
         "externaldrive": "IconHardDrive", "square.and.arrow.down": "IconDownload",
         "person.crop.circle": "IconUser", "sidebar.right": "IconInspector",
-        "line.3.horizontal.decrease.circle": "IconFilters", "line.3.horizontal.decrease.circle.fill": "IconFilters",
+        "line.3.horizontal.decrease.circle": "IconFunnel", "line.3.horizontal.decrease.circle.fill": "IconFunnel",
         "square.grid.2x2": "IconGrid", "list.bullet": "IconList", "magnifyingglass": "IconSearch",
         "xmark": "IconClose", "xmark.circle": "IconClose", "ellipsis.circle": "IconMore",
         "plus.magnifyingglass": "IconZoomIn", "minus.magnifyingglass": "IconZoomOut",
@@ -51,7 +52,7 @@ struct AtlasIcon: View {
         "photo": "IconImage", "photo.on.rectangle": "NavImages", "link": "IconLink",
         "rectangle.expand.vertical": "IconFit", "rectangle.fill": "IconCrop", "globe": "IconGlobe",
         "scope": "IconFocus", "mappin": "IconPin", "mappin.and.ellipse": "IconPin",
-        "pencil": "IconPencil", "calendar": "IconCalendar", "number": "IconHash",
+        "pencil": "IconPencil", "crop": "IconCrop", "calendar": "IconCalendar", "number": "IconHash",
         "checkmark.circle": "IconCheck", "questionmark.circle": "IconHelp", "exclamationmark.triangle": "IconWarning",
         "photo.badge.exclamationmark": "IconImageOff", "checklist": "IconList",
         "gearshape": "NavSettings", "person.2": "IconUsers", "tablecells": "IconTable",
@@ -65,14 +66,14 @@ struct AtlasIcon: View {
         "arrow.up": "IconArrowUp", "arrow.down": "IconArrowDown", "arrow.up.arrow.down": "IconSort",
         "arrow.right": "IconArrowRight", "arrow.up.right": "IconArrowUpRight", "arrow.clockwise": "IconRotateCw",
         "arrow.counterclockwise": "IconRotateCcw", "arrow.uturn.backward": "IconUndo", "folder": "IconFolder",
-        "folder.badge.plus": "IconFolderPlus", "questionmark.folder": "IconFolderSearch", "key": "IconKey",
+        "folder.badge.plus": "IconFolderPlus", "key": "IconKey",
         "photo.badge.plus": "IconImagePlus", "square.stack": "IconLayers", "wand.and.stars": "IconWand",
         "books.vertical": "IconLibrary", "figure.walk": "IconFootprints", "xmark.circle.fill": "IconCircleX",
-        "checkmark.circle.fill": "IconCheck", "stop.fill": "IconSquare", "cursorarrow": "IconPointer",
+        "checkmark.circle.fill": "IconCheck", "stop.fill": "IconStop", "cursorarrow": "IconPointer",
         "photo.size.small": "IconGrid3", "photo.size.medium": "IconGrid2", "photo.size.large": "IconSquare",
-        "bird": "NavBird", "chart.bar": "NavChartNoAxesColumn", "tray": "NavInbox",
+        "bird": "NavBird", "house": "NavHouse", "chart.bar": "NavChartNoAxesColumn", "tray": "NavInbox",
         "externaldrive.badge.exclamationmark": "IconHardDrive", "photo.badge.checkmark": "IconImage",
-        "photo.badge.minus": "IconImageMinus", "doc.badge.exclamationmark": "IconFileWarning", "doc.badge.arrow.triangle": "IconFileDiff", "film": "IconFilm",
+        "photo.badge.minus": "IconImageMinus", "doc.badge.exclamationmark": "IconFileWarning", "doc.badge.arrow.triangle": "IconFileDiff",
     ]
     /// Every name the app may ask for. Each is a Lucide icon from `Scripts/generate_navigation_icons.py`; there is no
     /// fallback to SF Symbols, so a missing name shows nothing (and the tests list it).
@@ -195,7 +196,7 @@ private struct AtlasInteractionSurface: ViewModifier {
         if kind == .primary { return AtlasStyle.Palette.blue.opacity(pressed ? 0.78 : hovered && enabled ? 0.88 : 1) }
         if selected { return AtlasStyle.Palette.selectedFill }
         if let hoverTint, enabled && (hovered || pressed) { return hoverTint.opacity(pressed ? 0.08 : contrast == .increased ? 0.10 : 0.05) }
-        return .primary.opacity(pressed && enabled ? 0.12 : hovered && enabled ? 0.075 : kind == .secondary ? 0.035 : 0)
+        return .primary.opacity(pressed && enabled ? AtlasStyle.Fill.press : hovered && enabled ? AtlasStyle.Fill.plate : kind == .secondary ? 0.035 : 0)
     }
 }
 
@@ -236,6 +237,19 @@ extension View {
     }
 }
 
+/// A bird's name on a card: one line, so cards side by side stay level line for line. One too long for its card ends in "…"
+/// and is said whole under the pointer.
+struct CardName: View {
+    let name: Text
+    let full: String
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            name.lineLimit(1).fixedSize()
+            name.lineLimit(1).help(full)
+        }
+    }
+}
+
 extension ToolbarContent {
     func atlasFlatBackground() -> some ToolbarContent { sharedBackgroundVisibility(.hidden) }
 }
@@ -253,14 +267,13 @@ struct AtlasSearchField: View {
         // Read here so a change made elsewhere (全部, a species page's link) redraws the field with the new text.
         let _ = outingsSearch
         HStack(spacing: 6) {
-            AtlasIcon(symbol: "magnifyingglass", size: 15).foregroundStyle(.secondary)
+            AtlasIcon(symbol: "magnifyingglass", size: 15).foregroundStyle(AtlasStyle.Palette.soft)
             // Says what this page's search finds.
             NativeAtlasSearch(text: Binding(get: { model.pageSearch }, set: { model.pageSearch = $0 }),
-                              placeholder: model.selection == .photos || model.selection == .outings ? "鸟名、地点或日期" : model.selection == .species ? "搜索鸟名" : "搜索",
+                              placeholder: model.selection == .photos || model.selection == .outings ? L("鸟名、地点或日期") : model.selection == .species ? L("搜索鸟名") : L("搜索"),
                               focused: $focused, focusRequest: model.searchFocusRequest, clickRequest: clickRequest, focusOnAppear: focusOnAppear)
             if !model.pageSearch.isEmpty {
-                Button { model.pageSearch = ""; model.requestPageSearch() } label: { AtlasIcon(symbol: "xmark", size: 12) }
-                    .buttonStyle(.plain).atlasTooltip("清除搜索").accessibilityLabel("清除搜索")
+                AtlasCloseButton(title: L("清除搜索"), size: 18) { model.pageSearch = ""; model.requestPageSearch() }.atlasTooltip(L("清除搜索")).padding(.trailing, -4)
             }
         }
         .padding(.horizontal, 10)
@@ -327,8 +340,8 @@ struct AtlasBackButton: View {
             .font(.system(size: 13, weight: .semibold)).foregroundStyle(AtlasStyle.Palette.ink)
             .padding(.horizontal, 11).frame(height: 28)
             .background {
-                if floating { Capsule().fill(Color.primary.opacity(hovered ? 0.06 : 0)) }
-                else { Capsule().fill(Color.primary.opacity(hovered ? 0.13 : 0.07)) }
+                if floating { Capsule().fill(AtlasStyle.Palette.ink.opacity(hovered ? AtlasStyle.Fill.plate : 0)) }
+                else { Capsule().fill(AtlasStyle.Palette.ink.opacity(hovered ? AtlasStyle.Fill.hover : AtlasStyle.Fill.rest)) }
             }
             .contentShape(.capsule)
         }
@@ -337,7 +350,6 @@ struct AtlasBackButton: View {
         .modifier(OptionalFloatingSurface(enabled: floating))
         .atlasToolbarHover { hovered = $0 }
         .animation(AtlasStyle.Motion.curve(AtlasStyle.Motion.highlight, reduceMotion: reduceMotion), value: hovered)
-        .atlasTooltipText("返回" + title + "（Esc）")
     }
 }
 
@@ -456,7 +468,7 @@ private struct NativeAtlasSearch: NSViewRepresentable {
         field.focusRingType = .none; field.cell?.usesSingleLineMode = true
         field.setContentHuggingPriority(.defaultLow, for: .horizontal)
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        field.setAccessibilityLabel("搜索当前页面"); field.setAccessibilityIdentifier("workspace.search")
+        field.setAccessibilityLabel(L("搜索当前页面")); field.setAccessibilityIdentifier("workspace.search")
         field.delegate = context.coordinator
         let coordinator = context.coordinator
         field.onFocus = { [weak coordinator] in coordinator?.parent.focused = true }

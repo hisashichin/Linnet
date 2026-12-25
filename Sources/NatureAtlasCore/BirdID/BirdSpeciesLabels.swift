@@ -36,10 +36,10 @@ public enum BirdModelError: Error, LocalizedError, Equatable, Sendable {
     case packageMissing, invalidLabels, unexpectedOutput, unreadableImage
     public var errorDescription: String? {
         switch self {
-        case .packageMissing: "没有找到识鸟模型，请先安装模型文件。"
-        case .invalidLabels: "识鸟模型的物种名单不完整，无法使用。"
-        case .unexpectedOutput: "识鸟模型的输出与物种名单不一致。"
-        case .unreadableImage: "无法读取此照片。"
+        case .packageMissing: L("未找到识鸟模型，请先安装模型文件。")
+        case .invalidLabels: L("识鸟模型的物种名单不完整，无法使用。")
+        case .unexpectedOutput: L("识鸟模型的输出与物种名单不一致。")
+        case .unreadableImage: L("无法读取此照片。")
         }
     }
 }

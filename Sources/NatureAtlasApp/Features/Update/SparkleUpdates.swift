@@ -1,3 +1,4 @@
+import NatureAtlasCore
 import AppKit
 import Sparkle
 
@@ -35,7 +36,7 @@ import Sparkle
     var checksAutomatically: Bool { get { updater?.automaticallyChecksForUpdates ?? false } set { updater?.automaticallyChecksForUpdates = newValue } }
     var lastCheck: Date? { updater?.lastUpdateCheckDate }
 
-    func check() { if let updater { updater.checkForUpdates() } else { updates.failed(UpdateProblem(reason: "更新组件未能启动")) } }
+    func check() { if let updater { updater.checkForUpdates() } else { updates.failed(UpdateProblem(reason: L("更新组件未能启动"))) } }
     func download() {
         if let reply = foundReply { foundReply = nil; reply(.install) } else { downloadsWhenFound = true; check() }
     }

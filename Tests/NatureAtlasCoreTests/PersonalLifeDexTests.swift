@@ -43,7 +43,7 @@ final class PersonalLifeDexTests: XCTestCase, @unchecked Sendable {
         assertCSVEqual(try await f.store.jointLifeDex(personIDs: f.ids).count, 0)
         _ = try await f.store.applyPersonalLifeDex(previewID: preview.id)
         let h = try await f.store.personalLifeDex(personID: f.h.id), w = try await f.store.personalLifeDex(personID: f.w.id)
-        XCTAssertEqual(h.entries.map(\.permanentNumber), [1, 2]); XCTAssertEqual(w.entries.map(\.permanentNumber), [1, 2])
+        XCTAssertEqual(h.entries.map(\.number), [1, 2]); XCTAssertEqual(w.entries.map(\.number), [1, 2])
         XCTAssertEqual(h.entries.first?.taxon.id, a.id); XCTAssertEqual(w.entries.last?.taxon.id, a.id)
         XCTAssertEqual(h.entries[0].formattedNumber, "No. 0001")
         let joint = try await f.store.jointLifeDex(personIDs: f.ids)
@@ -165,25 +165,13 @@ final class PersonalLifeDexTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(preview.newEntryCount, 0); XCTAssertEqual(preview.reviews.filter { $0.reason == "date_conflict" }.count, 2)
     }
 
-    func testHistoricalBackfillNeverReordersAwardedNumbers() async throws {
-        let f = try await LifeDexFixture(); defer { f.temp.remove() }
-        let a = try await f.taxon("Original species"), b = try await f.taxon("Later species"), c = try await f.taxon("Backfilled species")
-        _ = try await f.observe(a, owners: [f.h.id], date: "2020-01-01"); _ = try await f.observe(b, owners: [f.h.id], date: "2021-01-01")
-        _ = try await f.apply()
-        _ = try await f.observe(c, owners: [f.h.id], date: "1900-01-01"); _ = try await f.observe(a, owners: [f.h.id], date: "1800-01-01")
-        _ = try await f.apply()
-        let entries = try await f.store.personalLifeDex(personID: f.h.id).entries
-        XCTAssertEqual(entries.map(\.taxon.id), [a.id, b.id, c.id]); XCTAssertEqual(entries.map(\.permanentNumber), [1, 2, 3])
-        XCTAssertEqual(entries[0].awardedDiscovery?.firstKnownOn, "2020-01-01"); XCTAssertEqual(entries[0].state.discovery?.firstKnownOn, "1800-01-01")
-    }
-
     func testTaxonRenameAndFamilyChangeKeepIdentityAndDoNotInvalidateEvidence() async throws {
         let f = try await LifeDexFixture(); defer { f.temp.remove() }
         let taxon = try await f.taxon("Old name"); _ = try await f.observe(taxon, owners: f.ids); _ = try await f.apply()
         let before = try await f.store.personalLifeDex(personID: f.h.id).entries[0]
         let db = try f.db(); try db.execute("UPDATE taxa SET scientific_name='New name',family='UpdatedFamily',revision=revision+1 WHERE id=?", [.text(taxon.id.uuidString)]); try db.close()
         let after = try await f.store.personalLifeDex(personID: f.h.id).entries[0]
-        XCTAssertEqual(after.id, before.id); XCTAssertEqual(after.permanentNumber, before.permanentNumber)
+        XCTAssertEqual(after.id, before.id); XCTAssertEqual(after.number, before.number)
         XCTAssertEqual(after.taxon.fields.scientificName, "New name"); XCTAssertEqual(after.taxon.fields.lineage.family, "UpdatedFamily")
         XCTAssertTrue(after.state.observed); XCTAssertFalse(after.needsReconciliation)
         let preview = try await f.preview(); XCTAssertEqual(preview.newEntryCount, 0); XCTAssertEqual(preview.changedEntryCount, 0)
@@ -203,7 +191,7 @@ final class PersonalLifeDexTests: XCTestCase, @unchecked Sendable {
         let preview = try await f.preview(); XCTAssertEqual(preview.newEntryCount, 0)
         _ = try await f.store.applyPersonalLifeDex(previewID: preview.id)
         let after = try await f.store.personalLifeDex(personID: f.h.id).entries
-        XCTAssertEqual(after.map(\.id), before.map(\.id)); XCTAssertEqual(after.map(\.permanentNumber), before.map(\.permanentNumber))
+        XCTAssertEqual(after.map(\.id), before.map(\.id)); XCTAssertEqual(after.map(\.number), before.map(\.number))
         XCTAssertTrue(after.allSatisfy { $0.state.reviewReasons.contains("concept_change") })
         assertCSVEqual(try await f.store.lifeDexConceptChanges().count, 2)
     }
@@ -257,7 +245,7 @@ final class PersonalLifeDexTests: XCTestCase, @unchecked Sendable {
         for table in ["lifedex_profiles", "lifedex_entries", "lifedex_runs"] { XCTAssertTrue(try db.query("SELECT * FROM " + table).isEmpty) }
         try db.execute("DROP TRIGGER fail_lifedex")
         _ = try await f.store.applyPersonalLifeDex(previewID: plan.id)
-        assertCSVEqual(try await f.store.personalLifeDex(personID: f.h.id).entries.map(\.permanentNumber), [1, 2])
+        assertCSVEqual(try await f.store.personalLifeDex(personID: f.h.id).entries.map(\.number), [1, 2])
     }
 
     func testDatabaseRejectsRenumberDeletionAndSequenceRewind() async throws {
@@ -279,128 +267,180 @@ final class PersonalLifeDexTests: XCTestCase, @unchecked Sendable {
         XCTAssertTrue(preview.reviews.contains { $0.reason == "evidence_changed_since_review" })
         try await f.verify(.photo, photo.id); _ = try await f.apply()
         let h = try await f.store.personalLifeDex(personID: f.h.id), w = try await f.store.personalLifeDex(personID: f.w.id)
-        XCTAssertEqual(h.entries[0].permanentNumber, 1); XCTAssertFalse(h.entries[0].state.photographed)
-        XCTAssertEqual(w.entries[0].permanentNumber, 1); XCTAssertTrue(w.entries[0].state.photographed); XCTAssertFalse(w.entries[0].state.observed)
+        XCTAssertEqual(h.total, 0, "the photo is another's now")
+        XCTAssertEqual(w.entries[0].number, 1); XCTAssertTrue(w.entries[0].state.photographed); XCTAssertFalse(w.entries[0].state.observed)
         assertCSVEqual(try await f.store.observations().count, 0)
     }
 }
 
-extension PersonalLifeDexTests {
-    /// eBird re-identifies a sighting: the new species takes the number its old species was given for it, and the
-    /// newest number, given to the new species a moment ago, is given back. The ledger's guards are back afterwards.
-    func testAReidentifiedSightingCarriesItsNumberToTheNewSpecies() async throws {
-        let f = try await LifeDexFixture(); defer { f.temp.remove() }
-        let first = try await f.taxon("Alpha species"), old = try await f.taxon("Accipiter gularis"), new = try await f.taxon("Accipiter nisus")
-        _ = try await f.observe(first, owners: [f.h.id], date: "2020-01-01")
-        let sighting = try await f.observe(old, owners: [f.h.id], date: "2021-01-01")
-        _ = try await f.apply()
-        // The import changes the record's species; it is checked again and the new species is numbered 3.
-        do { let db = try f.db(); defer { try? db.close() }
-             try db.execute("UPDATE observations SET taxon_id=?, revision=revision+1 WHERE id=?", [.text(new.id.uuidString), .text(sighting.id.uuidString)]) }
-        try await f.verify(.observation, sighting.id)
-        _ = try await f.apply()
-        var entries = try await f.store.personalLifeDex(personID: f.h.id).entries
-        XCTAssertEqual(entries.map(\.permanentNumber), [1, 2, 3])
-        let found = try await f.store.lifeDexReidentifications()
-        XCTAssertEqual(found.count, 1)
-        let item = try XCTUnwrap(found.first)
-        XCTAssertEqual(item.keptNumber, 2); XCTAssertEqual(item.releasedNumber, 3); XCTAssertEqual(item.toTaxonID, new.id)
-        try await f.store.applyLifeDexReidentification(item, reason: "eBird 中改鉴定")
-        entries = try await f.store.personalLifeDex(personID: f.h.id).entries
-        XCTAssertEqual(entries.map(\.permanentNumber), [1, 2])
-        XCTAssertEqual(entries.last?.taxon.id, new.id); XCTAssertFalse(entries.contains { $0.taxon.id == old.id })
-        let again = try await f.store.lifeDexReidentifications()
-        XCTAssertTrue(again.isEmpty)
+/// The numbers are the order the species were first seen in, as they stand now.
+final class LifeDexNumberTests: XCTestCase {
+    private func numbers(_ f: LifeDexFixture) async throws -> [Int: String] {
+        _ = try await f.store.autoAdmitLifeDex(personIDs: f.ids)
+        return try await Dictionary(uniqueKeysWithValues: f.store.personalLifeDex(personID: f.h.id).entries.map { ($0.number, $0.taxon.fields.scientificName) })
+    }
+    private func change(_ f: LifeDexFixture, _ sighting: Observation, _ sql: String, _ values: [SQLiteValue]) throws {
         let db = try f.db(); defer { try? db.close() }
-        XCTAssertEqual(try db.query("SELECT next_number FROM lifedex_profiles WHERE person_id=?", [.text(f.h.id.uuidString)])[0].integer("next_number"), 3)
-        XCTAssertEqual(try db.query("SELECT count(*) AS n FROM lifedex_reidentifications")[0].integer("n"), 1)
-        // The guards are in force again: no number may be deleted or changed by hand.
-        XCTAssertThrowsError(try db.execute("DELETE FROM lifedex_entries"))
-        XCTAssertThrowsError(try db.execute("UPDATE lifedex_entries SET permanent_number=9 WHERE permanent_number=2"))
-        XCTAssertThrowsError(try db.execute("UPDATE lifedex_profiles SET next_number=1"))
-        XCTAssertThrowsError(try db.execute("DELETE FROM lifedex_reidentifications"))
-        // A later species is numbered 3 again.
-        let later = try await f.taxon("Gamma species"); _ = try await f.observe(later, owners: [f.h.id], date: "2022-01-01"); _ = try await f.apply()
-        let numbers = try await f.store.personalLifeDex(personID: f.h.id).entries.map(\.permanentNumber)
-        XCTAssertEqual(numbers, [1, 2, 3])
+        try db.execute("UPDATE observations SET \(sql), revision=revision+1 WHERE id=?", values + [.text(sighting.id.uuidString)])
     }
 
-    /// Nothing is carried over when the new species was not given the newest number, or the old species keeps a record.
-    func testNoCarryOverWhenTheOldSpeciesStillHasARecordOrALaterNumberExists() async throws {
+    /// What an admission leaves behind is as large as what it changed, not as the atlas: written whole each time, a library
+    /// of 600 species grew by 6.5 MB with every photo identified.
+    func testAnAdmissionKeepsOnlyWhatItChanged() async throws {
         let f = try await LifeDexFixture(); defer { f.temp.remove() }
-        let old = try await f.taxon("Accipiter gularis"), new = try await f.taxon("Accipiter nisus"), other = try await f.taxon("Other species")
-        let sighting = try await f.observe(old, owners: [f.h.id], date: "2021-01-01")
-        _ = try await f.observe(old, owners: [f.h.id], date: "2021-02-01")
-        _ = try await f.apply()
-        do { let db = try f.db(); defer { try? db.close() }
-             try db.execute("UPDATE observations SET taxon_id=?, revision=revision+1 WHERE id=?", [.text(new.id.uuidString), .text(sighting.id.uuidString)]) }
-        try await f.verify(.observation, sighting.id); _ = try await f.apply()
-        var found = try await f.store.lifeDexReidentifications()
-        XCTAssertTrue(found.isEmpty, "the old species still has its second record")
-        _ = try await f.observe(other, owners: [f.h.id], date: "2022-01-01"); _ = try await f.apply()
-        found = try await f.store.lifeDexReidentifications()
-        XCTAssertTrue(found.isEmpty)
+        let heron = try await f.taxon("Ardea cinerea"), egret = try await f.taxon("Ardea alba"), kite = try await f.taxon("Milvus migrans")
+        func species() throws -> [Set<UUID>] {
+            let db = try f.db(); defer { try? db.close() }
+            return try db.query("SELECT plan_json,receipt_json FROM lifedex_runs ORDER BY rowid").map { row in
+                let plan = try JSONDecoder().decode(LifeDexPreview.self, from: Data(row.string("plan_json").utf8))
+                XCTAssertEqual(try JSONDecoder().decode(LifeDexApplyReceipt.self, from: Data(row.string("receipt_json").utf8)).preview, plan)
+                return Set(plan.entries.map(\.taxonID))
+            }
+        }
+        _ = try await f.observe(heron, owners: [f.h.id], date: "2020-01-01"); _ = try await f.observe(egret, owners: [f.h.id], date: "2021-01-01")
+        _ = try await numbers(f); XCTAssertEqual(try species(), [[heron.id, egret.id]])
+        _ = try await f.observe(kite, owners: [f.h.id], date: "2022-01-01"); _ = try await numbers(f)
+        _ = try await f.observe(heron, owners: [f.h.id], date: "2019-01-01"); let now = try await numbers(f)
+        XCTAssertEqual(try species(), [[heron.id, egret.id], [kite.id], [heron.id]], "new, then changed, and nothing of the others")
+        XCTAssertEqual(now, [1: "Ardea cinerea", 2: "Ardea alba", 3: "Milvus migrans"])
     }
-}
 
-/// Admission keeps the number itself when eBird re-identifies a sighting, so no later species can come between.
-final class LifeDexCarryOverTests: XCTestCase {
-    private func entries(_ f: LifeDexFixture) async throws -> [Int: String] {
-        try await Dictionary(uniqueKeysWithValues: f.store.personalLifeDex(personID: f.h.id).entries.map { ($0.permanentNumber, $0.taxon.fields.scientificName) })
-    }
-    private func admit(_ f: LifeDexFixture) async throws { _ = try await f.store.autoAdmitLifeDex(personIDs: f.ids) }
-    private func reidentify(_ f: LifeDexFixture, _ sighting: Observation, as taxon: Taxon?) throws {
+    /// The evidence is read whole once and then follows what changes in the library, record by record. Whatever is done, and
+    /// in whatever order, it is what a whole reading gives; and confirming a photo does not read everything again.
+    func testTheKeptEvidenceFollowsEveryChange() async throws {
+        let f = try await LifeDexFixture(); defer { f.temp.remove() }
+        var taxa: [Taxon] = []; for name in ["Ardea cinerea", "Ardea alba", "Milvus migrans", "Anas crecca", "Podiceps nigricollis"] { taxa.append(try await f.taxon(name)) }
+        for (index, taxon) in (taxa + taxa).enumerated() { _ = try await f.observe(taxon, owners: index % 3 == 0 ? f.ids : [f.h.id], date: "20\(10 + index)-05-01", verify: index % 2 == 0) }
+        for taxon in taxa.prefix(4) { _ = try await f.photo(taxon, owner: f.h, verify: false) }
+        for seed in 1...3 as ClosedRange<UInt64> {
+            let result = try await f.store.wander(150, seed: seed, people: f.ids, taxa: taxa.map(\.id))
+            XCTAssertEqual(result.wrong, []); XCTAssertGreaterThan(result.followed, 100); XCTAssertGreaterThan(result.whole, 0, "a member's or a species' change is read from the start")
+        }
+        // Another connection's writes are not reported to this one: everything is read again.
         let db = try f.db(); defer { try? db.close() }
-        try db.execute("UPDATE observations SET taxon_id=?, identification_status=?, revision=revision+1 WHERE id=?",
-                       [.optional(taxon?.id.uuidString), .text(taxon == nil ? "unidentified" : "confirmed"), .text(sighting.id.uuidString)])
+        try db.execute("UPDATE observations SET observed_on='1999-01-01'"); let after = try await f.store.keptEvidence(f.ids)
+        XCTAssertEqual(after.followed, 0); XCTAssertEqual(after.wrong, [])
     }
 
-    func testTheNewNameKeepsTheNumberWhateverElseIsNew() async throws {
+    func testASightingOfLongAgoAddedLaterMovesThoseAfterIt() async throws {
         let f = try await LifeDexFixture(); defer { f.temp.remove() }
-        let old = try await f.taxon("Accipiter gularis"), other = try await f.taxon("Larus vegae"), new = try await f.taxon("Accipiter nisus"), goshawk = try await f.taxon("Astur gentilis")
-        let sighting = try await f.observe(old, owners: [f.h.id], date: "2026-12-02"); _ = try await f.observe(other, owners: [f.h.id], date: "2026-12-03"); try await admit(f)
-        var now = try await entries(f); XCTAssertEqual(now, [1: "Accipiter gularis", 2: "Larus vegae"])
-        // The same file re-identifies one bird and brings another, seen earlier even.
-        try reidentify(f, sighting, as: new); _ = try await f.observe(goshawk, owners: [f.h.id], date: "2026-11-01"); try await admit(f)
-        now = try await entries(f); XCTAssertEqual(now, [1: "Accipiter nisus", 2: "Larus vegae", 3: "Astur gentilis"])
-        let page = try await f.store.personalLifeDex(personID: f.h.id); XCTAssertEqual(page.nextNumber, 4); XCTAssertEqual(page.entries[0].awardedDiscovery?.firstKnownOn, "2026-12-02")
-        let kept = try await f.store.lifeDexCarryOvers(); XCTAssertEqual(kept.map(\.number), [1]); XCTAssertEqual(kept.first?.from.id, old.id); XCTAssertEqual(kept.first?.to.id, new.id); XCTAssertEqual(kept.first?.personID, f.h.id)
-        // Nothing more to do, the ledger guarded as before, a copy of the database kept from before.
-        try await admit(f); let again = try await f.store.lifeDexCarryOvers(); XCTAssertEqual(again.count, 1)
+        let heron = try await f.taxon("Ardea cinerea"), egret = try await f.taxon("Ardea alba"), kite = try await f.taxon("Milvus migrans")
+        _ = try await f.observe(heron, owners: [f.h.id], date: "2020-01-01"); _ = try await f.observe(egret, owners: [f.h.id], date: "2021-01-01")
+        var now = try await numbers(f); XCTAssertEqual(now, [1: "Ardea cinerea", 2: "Ardea alba"])
+        let old = try await f.observe(kite, owners: [f.h.id], date: "2019-05-05"); now = try await numbers(f); XCTAssertEqual(now, [1: "Milvus migrans", 2: "Ardea cinerea", 3: "Ardea alba"])
+        // Seen earlier than first noted: it moves up itself.
+        _ = try await f.observe(egret, owners: [f.h.id], date: "2018-01-01"); now = try await numbers(f); XCTAssertEqual(now, [1: "Ardea alba", 2: "Milvus migrans", 3: "Ardea cinerea"])
+        let joint = try await f.store.jointLifeDex(personIDs: [f.h.id]); XCTAssertEqual(joint.first { $0.id == heron.id }?.personalEntries.first?.formattedNumber, "No. 0003")
+        // Withdrawn, a species is out of the count and leaves no gap; restored, it is back in its place.
+        try await f.store.withdrawObservations([old.id], reason: "Isolated withdrawal"); now = try await numbers(f); XCTAssertEqual(now, [1: "Ardea alba", 2: "Ardea cinerea"])
+        let gone = try await f.store.jointLifeDex(personIDs: [f.h.id]); XCTAssertFalse(gone.contains { $0.id == kite.id })
+        try await f.store.restoreWithdrawnObservations([old.id]); now = try await numbers(f); XCTAssertEqual(now[2], "Milvus migrans"); XCTAssertEqual(now.count, 3)
+    }
+
+    /// First seen on one day: by the time of the checklist, then in eBird's order, never by chance.
+    func testSpeciesOfOneDayFollowTheClockThenEBirdsOrder() async throws {
+        let f = try await LifeDexFixture(); defer { f.temp.remove() }
+        let account = try await f.store.createSourceAccount(SourceAccountFields(personID: f.h.id, source: .inaturalist, username: "fixture"))
+        func note(_ name: String, _ time: String?, order: Int?) async throws {
+            let sighting = try await f.observe(f.taxon(name), owners: [f.h.id], date: "2024-03-14", verify: false)
+            try change(f, sighting, "observed_time=?, source='inaturalist', source_account_id=?, source_record_id=?, raw_payload=?", [.optional(time), .text(account.id.uuidString), .text(name), .text(order.map { "{\"Taxonomic Order\":\"\($0)\"}" } ?? "{}")])
+        }
+        try await note("Aves prima", "09:20", order: 5); try await note("Aves secunda", "08:46", order: 900); try await note("Aves tertia", "08:46", order: 30); try await note("Aves quarta", nil, order: 1)
+        _ = try await f.photo(f.taxon("Aves quinta"), owner: f.h, date: "2024:03:14 08:50:10", verify: false)
+        let now = try await numbers(f); XCTAssertEqual(now, [1: "Aves tertia", 2: "Aves secunda", 3: "Aves quinta", 4: "Aves prima", 5: "Aves quarta"])
+    }
+
+    /// eBird re-identifies a sighting: its new species stands where the old one stood, whatever else is new.
+    func testASightingReidentifiedKeepsItsPlace() async throws {
+        let f = try await LifeDexFixture(); defer { f.temp.remove() }
+        let old = try await f.taxon("Accipiter gularis"), new = try await f.taxon("Accipiter nisus"), gull = try await f.taxon("Larus vegae")
+        let sighting = try await f.observe(old, owners: [f.h.id], date: "2026-12-02"); _ = try await f.observe(gull, owners: [f.h.id], date: "2026-12-03")
+        var now = try await numbers(f); XCTAssertEqual(now, [1: "Accipiter gularis", 2: "Larus vegae"])
+        try change(f, sighting, "taxon_id=?", [.text(new.id.uuidString)]); now = try await numbers(f); XCTAssertEqual(now, [1: "Accipiter nisus", 2: "Larus vegae"])
+        try change(f, sighting, "taxon_id=?", [.text(old.id.uuidString)]); now = try await numbers(f); XCTAssertEqual(now, [1: "Accipiter gularis", 2: "Larus vegae"])
+    }
+
+    /// A slip taken back leaves neither the species nor a gap.
+    func testAnUndoneIdentificationLeavesNoGap() async throws {
+        let f = try await LifeDexFixture(); defer { f.temp.remove() }
+        let known = try await f.taxon("Alcedo atthis"), slip = try await f.taxon("Avis erronea"), later = try await f.taxon("Avis altera")
+        let photo = try await f.photo(known, owner: f.h, date: "2026:01:01 08:00:00", verify: false); _ = try await f.photo(known, owner: f.h, date: "2026:02:01 08:00:00", verify: false)
+        _ = try await f.observe(later, owners: [f.h.id], date: "2026-01-20")
+        let done = try await f.store.identifyPhotos([f.store.photoDetail(id: photo.id).editToken], as: slip.id, keepingOthers: false)
+        var now = try await numbers(f); XCTAssertEqual(now, [1: "Avis erronea", 2: "Avis altera", 3: "Alcedo atthis"])
+        try await f.store.undoIdentification(done); now = try await numbers(f); XCTAssertEqual(now, [1: "Alcedo atthis", 2: "Avis altera"])
+    }
+
+    /// A photo's file not found is a question, not the end of the sighting: the species keeps its place meanwhile.
+    func testASpeciesWaitingForAnAnswerKeepsItsPlace() async throws {
+        let f = try await LifeDexFixture(); defer { f.temp.remove() }
+        let photo = try await f.photo(f.taxon("Ardea cinerea"), owner: f.h, date: "2020:01:01 08:00:00", verify: false); _ = try await f.observe(f.taxon("Ardea alba"), owners: [f.h.id], date: "2021-01-01", verify: false)
+        var now = try await numbers(f); XCTAssertEqual(now, [1: "Ardea cinerea", 2: "Ardea alba"])
+        do { let db = try f.db(); defer { try? db.close() }; try db.execute("UPDATE photos SET file_state='missing' WHERE id=?", [.text(photo.id.uuidString)]) }
+        now = try await numbers(f); XCTAssertEqual(now, [1: "Ardea cinerea", 2: "Ardea alba"])
+        let asked = try await questions(f); XCTAssertEqual(asked.map(\.kind), [.photoMissing]); XCTAssertEqual(asked.first?.number, 1)
+    }
+
+    // MARK: What is left to ask (待核对)
+
+    private func questions(_ f: LifeDexFixture, admit: Bool = true) async throws -> [LifeDexQuestion] {
+        if admit { _ = try await f.store.autoAdmitLifeDex(personIDs: f.ids) }
+        return try await f.store.lifeDexOverview(personIDs: f.ids, reviewPersonIDs: f.ids).questions
+    }
+    func testAPhotoWithoutATimeIsAskedAboutUntilOneDatedRecordCounts() async throws {
+        let f = try await LifeDexFixture(); defer { f.temp.remove() }
+        let heron = try await f.taxon("Ardea cinerea"), photo = try await f.photo(heron, owner: f.h, date: nil, verify: false)
+        var asked = try await questions(f)
+        XCTAssertEqual(asked.map(\.kind), [.captureTimeMissing]); XCTAssertEqual(asked.first?.photoID, photo.id); XCTAssertNil(asked.first?.number); XCTAssertEqual(asked.first?.personID, f.h.id)
+        _ = try await f.observe(heron, owners: [f.h.id], date: "2021-02-03", verify: false)
+        asked = try await questions(f); XCTAssertEqual(asked, [], "another record dates the species")
+    }
+    func testGivingThePhotoItsTimeSettlesTheQuestionAndNumbersTheSpecies() async throws {
+        let f = try await LifeDexFixture(); defer { f.temp.remove() }
+        let photo = try await f.photo(f.taxon("Ardea cinerea"), owner: f.h, date: nil, verify: false)
+        let before = try await questions(f); XCTAssertEqual(before.count, 1)
+        var edit = PhotoEdit(); edit.correctedCaptureLocal = .set("2021-02-03T04:05:06")
+        _ = try await f.store.editPhotos([f.store.photoDetail(id: photo.id).editToken], edit: edit)
+        let after = try await questions(f), page = try await f.store.personalLifeDex(personID: f.h.id)
+        XCTAssertEqual(after, []); XCTAssertEqual(page.entries.map(\.number), [1]); XCTAssertEqual(page.entries.first?.state.discovery?.firstKnownOn, "2021-02-03")
+    }
+    func testTwoCaptureDatesAMissingFileAndAChangedTaxonomyEachSayWhy() async throws {
+        let f = try await LifeDexFixture(); defer { f.temp.remove() }
+        let names = ["Ardea alba", "Ardea cinerea", "Ardea purpurea"]
+        var photos: [Photo] = [], taxa: [Taxon] = []
+        for name in names { let taxon = try await f.taxon(name); taxa.append(taxon); photos.append(try await f.photo(taxon, owner: f.h, verify: false)) }
         let db = try f.db(); defer { try? db.close() }
-        XCTAssertThrowsError(try db.execute("UPDATE lifedex_entries SET taxon_id=? WHERE permanent_number=2", [.text(old.id.uuidString)])); XCTAssertThrowsError(try db.execute("DELETE FROM lifedex_entries"))
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: f.root.appendingPathComponent("Snapshots").path).filter { $0.contains("reidentification") }.count, 1)
-        // Put back in eBird: the number goes back with the sighting.
-        try reidentify(f, sighting, as: old); try await admit(f); now = try await entries(f); XCTAssertEqual(now[1], "Accipiter gularis"); XCTAssertEqual(now.count, 3)
+        try db.execute("UPDATE photos SET original_exif_datetime='2019:05:05 03:04:05' WHERE id=?", [.text(photos[0].id.uuidString)])
+        try db.execute("UPDATE photos SET file_state='missing' WHERE id=?", [.text(photos[1].id.uuidString)])
+        _ = try await f.store.recordLifeDexConceptChange(kind: .split, from: [taxa[2].id], to: [f.taxon("Ardea one").id, f.taxon("Ardea two").id], reason: "Isolated split")
+        let asked = try await questions(f)
+        XCTAssertEqual(asked.map(\.taxon.fields.scientificName), names); XCTAssertEqual(asked.map(\.kind), [.captureDateConflict, .photoMissing, .taxonomyChanged])
+        XCTAssertEqual(asked.map(\.photoID), [photos[0].id, photos[1].id, nil])
     }
-
-    /// The new name waits to be matched while other new species are numbered: it still finds its number.
-    func testANameMatchedLaterStillKeepsTheNumber() async throws {
+    /// While eBird's change waits for an answer, a numbered species shows what it has; a new one gets no number.
+    func testAChangedTaxonomyKeepsTheRecordsOfANumberedSpecies() async throws {
         let f = try await LifeDexFixture(); defer { f.temp.remove() }
-        let old = try await f.taxon("Accipiter gularis"), new = try await f.taxon("Accipiter nisus"), goshawk = try await f.taxon("Astur gentilis")
-        let sighting = try await f.observe(old, owners: [f.h.id], date: "2026-12-02"); try await admit(f)
-        try reidentify(f, sighting, as: nil); _ = try await f.observe(goshawk, owners: [f.h.id], date: "2026-12-13"); try await admit(f)
-        var now = try await entries(f); XCTAssertEqual(now, [1: "Accipiter gularis", 2: "Astur gentilis"])
-        try reidentify(f, sighting, as: new); try await admit(f)
-        now = try await entries(f); XCTAssertEqual(now, [1: "Accipiter nisus", 2: "Astur gentilis"])
+        let heron = try await f.taxon("Ardea cinerea"), egret = try await f.taxon("Ardea alba")
+        _ = try await f.observe(heron, owners: [f.h.id], date: "2021-02-03", verify: false); let photo = try await f.photo(heron, owner: f.h, date: "2021:02:04 03:04:05", verify: false)
+        let before = try await questions(f); XCTAssertEqual(before, [])
+        _ = try await f.store.recordLifeDexConceptChange(kind: .merge, from: [heron.id, egret.id], to: [f.taxon("Ardea one").id], reason: "Isolated merge")
+        _ = try await f.observe(heron, owners: [f.h.id], date: "2021-02-05", verify: false); _ = try await f.observe(egret, owners: [f.h.id], date: "2021-02-06", verify: false)
+        let asked = try await questions(f), page = try await f.store.personalLifeDex(personID: f.h.id), summary = try await f.store.speciesActivitySummary(taxonID: heron.id, scope: .person(f.h.id))
+        XCTAssertEqual(asked.map(\.kind), [.taxonomyChanged, .taxonomyChanged]); XCTAssertEqual(asked.map(\.number), [nil, 1])
+        XCTAssertEqual(page.entries.count, 1); XCTAssertEqual(page.entries.first?.state.discovery?.firstKnownOn, "2021-02-03"); XCTAssertEqual(page.entries.first?.representativePhoto?.id, photo.id)
+        XCTAssertEqual(summary.observationCount, 2); XCTAssertEqual(summary.personalPhotoCount, 1)
     }
-
-    /// A new number as ever when the old species keeps a record, when the new one stands on another record, and when the
-    /// old species' records went to two species.
-    func testANewNumberWhenItIsNotThatOneSighting() async throws {
-        do { let f = try await LifeDexFixture(); defer { f.temp.remove() }
-            let old = try await f.taxon("Accipiter gularis"), new = try await f.taxon("Accipiter nisus"), one = try await f.observe(old, owners: [f.h.id], date: "2021-01-01"); _ = try await f.observe(old, owners: [f.h.id], date: "2021-02-01"); try await admit(f)
-            try reidentify(f, one, as: new); try await admit(f)
-            let now = try await entries(f); XCTAssertEqual(now, [1: "Accipiter gularis", 2: "Accipiter nisus"]) }
-        do { let f = try await LifeDexFixture(); defer { f.temp.remove() }
-            let old = try await f.taxon("Accipiter gularis"), new = try await f.taxon("Accipiter nisus"), one = try await f.observe(old, owners: [f.h.id], date: "2021-01-01"); try await admit(f)
-            try reidentify(f, one, as: nil); _ = try await f.observe(new, owners: [f.h.id], date: "2021-03-01"); try await admit(f)
-            let now = try await entries(f); XCTAssertEqual(now, [1: "Accipiter gularis", 2: "Accipiter nisus"]) }
-        do { let f = try await LifeDexFixture(); defer { f.temp.remove() }
-            let old = try await f.taxon("Accipiter gularis"), new = try await f.taxon("Accipiter nisus"), goshawk = try await f.taxon("Astur gentilis")
-            let one = try await f.observe(old, owners: [f.h.id], date: "2021-01-01"), two = try await f.observe(old, owners: [f.h.id], date: "2021-01-02"); try await admit(f)
-            try reidentify(f, one, as: new); try reidentify(f, two, as: goshawk); try await admit(f)
-            let now = try await entries(f), kept = try await f.store.lifeDexCarryOvers(); XCTAssertEqual(now, [1: "Accipiter gularis", 2: "Accipiter nisus", 3: "Astur gentilis"]); XCTAssertEqual(kept, []) }
+    func testASpeciesWhoseRecordsAreAllWithdrawnAsksNothing() async throws {
+        let f = try await LifeDexFixture(); defer { f.temp.remove() }
+        let heron = try await f.taxon("Ardea cinerea"), seen = try await f.observe(heron, owners: [f.h.id], verify: false)
+        let before = try await questions(f); XCTAssertEqual(before, [])
+        try await f.store.withdrawObservations([seen.id], reason: "Isolated withdrawal")
+        let after = try await questions(f), page = try await f.store.personalLifeDex(personID: f.h.id); XCTAssertEqual(after, []); XCTAssertEqual(page.total, 0)
+    }
+    func testANameAboveSpeciesLevelIsNotAskedAbout() async throws {
+        let f = try await LifeDexFixture(); defer { f.temp.remove() }
+        _ = try await f.observe(f.taxon("Ardea", rank: .genus), owners: [f.h.id], verify: false)
+        let asked = try await questions(f); XCTAssertEqual(asked, [])
     }
 }
 
@@ -447,4 +487,69 @@ private struct LifeDexFixture {
     }
     func preview() async throws -> LifeDexPreview { try await store.previewPersonalLifeDex(personIDs: ids) }
     func apply() async throws -> LifeDexApplyReceipt { try await store.applyPersonalLifeDex(previewID: preview().id) }
+}
+
+/// The same numbers from the same seed.
+private struct SeededDice: RandomNumberGenerator {
+    var state: UInt64
+    mutating func next() -> UInt64 {
+        state &+= 0x9E3779B97F4A7C15; var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9; z = (z ^ (z >> 27)) &* 0x94D049BB133111EB; return z ^ (z >> 31)
+    }
+}
+private extension LibraryStore {
+    /// What the kept evidence says otherwise than a whole reading of the library as it is now.
+    func keptEvidence(_ people: [UUID]) throws -> (followed: Int, wrong: [String]) {
+        let db = try connection(), people = Set(people)
+        let kept = try db.readTransaction { try lifeDexEvidence(people, database: db) }, whole = try LifeDexEvidenceQuery(database: db, personIDs: people)
+        let same: [(String, Bool)] = [("states", kept.states == whole.states), ("times", kept.firstTimes == whole.firstTimes), ("orders", kept.eBirdOrders == whole.eBirdOrders),
+            ("reviews", kept.reviews == whole.reviews), ("reviewable", kept.provenanceReviewable == whole.provenanceReviewable), ("unverified", kept.unverified == whole.unverified),
+            ("problems", kept.taxonProblems == whole.taxonProblems), ("photos", kept.photos == whole.photos), ("people", kept.people == whole.people), ("taxa", kept.taxa == whole.taxa)]
+        return (lifeDexEvidenceReads[0].followed, same.filter { !$0.1 }.map(\.0))
+    }
+    /// Does `steps` things picked at random, comparing after each.
+    func wander(_ steps: Int, seed: UInt64, people: [UUID], taxa: [UUID]) throws -> (followed: Int, whole: Int, wrong: [String]) {
+        var dice = SeededDice(state: seed), followed = 0, whole = 0, wrong: [String] = [], before = 0
+        for index in 0..<steps {
+            let step = Int.random(in: 0..<25, using: &dice)
+            do { try wanderStep(step, people: people, taxa: taxa, &dice) } catch { wrong.append("\(index): step \(step), \(error)") }
+            let now = try keptEvidence(people)
+            if now.followed > before { followed += 1 } else if now.followed < before { whole += 1 }
+            before = now.followed; wrong += now.wrong.map { "\(index): step \(step), \($0)" }
+        }
+        return (followed, whole, wrong)
+    }
+    private func wanderStep(_ step: Int, people: [UUID], taxa: [UUID], _ dice: inout SeededDice) throws {
+        let db = try connection(), taxon = taxa.randomElement(using: &dice)!, day = "20\(Int.random(in: 10...26, using: &dice))-0\(Int.random(in: 1...9, using: &dice))-11"
+        func one(_ sql: String) throws -> UUID? { try db.query(sql).randomElement(using: &dice)?.uuid("id") }
+        let photo = try one("SELECT id FROM photos WHERE deleted_at IS NULL"), record = try one("SELECT id FROM observations WHERE deleted_at IS NULL")
+        func edit(_ id: UUID?, _ change: (inout PhotoEdit) -> Void) throws { guard let id else { return }; var edit = PhotoEdit(); change(&edit); try editPhotos([photoDetail(id: id).editToken], edit: edit) }
+        func write(_ sql: String, _ id: UUID?) throws { try db.transaction { try db.execute(sql, [.optional(id)]) } }
+        switch step {
+        case 0, 1, 2: if let photo { _ = try identifyPhotos([photoDetail(id: photo).editToken], as: taxon, status: step == 2 ? .candidate : .confirmed, keepingOthers: step == 1) }
+        case 3: if let photo { let done = try identifyPhotos([photoDetail(id: photo).editToken], as: taxon, keepingOthers: false); _ = try keptEvidence(people); try undoIdentification(done) }
+        case 4: try edit(photo) { $0.nonBird = .set(true) }
+        case 5: try edit(one("SELECT id FROM photos WHERE deleted_at IS NULL AND id IN (SELECT photo_id FROM photo_non_birds)")) { $0.nonBird = .set(false) }
+        case 6: try edit(photo) { $0.rating = .set(4); $0.featured = .set(true) }
+        case 7: try edit(photo) { $0.correctedCaptureLocal = .set(day + "T07:12:00") }
+        case 8: if let photo { _ = try removePhotos([photoDetail(id: photo).editToken], reason: "Isolated removal") }
+        case 9: if let id = try one("SELECT id FROM photos WHERE deleted_at IS NOT NULL") { try restoreRemovedPhotos([id]) }
+        case 10: if let record { try withdrawObservations([record], reason: "Isolated withdrawal") }
+        case 11: if let id = try one("SELECT id FROM observations WHERE deleted_at IS NOT NULL") { try restoreWithdrawnObservations([id]) }
+        case 12: var fields = ObservationFields(observedOn: day); fields.taxonID = taxon; fields.identificationStatus = .confirmed; fields.count = .exact(1); _ = try createObservation(fields, observerIDs: [people.randomElement(using: &dice)!])
+        case 13: try write("UPDATE observations SET observed_time='07:15' WHERE id=?", record)
+        case 14: try write("UPDATE observations SET taxon_id='\(taxon.uuidString)' WHERE id=?", record)
+        case 15: try write("UPDATE observations SET identification_status=CASE identification_status WHEN 'confirmed' THEN 'candidate' ELSE 'confirmed' END WHERE id=?", record)
+        case 16: try write("UPDATE observation_observers SET deleted_at=CASE WHEN deleted_at IS NULL THEN '2026-01-01T00:00:00.000Z' END WHERE observation_id=?", record)
+        case 17: if let photo { try assessLifeDexEvidence([.init(kind: .photo, recordID: photo)], disposition: .excludedTest, reason: "Isolated") }
+        case 18: if let record { try assessLifeDexEvidence([.init(kind: .observation, recordID: record)], disposition: .needsReview, reason: "Isolated") }
+        case 19: try write("UPDATE persons SET display_name=display_name||'.' WHERE id=?", people[0])
+        case 20: try write("UPDATE taxa SET rank=CASE rank WHEN 'species' THEN 'subspecies' ELSE 'species' END WHERE id=?", taxon)
+        // Written and taken back.
+        case 21: try? db.transaction { try db.execute("UPDATE photos SET rating=1 WHERE id=?", [.optional(photo)]); throw LifeDexError.stalePreview }
+        // The mark alone, without the photo's own row.
+        case 22: if let photo { try write(isMarkedNonBird(photo, database: db) ? "DELETE FROM photo_non_birds WHERE photo_id=?" : "INSERT INTO photo_non_birds(photo_id,marked_at) VALUES (?,'2026-01-01T00:00:00.000Z')", photo) }
+        default: _ = try autoAdmitLifeDex(personIDs: people)
+        }
+    }
 }

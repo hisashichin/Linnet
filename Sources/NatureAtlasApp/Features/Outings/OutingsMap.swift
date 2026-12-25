@@ -31,6 +31,25 @@ enum ProvinceShapes {
     }()
     nonisolated static let byCode: [String: ProvinceShape] = Dictionary(all.map { ($0.code, $0) }, uniquingKeysWith: { first, _ in first })
     static func inCountry(_ code: String) -> [ProvinceShape] { all.filter { $0.country == code } }
+    /// The province a position is in; just off its simplified coast, the one whose edge is nearest within some twenty kilometres.
+    nonisolated static func code(latitude: Double, longitude: Double) -> String? {
+        var nearest: (code: String, distance: Double)?
+        let narrow = max(0.1, cos(latitude * .pi / 180))
+        for shape in all {
+            var inside = false
+            for ring in shape.rings where ring.count > 2 {
+                var previous = ring[ring.count - 1]
+                for point in ring {
+                    if (point[1] > latitude) != (previous[1] > latitude), longitude < (previous[0] - point[0]) * (latitude - point[1]) / (previous[1] - point[1]) + point[0] { inside.toggle() }
+                    let x = (point[0] - longitude) * narrow, y = point[1] - latitude, distance = x * x + y * y
+                    if distance < nearest?.distance ?? 0.04 { nearest = (shape.code, distance) }
+                    previous = point
+                }
+            }
+            if inside { return shape.code }
+        }
+        return nearest?.code
+    }
 }
 
 /// eBird's region code on each outing, read as a country and a province of the shapes above.
@@ -49,19 +68,34 @@ enum ProvinceShapes {
         guard code.hasPrefix("CN-"), let number = Int(code.dropFirst(3)), let letters = china[number] else { return code }
         return "CN-" + letters
     }
+    /// The same the other way, for a place found on the map.
+    static func eBirdCode(shape code: String) -> String {
+        guard code.hasPrefix("CN-"), let number = china.first(where: { $0.value == code.dropFirst(3) })?.key else { return code }
+        return "CN-\(number)"
+    }
     private static let china: [Int: String] = [11: "BJ", 12: "TJ", 13: "HE", 14: "SX", 15: "NM", 21: "LN", 22: "JL", 23: "HL", 31: "SH", 32: "JS", 33: "ZJ",
         34: "AH", 35: "FJ", 36: "JX", 37: "SD", 41: "HA", 42: "HB", 43: "HN", 44: "GD", 45: "GX", 46: "HI", 50: "CQ", 51: "SC", 52: "GZ", 53: "YN",
         54: "XZ", 61: "SN", 62: "GS", 63: "QH", 64: "NX", 65: "XJ", 71: "TW", 91: "HK", 92: "MO"]
     static func countryName(_ code: String) -> String {
-        switch code { case "CN": "中国大陆"; case "HK": "香港"; case "MO": "澳门"; case "TW": "台湾"
-        default: Locale(identifier: "zh-Hans").localizedString(forRegionCode: code) ?? code }
+        switch code { case "CN": L("中国大陆"); case "HK": L("香港"); case "MO": L("澳门"); case "TW": L("台湾")
+        default: Locale(identifier: InterfaceLanguage.current.rawValue).localizedString(forRegionCode: code) ?? code }
     }
     static func provinceName(_ code: String) -> String {
         guard let shape = ProvinceShapes.byCode[code] else { return code }
-        return shape.nameZh.isEmpty ? shape.name : shape.nameZh
+        switch InterfaceLanguage.current {
+        case .chinese: return shape.nameZh.isEmpty ? shape.name : shape.nameZh
+        // Known by its code in the Japanese list (Japan, its neighbours and Thailand); elsewhere the English name.
+        case .japanese: let name = L(text: code); return name == code ? shape.name : name
+        case .english: return shape.name
+        }
+    }
+    /// eBird's code as people say it: 京都府 for JP-12, 新加坡 for SG- (a country alone).
+    static func name(code: String) -> String {
+        let parts = code.split(separator: "-", omittingEmptySubsequences: true)
+        return parts.count > 1 ? provinceName(shapeCode(code)) : countryName(parts.first.map(String.init) ?? code)
     }
     static func name(_ level: OutingsMapLevel) -> String {
-        switch level { case .world: "世界"; case .country(let code): countryName(code); case .province(let code): provinceName(code) }
+        switch level { case .world: L("世界"); case .country(let code): countryName(code); case .province(let code): provinceName(code) }
     }
     /// One level up: a province's country, a country's world.
     static func parent(of level: OutingsMapLevel) -> OutingsMapLevel? {
@@ -84,7 +118,7 @@ enum ProvinceShapes {
         let list = all.filter { self.country($0) == country }
         return !list.isEmpty && list.allSatisfy { province($0).map { ProvinceShapes.byCode[$0] != nil } ?? false }
     }
-    static func species(_ list: [Outing]) -> Int { Set(list.flatMap { $0.species.map(\.id) }).count }
+    static func species(_ list: [Outing]) -> Int { Set(list.flatMap { $0.species.filter { $0.uncountedAs == nil }.map(\.id) }).count }
 }
 
 // MARK: - The map
@@ -119,7 +153,7 @@ struct OutingsMapView: View {
         .accessibilityElement(children: .contain).accessibilityIdentifier("outings.map")
     }
     private func go(to level: OutingsMapLevel) {
-        withAnimation(AtlasStyle.Motion.curve(0.3, reduceMotion: reduceMotion)) { outings.mapPlace = nil; outings.mapLevel = level }
+        withAnimation(AtlasStyle.Motion.curve(AtlasStyle.Motion.zoom, reduceMotion: reduceMotion)) { outings.mapPlace = nil; outings.mapLevel = level }
     }
     private func goUp() { if let parent = OutingRegions.parent(of: outings.mapLevel) { go(to: parent) } }
     /// Up one level from right where you are looking: the top-left of the map, Esc, or ⌘↑ (and zooming out past the widest view).
@@ -128,7 +162,7 @@ struct OutingsMapView: View {
         AtlasBackButton(title: OutingRegions.name(parent), floating: true) { go(to: parent) }
         .keyboardShortcut(.cancelAction)
         .background { Button("", action: goUp).keyboardShortcut(.upArrow, modifiers: .command).opacity(0).allowsHitTesting(false) }
-        .atlasTooltip("返回\(OutingRegions.name(parent))（Esc 或 ⌘↑）").accessibilityLabel("返回" + OutingRegions.name(parent))
+        .accessibilityLabel(L("返回\(OutingRegions.name(parent))"))
         .accessibilityIdentifier("outings.map.back")
     }
 }
@@ -168,9 +202,10 @@ struct OutingsMapHeader: View {
                 }
             }
             HStack(alignment: .top, spacing: 0) {
-                stat(OutingRegions.species(list), "种")
-                stat(list.count, "次出行")
-                stat(list.reduce(0) { $0 + $1.completeChecklistCount }, "份完整清单")
+                let complete = list.reduce(0) { $0 + $1.completeChecklistCount }
+                stat(OutingRegions.species(list), L("种"))
+                stat(list.listCount, L("次出行", as: list.listCount == 1 ? "one" : nil))
+                stat(complete, L("份完整清单", as: complete == 1 ? "one" : nil))
             }
         }
         .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 18)
@@ -181,7 +216,7 @@ struct OutingsMapHeader: View {
     }
     private func stat(_ value: Int, _ unit: String) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text("\(value)").font(AtlasStyle.Scale.date).monospacedDigit().contentTransition(.numericText(value: Double(value)))
+            Text(verbatim: "\(value)").font(AtlasStyle.Scale.date).monospacedDigit().contentTransition(.numericText(value: Double(value)))
             Text(unit).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -191,7 +226,8 @@ struct OutingsMapHeader: View {
 // MARK: - Colored regions (world and country)
 
 private final class RegionGeometry {
-    struct Region { let code: String; let path: Path; let label: CGPoint }
+    /// `box` holds the largest piece of its land.
+    struct Region { let code: String; let path: Path; let label: CGPoint; let box: CGRect }
     let regions: [Region]
     let bounds: CGRect
     /// The outline of the whole world in the world projection: drawing is clipped to it, so land repeated across the seam stays inside.
@@ -253,7 +289,7 @@ private final class RegionGeometry {
                 if area > largest.area { largest = (points, area) }
             }
             let box = Path { $0.addLines(largest.points) }.boundingRect
-            regions.append(Region(code: code, path: path, label: CGPoint(x: box.midX, y: box.midY)))
+            regions.append(Region(code: code, path: path, label: CGPoint(x: box.midX, y: box.midY), box: box))
         }
         let biggest = rings.map(\.area).max() ?? 0
         let fit = rings.filter { $0.area >= biggest * 0.02 }.reduce(CGRect.null) { box, ring in box.union(Path { $0.addLines(ring.points) }.boundingRect) }
@@ -344,7 +380,7 @@ private struct OutingsRegionMap: View {
             }
         }
         var result: [String: (Int, Int)] = [:]
-        for (key, list) in groups { if let key { result[key] = (OutingRegions.species(list), list.count) } }
+        for (key, list) in groups { if let key { result[key] = (OutingRegions.species(list), list.listCount) } }
         return result
     }
     private func name(_ code: String) -> String { kind == .world ? OutingRegions.countryName(code) : OutingRegions.provinceName(code) }
@@ -372,20 +408,73 @@ private struct OutingsRegionMap: View {
         return CGRect(x: layout.size.width / 2 - content.maxX, y: layout.size.height / 2 - content.maxY, width: content.width, height: content.height)
     }
 
+    /// A province somebody has been to that lies too far out for the country's map (冲绳 in Japan's), in a small frame of its own.
+    private struct Inset: Identifiable { let region: RegionGeometry.Region; let frame: CGRect; var id: String { region.code } }
+    private static let insetSide: CGFloat = 112
+    /// Down one side of the map, in the corner where they cover the least land; the most species first, as many as there is
+    /// room for.
+    private func insets(_ geometry: RegionGeometry, _ values: [String: (species: Int, outings: Int)], fit: CGAffineTransform, in size: CGSize) -> [Inset] {
+        guard kind != .world else { return [] }
+        let view = CGRect(origin: .zero, size: size), side = Self.insetSide, gap = AtlasStyle.Spacing.xs
+        // The corners' own controls: the way back above, the scale and the zoom buttons below.
+        let top: CGFloat = 60, bottom: CGFloat = 62, room = Int((size.height - top - bottom + gap) / (side + gap))
+        let away = geometry.regions.filter { region in
+            let box = region.box.applying(fit)
+            return values[region.code] != nil && !view.contains(CGPoint(x: box.midX, y: box.midY))
+        }.sorted { (values[$0.code]?.species ?? 0, $1.code) > (values[$1.code]?.species ?? 0, $0.code) }.prefix(max(0, room))
+        guard !away.isEmpty else { return [] }
+        let height = CGFloat(away.count) * (side + gap) - gap, land = geometry.regions.map { $0.box.applying(fit) }
+        let places = [16, size.width - 16 - side].flatMap { x in [top, size.height - bottom - height].map { CGPoint(x: x, y: $0) } }
+        func covered(_ place: CGPoint) -> CGFloat {
+            let frame = CGRect(x: place.x, y: place.y, width: side, height: height)
+            return land.reduce(0) { sum, box in let common = box.intersection(frame); return common.isNull ? sum : sum + common.width * common.height }
+        }
+        var best = places[0], least = covered(best)
+        for place in places.dropFirst() { let area = covered(place); if area < least { best = place; least = area } }
+        return away.enumerated().map { Inset(region: $1, frame: CGRect(x: best.x, y: best.y + CGFloat($0) * (side + gap), width: side, height: side)) }
+    }
+    private func insetView(_ inset: Inset, value: (species: Int, outings: Int)?, color: Color) -> some View {
+        let region = inset.region, lit = hovered == region.code
+        return ZStack(alignment: .bottomLeading) {
+            Canvas { context, size in
+                let place = CGRect(x: 12, y: 12, width: size.width - 24, height: size.height - 44), scale = min(place.width / max(region.box.width, 1e-9), place.height / max(region.box.height, 1e-9))
+                context.concatenate(CGAffineTransform(a: scale, b: 0, c: 0, d: scale, tx: place.midX - region.box.midX * scale, ty: place.midY - region.box.midY * scale))
+                context.fill(region.path, with: .color(color))
+                if lit {
+                    context.fill(region.path, with: .color(.white.opacity(scheme == .dark ? 0.1 : 0.18)))
+                    context.stroke(region.path, with: .color(AtlasStyle.Palette.ink.opacity(0.45)), lineWidth: 1 / scale)
+                }
+            }
+            Text(name(region.code)).font(AtlasStyle.Scale.label).foregroundStyle(AtlasStyle.Palette.soft).lineLimit(1).padding(.horizontal, 9).padding(.bottom, 8)
+        }
+        .background(AtlasStyle.Palette.content)
+        .clipShape(.rect(cornerRadius: AtlasStyle.Radius.control))
+        .overlay { RoundedRectangle(cornerRadius: AtlasStyle.Radius.control).strokeBorder(AtlasStyle.Palette.ink.opacity(lit ? 0.3 : 0.16), lineWidth: 1) }
+        .frame(width: inset.frame.width, height: inset.frame.height)
+        .offset(x: inset.frame.minX, y: inset.frame.minY)
+        // Pointing and clicking are the map's, like every other province.
+        .allowsHitTesting(false)
+        .accessibilityElement().accessibilityLabel(name(region.code) + L("，") + (value.map { L("\($0.species) 种 · \($0.outings) 次出行") } ?? L("无观鸟记录")))
+        .accessibilityAddTraits(.isButton).accessibilityAction { pick(region.code) }.accessibilityIdentifier("outings.map.inset." + region.code)
+    }
+
     var body: some View {
         let values = values, geometry = geometry, top = values.values.map(\.species).max() ?? 1
         let empty = AtlasStyle.Palette.ink.opacity(scheme == .dark ? 0.1 : 0.12), edge = AtlasStyle.Palette.content
         GeometryReader { proxy in
             let fit = geometry.transform(in: proxy.size, inset: .init(top: 40, left: 32, bottom: 60, right: 32)), transform = view(fit)
+            let insets = insets(geometry, values, fit: fit, in: proxy.size)
+            let fill = { (code: String) -> Color in values[code].map { AtlasStyle.Palette.blue.opacity(0.28 + 0.72 * Double($0.species) / Double(max(top, 1))) } ?? empty }
+            let hit = { (point: CGPoint) -> String? in insets.first { $0.frame.contains(point) }?.region.code ?? hit(point, transform: transform, in: geometry) }
             ZStack(alignment: .topLeading) {
                 // Drawn in map units under one camera, so panning and zooming only move the camera.
                 RegionCanvas(zoom: zoom, pan: pan, fit: fit, regions: geometry.regions, clip: geometry.clip, hovered: hovered,
-                             fill: { code in values[code].map { AtlasStyle.Palette.blue.opacity(0.28 + 0.72 * Double($0.species) / Double(max(top, 1))) } ?? empty },
-                             edge: edge, highlight: .white.opacity(scheme == .dark ? 0.1 : 0.18))
+                             fill: fill, edge: edge, highlight: .white.opacity(scheme == .dark ? 0.1 : 0.18))
+                ForEach(insets) { inset in insetView(inset, value: values[inset.region.code], color: fill(inset.region.code)) }
                 // Only the region under the pointer is named, next to the pointer.
                 if let code = hovered, let pointer {
                     let value = values[code]
-                    label(name(code), value.map { "\($0.species) 种 · \($0.outings) 次出行" } ?? "无观鸟记录", visited: value != nil)
+                    label(name(code), value.map { L("\($0.species) 种 · \($0.outings) 次出行") } ?? L("无观鸟记录"), visited: value != nil)
                         .position(x: pointer.x, y: pointer.y - 38).allowsHitTesting(false)
                         .transition(.opacity).id(code)
                 }
@@ -398,16 +487,17 @@ private struct OutingsRegionMap: View {
                 switch phase {
                 case .active(let point):
                     pointer = point
-                    let code = hit(point, transform: transform, in: geometry)
+                    let code = hit(point)
                     if code != hovered { withAnimation(AtlasStyle.Motion.curve(AtlasStyle.Motion.highlight, reduceMotion: reduceMotion)) { hovered = code } }
                 case .ended: pointer = nil; withAnimation(AtlasStyle.Motion.curve(AtlasStyle.Motion.highlight, reduceMotion: reduceMotion)) { hovered = nil }
                 }
             }
             .onTapGesture(count: 2) { point in
+                guard !insets.contains(where: { $0.frame.contains(point) }) else { return }
                 withAnimation(AtlasStyle.Motion.curve(AtlasStyle.Motion.zoom, reduceMotion: reduceMotion)) { zoom(to: zoom * 2, around: point) }
             }
             .onTapGesture { point in
-                if let code = hit(point, transform: transform, in: geometry), values[code] != nil { pick(code) }
+                if let code = hit(point), values[code] != nil { pick(code) }
             }
             .gesture(DragGesture(minimumDistance: 4)
                 .onChanged { value in
@@ -450,9 +540,9 @@ private struct OutingsRegionMap: View {
 
     private func zoomButtons(center: CGPoint) -> some View {
         VStack(spacing: 0) {
-            zoomButton("plus", "放大", enabled: zoom < 16) { zoom(to: zoom * 1.6, around: center) }
+            zoomButton("plus", L("放大"), enabled: zoom < 16) { zoom(to: zoom * 1.6, around: center) }
             Rectangle().fill(AtlasStyle.Palette.ink.opacity(0.1)).frame(width: 18, height: 1)
-            zoomButton("minus", "缩小", enabled: zoom > 1) { zoom(to: zoom / 1.6, around: center) }
+            zoomButton("minus", L("缩小"), enabled: zoom > 1) { zoom(to: zoom / 1.6, around: center) }
         }
         // The pointer's plate sits 2 in from the edge, its corners concentric with the surface's (8 − 2).
         .padding(2)
@@ -461,8 +551,8 @@ private struct OutingsRegionMap: View {
     /// At the closest or widest zoom the button grays out and stops reacting.
     private func zoomButton(_ symbol: String, _ title: String, enabled: Bool, action: @escaping () -> Void) -> some View {
         Button { withAnimation(AtlasStyle.Motion.curve(AtlasStyle.Motion.zoom, reduceMotion: reduceMotion)) { action() } } label: {
-            AtlasIcon(symbol: symbol, size: 13).foregroundStyle(AtlasStyle.Palette.soft)
-                .frame(width: 30, height: 28).atlasHover(radius: 8 - 2, enabled: enabled).contentShape(.rect)
+            AtlasIcon(symbol: symbol, size: 12).foregroundStyle(AtlasStyle.Palette.soft)
+                .frame(width: 30, height: 28).atlasHover(radius: AtlasStyle.Radius.thumbnail, enabled: enabled).contentShape(.rect)
         }
         .buttonStyle(.plain).disabled(!enabled).opacity(enabled ? 1 : 0.35).atlasTooltip(title).accessibilityLabel(title)
         .animation(AtlasStyle.Motion.curve(AtlasStyle.Motion.highlight, reduceMotion: reduceMotion), value: enabled)
@@ -487,11 +577,11 @@ private struct OutingsRegionMap: View {
     }
     private func legend(_ top: Int) -> some View {
         HStack(spacing: 8) {
-            Text("种数").foregroundStyle(AtlasStyle.Palette.soft)
+            Text(L("种数")).foregroundStyle(AtlasStyle.Palette.soft)
             Text("1").foregroundStyle(AtlasStyle.Palette.soft)
             LinearGradient(colors: [AtlasStyle.Palette.blue.opacity(0.28), AtlasStyle.Palette.blue], startPoint: .leading, endPoint: .trailing)
                 .frame(width: 110, height: 8).clipShape(.capsule)
-            Text("\(top)").foregroundStyle(AtlasStyle.Palette.soft).monospacedDigit()
+            Text(verbatim: "\(top)").foregroundStyle(AtlasStyle.Palette.soft).monospacedDigit()
         }
         .font(AtlasStyle.Scale.label).padding(.horizontal, 12).frame(height: 30)
         .modifier(AtlasFloatingSurface(radius: 8))
@@ -514,7 +604,7 @@ private struct PlaceCluster: Identifiable {
         CLLocationCoordinate2D(latitude: places.map(\.coordinate.latitude).reduce(0, +) / Double(places.count),
                                longitude: places.map(\.coordinate.longitude).reduce(0, +) / Double(places.count))
     }
-    var count: Int { places.reduce(0) { $0 + $1.outings.count } }
+    var count: Int { places.reduce(0) { $0 + $1.outings.listCount } }
 }
 
 private struct OutingsPlaceMap: View {
@@ -618,7 +708,7 @@ private struct OutingsPlaceMap: View {
             }
         }
         .overlay(alignment: .topTrailing) {
-            AtlasSegmentedControl(items: [(false, "地图"), (true, "卫星")], selection: $satellite) { $0 ? "outings.map.satellite" : "outings.map.standard" }
+            AtlasSegmentedControl(items: [(false, L("地图")), (true, L("卫星"))], selection: $satellite) { $0 ? "outings.map.satellite" : "outings.map.standard" }
                 .fixedSize().padding(4).modifier(AtlasFloatingSurface(radius: AtlasControlMetrics.segmentRadius + 4)).padding(16)
         }
     }
@@ -627,7 +717,7 @@ private struct OutingsPlaceMap: View {
     @ViewBuilder private func dot(_ cluster: PlaceCluster, selected: Bool) -> some View {
         if cluster.places.count == 1 {
             // A white ring with a thin dark rim and a soft shadow reads on any map, light, dark or satellite.
-            let place = cluster.places[0], color = place.complete ? Color(red: 0.25, green: 0.55, blue: 1) : Color(white: 0.62)
+            let place = cluster.places[0], color = place.complete ? AtlasStyle.Palette.blue : Color(white: 0.62)
             ZStack {
                 if selected { Circle().fill(color.opacity(0.35)).frame(width: 40, height: 40) }
                 Circle().fill(color).frame(width: selected ? 20 : 17, height: selected ? 20 : 17)
@@ -641,7 +731,7 @@ private struct OutingsPlaceMap: View {
             .atlasTooltip(locationNameParts(place.latest.placeName).primary)
             .accessibilityLabel(place.latest.placeName).accessibilityAddTraits(.isButton)
         } else {
-            Text("\(cluster.count)").font(AtlasStyle.Scale.body.weight(.semibold).monospacedDigit()).foregroundStyle(.white)
+            Text(verbatim: cluster.count.grouped).font(AtlasStyle.Scale.body.weight(.semibold).monospacedDigit()).foregroundStyle(.white)
                 .frame(width: 30, height: 30).background(Color(white: 0.42), in: .circle)
                 .overlay { Circle().strokeBorder(.white, lineWidth: 2.5) }
                 .overlay { Circle().strokeBorder(.black.opacity(0.35), lineWidth: 0.5) }
@@ -651,8 +741,8 @@ private struct OutingsPlaceMap: View {
                 .onTapGesture {
                     withAnimation(AtlasStyle.Motion.curve(AtlasStyle.Motion.zoom, reduceMotion: reduceMotion)) { position = fit(cluster.places.map(\.coordinate)) }
                 }
-                .atlasTooltip("\(cluster.places.count) 个地点 · \(cluster.count) 次出行")
-                .accessibilityLabel("\(cluster.places.count) 个地点").accessibilityAddTraits(.isButton)
+                .atlasTooltip(L("\(cluster.places.count) 个地点 · \(cluster.count) 次出行"))
+                .accessibilityLabel(L("\(cluster.places.count) 个地点")).accessibilityAddTraits(.isButton)
         }
     }
 }
@@ -683,12 +773,12 @@ private struct PlaceCard: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(name.primary).font(AtlasStyle.Scale.cardTitle.weight(.semibold)).lineLimit(1).placeTypesetting(latest)
                 if let english = name.secondary { Text(english).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).typeset(english).lineLimit(1) }
-                Text("到访 \(place.outings.count) 次 · \(OutingRegions.species(place.outings)) 种 · 最近 \(OutingText.day(latest.date))")
+                Text(L("到访 \(place.outings.listCount) 次 · \(OutingRegions.species(place.outings)) 种 · 最近 \(OutingText.day(latest.date))"))
                     .font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).monospacedDigit()
                 HStack(spacing: 8) {
-                    AtlasStatusChip(latest.isComplete ? "完整" : "不完整", tone: latest.isComplete ? .done : .neutral)
+                    AtlasStatusChip(latest.fromPhotos != nil ? L("照片") : latest.isComplete ? L("完整") : L("不完整"), tone: latest.isComplete ? .done : .neutral)
                     Spacer()
-                    Button("打开出行") { open(latest) }.buttonStyle(AtlasTintedButtonStyle(tint: AtlasStyle.Palette.blue)).accessibilityIdentifier("outings.map.open")
+                    Button(L("打开出行")) { open(latest) }.buttonStyle(AtlasTintedButtonStyle(symbol: "arrow.right")).accessibilityIdentifier("outings.map.open")
                 }.padding(.top, 2)
             }.padding(12)
         }
@@ -702,7 +792,7 @@ private struct PlaceCard: View {
         guard let store = try? await model.workspace.library(),
               let works = try? await store.outingWorks(personID: outing.id.personID, date: outing.date), !works.isEmpty,
               let photos = try? await store.photos(ids: Set(works.map(\.photoID))) else { return nil }
-        let taken = Dictionary(works.map { ($0.photoID, $0.capturedAt) }, uniquingKeysWith: { a, _ in a })
+        let taken = Dictionary(works.map { ($0.photoID, $0.capturedAt ?? "") }, uniquingKeysWith: { a, _ in a })
         return photos.sorted { (taken[$0.id] ?? "", $0.id.uuidString) < (taken[$1.id] ?? "", $1.id.uuidString) }
             .first { outings.outing(of: $0).outing?.id == outing.id }?.id
     }

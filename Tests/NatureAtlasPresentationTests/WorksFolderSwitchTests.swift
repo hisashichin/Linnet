@@ -41,6 +41,45 @@ func writeTestPicture(_ url: URL, gray: CGFloat, date: String) throws {
         return (try? await store.originalPhotoURL(id: id)) != nil
     }
 
+    /// 设为物种封面 on a finished photo, then 封面和裁切: the window starts with that photo, not the one the app ranks first; and a
+    /// member's cover stays when another member chooses one of the same species.
+    func testTheCoverWindowStartsWithThePhotoJustMadeTheCover() async throws {
+        let model = AppModel(); await model.activateWithFamily(base.appendingPathComponent("Covers"))
+        let store = try await model.workspace.library(), people = try XCTUnwrap(model.snapshot?.people); XCTAssertEqual(people.count, 2)
+        var fields = TaxonFields(scientificName: "Ardea cinerea"); fields.status = .accepted; fields.lineage.className = "Aves"; let taxon = try await store.createTaxon(fields).id
+        var works: [[UUID]] = []
+        for (index, person) in people.enumerated() {
+            let folder = base.appendingPathComponent("成片\(index)")
+            for shot in 0..<2 { try writeTestPicture(folder.appendingPathComponent("DSC_\(index)\(shot).jpg"), gray: 0.1 + CGFloat(index * 2 + shot) * 0.2, date: "2026:11:18 09:\(index)\(shot):00") }
+            model.choosePerspective(person.id); _ = try await setFolder(folder, model)
+            let photos = try await store.readyPhotos(personID: person.id); XCTAssertEqual(photos.count, 2)
+            for photo in photos { _ = try await store.identifyPhotos([store.photoDetail(id: photo.id).editToken], as: taxon, keepingOthers: false) }
+            works.append(photos.map(\.id))
+        }
+        let browser = model.personalLifeDex
+        func open(_ index: Int) async throws -> LifeDexCardRecord {
+            model.choosePerspective(people[index].id); await browser.load(store: store, root: try XCTUnwrap(model.snapshot).root, people: people)
+            return try XCTUnwrap(browser.cards.first { $0.id == taxon })
+        }
+        guard case .work(let first, nil)? = browser.picture(try await open(0)) else { return XCTFail("a finished photo") }
+        let other = try XCTUnwrap(works[0].first { $0 != first }), cut = CoverCrop(x: 0, y: 0, width: 0.375, height: 0.5, aspect: 4.0 / 3)
+        await model.setSpeciesCover(taxonID: taxon, photoID: other)
+        var record = try await open(0); XCTAssertEqual(browser.picture(record), .work(other, nil)); XCTAssertEqual(browser.shownCover(record, originals: []), CoverChoice(picture: .work(other), crop: nil))
+        // The first one, cut by hand; then the other made the cover again from its own page.
+        await model.saveSpeciesCover(taxonID: taxon, personID: people[0].id, CoverChoice(picture: .work(first), crop: cut))
+        record = try await open(0); XCTAssertEqual(browser.shownCover(record, originals: []), CoverChoice(picture: .work(first), crop: cut))
+        await model.setSpeciesCover(taxonID: taxon, photoID: other)
+        record = try await open(0); XCTAssertEqual(browser.shownCover(record, originals: []), CoverChoice(picture: .work(other), crop: nil))
+        // Another member's own, set and taken back, leaves this one's as it is.
+        _ = try await open(1); let theirs = works[1][1]; await model.setSpeciesCover(taxonID: taxon, photoID: theirs)
+        record = try await open(1); XCTAssertEqual(browser.picture(record), .work(theirs, nil))
+        record = try await open(0); XCTAssertEqual(browser.picture(record), .work(other, nil), "not taken away by another member's")
+        await model.saveSpeciesCover(taxonID: taxon, personID: people[0].id, nil)
+        let marked = try await store.markedSpeciesCover(taxonID: taxon); XCTAssertEqual(marked, theirs)
+        record = try await open(0); XCTAssertEqual(browser.picture(record), .work(first, nil), "back to the app's own")
+        XCTAssertNil(model.photoError); try await model.workspace.close()
+    }
+
     func testOpeningAnotherLibraryAndComingBackKeepsItsWorksReadable() async throws {
         let works = base.appendingPathComponent("成片"), first = base.appendingPathComponent("First"), second = base.appendingPathComponent("Second")
         for index in 0..<3 { try writeTestPicture(works.appendingPathComponent("DSC_000\(index).jpg"), gray: 0.2 + CGFloat(index) * 0.2, date: "2026:11:18 09:0\(index):00") }
@@ -63,14 +102,36 @@ func writeTestPicture(_ url: URL, gray: CGFloat, date: String) throws {
         try await model.workspace.close()
     }
 
+    /// Exported again under its name, a work still stands for its species as soon as the folder has been looked through, and
+    /// its picture is asked for anew.
+    func testAWorkExportedAgainKeepsItsSpeciesAndIsShownAnew() async throws {
+        let works = base.appendingPathComponent("成片"), file = works.appendingPathComponent("DSC_1.jpg"); try writeTestPicture(file, gray: 0.5, date: "2026:02:14 09:00:00")
+        let model = AppModel(); await model.activateWithFamily(base.appendingPathComponent("Library"))
+        let person = try await setFolder(works, model), store = try await model.workspace.library(), id = try await firstWork(store, person)
+        var fields = TaxonFields(scientificName: "Mergus serrator"); fields.status = .accepted; fields.rank = .species
+        let taxon = try await store.createTaxon(fields); _ = try await store.identifyPhotos([store.photoDetail(id: id).editToken], as: taxon.id, keepingOthers: false)
+        await model.refresh()
+        var page = try await store.personalLifeDex(personID: person); XCTAssertEqual(page.entries.first?.representativePhoto?.id, id)
+        let before = PhotoContents.shared.key(id), content = try await store.photoContentKey(id: id)
+        try writeTestPicture(file, gray: 0.8, date: "2026:02:14 09:00:00"); await model.scanWorksFolders(people: [person])
+        page = try await store.personalLifeDex(personID: person)
+        XCTAssertEqual(page.entries.first?.representativePhoto?.id, id, "without waiting for the next refresh"); XCTAssertEqual(page.entries.first?.state.discovery?.firstKnownOn, "2026-02-14")
+        let after = try await store.photoContentKey(id: id); XCTAssertNotEqual(after, content); XCTAssertNotEqual(PhotoContents.shared.key(id), before)
+        try await model.workspace.close()
+    }
+
     func testARestoredBackupFindsItsWorksOnTheSameMac() async throws {
         let works = base.appendingPathComponent("成片"); try writeTestPicture(works.appendingPathComponent("DSC_1.jpg"), gray: 0.5, date: "2026:11:18 09:00:00")
         let model = AppModel(); await model.activateWithFamily(base.appendingPathComponent("Library"))
         let person = try await setFolder(works, model)
         let store = try await model.workspace.library(), id = try await firstWork(store, person)
         let backup = try await store.createBackup(at: base.appendingPathComponent("Backup"))
+        model.createdBackup = backup; model.backupInspection = backup; model.maintenanceMessage = "已恢复到新文件夹，当前资料库不变。"
         model.restoredLibrary = try LibraryBackup.restore(backup, to: base.appendingPathComponent("Restored"))
         await model.openRestoredLibrary()
+        XCTAssertEqual(model.snapshot?.root.lastPathComponent, "Restored")
+        // 设置 is about the library now open: nothing of the one before, and no offer to open this one.
+        XCTAssertNil(model.restoredLibrary); XCTAssertNil(model.createdBackup); XCTAssertNil(model.backupInspection); XCTAssertNil(model.maintenanceMessage)
         let opened = try await model.workspace.library(), check = try await opened.verifyLibrary()
         XCTAssertEqual(check.issueCount, 0)
         let found = try await readable(model, id); XCTAssertTrue(found)

@@ -2,11 +2,31 @@ import CoreGraphics
 import Foundation
 
 public struct CameraFocusArea: Equatable, Sendable {
-    /// Center and size in the pixel space of the full, unrotated sensor image.
+    /// Center and size in the pixel space of the full picture as it is looked at (upright).
     public let imageSize: CGSize
     public let center: CGPoint
     public let size: CGSize
     public let cameraReportedFocus: Bool
+
+    /// The camera notes the place on its sensor, whichever way it was held: the same place once the picture is turned by the
+    /// file's mark (1–8, as in EXIF).
+    func turned(_ mark: Int) -> CameraFocusArea {
+        let w = imageSize.width, h = imageSize.height, x = center.x, y = center.y
+        let place: CGPoint
+        switch mark {
+        case 2: place = CGPoint(x: w - x, y: y)
+        case 3: place = CGPoint(x: w - x, y: h - y)
+        case 4: place = CGPoint(x: x, y: h - y)
+        case 5: place = CGPoint(x: y, y: x)
+        case 6: place = CGPoint(x: h - y, y: x)
+        case 7: place = CGPoint(x: h - y, y: w - x)
+        case 8: place = CGPoint(x: y, y: w - x)
+        default: return self
+        }
+        let lies = mark >= 5
+        return CameraFocusArea(imageSize: lies ? CGSize(width: h, height: w) : imageSize, center: place,
+                               size: lies ? CGSize(width: size.height, height: size.width) : size, cameraReportedFocus: cameraReportedFocus)
+    }
 }
 
 /// Reads the focus area a Nikon Z camera stored in a NEF. Read-only; any unfamiliar layout returns nil instead of a guess.
@@ -34,6 +54,7 @@ public enum NikonFocusReader {
         guard width > 0, height > 0, x > 0, y > 0, w > 0, h > 0, x <= width, y <= height, w <= width, h <= height else { return nil }
         return CameraFocusArea(imageSize: CGSize(width: width, height: height), center: CGPoint(x: x, y: y),
                                size: CGSize(width: w, height: h), cameraReportedFocus: bytes[at + 74] == 1)
+            .turned(file.entry(0x0112, at: file.firstIFD).flatMap { file.u16($0.offset) }.map(Int.init) ?? 1)
     }
 
     private struct TIFF {

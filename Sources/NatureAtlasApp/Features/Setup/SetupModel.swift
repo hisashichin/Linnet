@@ -24,14 +24,14 @@ struct DownloadSummary: Equatable {
         guard words.count >= 2, !name.contains("/"), !name.contains("("), !words.contains(where: { $0 == "x" || $0 == "×" || $0.hasPrefix("sp.") }) else { return nil }
         return words.prefix(2).joined(separator: " ").lowercased()
     }
-    var title: String { "\(checklists.formatted(.number.grouping(.never))) 次出行 · \(species.formatted(.number.grouping(.never))) 种" }
+    var title: String { L("\(checklists.grouped) 次出行 · \(species.grouped) 种") }
     /// "2017年1月 – 2026年12月"
     var span: String {
         guard let first, let last else { return "" }
         let from = Self.month(first), to = Self.month(last)
         return from == to ? from : from + " – " + to
     }
-    private static func month(_ day: String) -> String { "\(day.prefix(4))年\(Int(day.dropFirst(5).prefix(2)) ?? 0)月" }
+    private static func month(_ day: String) -> String { L("\(day.prefix(4))年\(Int(day.dropFirst(5).prefix(2)) ?? 0)月") }
 }
 
 /// The setup assistant of a library nobody has been named in: the language, the members with their photo folders, how the
@@ -94,13 +94,17 @@ struct DownloadSummary: Equatable {
     var codes: [UUID: String] { Self.codes(of: members) }
 
     func add() { members.append(Member(id: Self.distinctID(from: members.map(\.id)))); problem = nil }
-    /// An ID whose colour is well apart from those already here: by chance two members could look alike.
+    /// An ID whose colour is well apart from those already here: by chance two members could look alike. With many members
+    /// there is no such colour any more, and it is the one furthest from the others.
     static func distinctID(from others: [UUID]) -> UUID {
+        var best = (id: UUID(), apart: -1)
         for _ in 0..<200 {
             let id = UUID(), hue = PersonAvatarView.hue(id)
-            if others.allSatisfy({ let apart = abs(PersonAvatarView.hue($0) - hue); return min(apart, 360 - apart) >= 60 }) { return id }
+            let apart = others.map { let apart = abs(PersonAvatarView.hue($0) - hue); return min(apart, 360 - apart) }.min() ?? 180
+            if apart >= 60 { return id }
+            if apart > best.apart { best = (id, apart) }
         }
-        return UUID()
+        return best.id
     }
     func remove(_ id: UUID) { members.removeAll { $0.id == id }; problem = nil }
     func update(_ id: UUID, _ change: (inout Member) -> Void) {
@@ -115,10 +119,10 @@ struct DownloadSummary: Equatable {
         let codes = codes(of: members)
         for member in members {
             let name = MemberFolders.folderName(member.trimmed)
-            if name.isEmpty { return Problem(member: member.id, text: "请填写名字") }
-            if !names.insert(name.lowercased()).inserted { return Problem(member: member.id, text: "名字重复") }
-            if let code = codes[member.id], !used.insert(code).inserted { return Problem(member: member.id, text: "代码重复", isCode: true) }
-            if member.folder(.originals).standardizedFileURL == member.folder(.works).standardizedFileURL { return Problem(member: member.id, text: "两个文件夹相同") }
+            if name.isEmpty { return Problem(member: member.id, text: L("请填写名字")) }
+            if !names.insert(name.lowercased()).inserted { return Problem(member: member.id, text: L("名字重复")) }
+            if let code = codes[member.id], !used.insert(code).inserted { return Problem(member: member.id, text: L("代码重复"), isCode: true) }
+            if member.folder(.originals).standardizedFileURL == member.folder(.works).standardizedFileURL { return Problem(member: member.id, text: L("两个文件夹相同")) }
         }
         return nil
     }
@@ -144,10 +148,10 @@ struct DownloadSummary: Equatable {
     }
     /// Why a file cannot be taken as it is here.
     static func refusal(_ file: ObservationImportFile, _ summary: DownloadSummary) -> String? {
-        if file.format == .ebirdLifeList { return "此文件是物种汇总，请选择 MyEBirdData" }
-        if file.format != .ebirdMyData { return "请选择从 eBird 下载的 MyEBirdData" }
-        if summary.problems > 0 { return "有 \(summary.problems) 行无法读取，请完成设置后在“整理”中导入" }
-        if summary.checklists == 0 { return "文件中没有清单" }
+        if file.format == .ebirdLifeList { return L("此文件是物种汇总，请选择 MyEBirdData") }
+        if file.format != .ebirdMyData { return L("请选择从 eBird 下载的 MyEBirdData") }
+        if summary.problems > 0 { return L("有 \(summary.problems) 行无法读取，请完成设置后在“整理”中导入") }
+        if summary.checklists == 0 { return L("文件中没有清单") }
         return nil
     }
 

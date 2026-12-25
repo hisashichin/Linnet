@@ -10,7 +10,7 @@ public enum JournalSortField: String, Codable, CaseIterable, Sendable { case obs
 public enum TaxonomyLevel: String, Codable, CaseIterable, Sendable {
     case kingdom, phylum, className, order, family, genus
     public var title: String {
-        switch self { case .kingdom: "界"; case .phylum: "门"; case .className: "纲"; case .order: "目"; case .family: "科"; case .genus: "属" }
+        switch self { case .kingdom: L("界"); case .phylum: L("门"); case .className: L("纲"); case .order: L("目"); case .family: L("科"); case .genus: L("属") }
     }
     var column: String { self == .className ? "class_name" : self == .order ? "order_name" : rawValue }
     public func value(in lineage: TaxonomicLineage) -> String? {
@@ -39,7 +39,7 @@ public struct BrowseDateRange: Codable, Equatable, Sendable {
     public func validate() throws {
         if !from.isEmpty { try DataValidation.date(from) }
         if !through.isEmpty { try DataValidation.date(through) }
-        guard from.isEmpty || through.isEmpty || from <= through else { throw ObservationImportError.invalid("开始日期不能晚于结束日期。") }
+        guard from.isEmpty || through.isEmpty || from <= through else { throw ObservationImportError.invalid(L("开始日期不能晚于结束日期。")) }
     }
 }
 

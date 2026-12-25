@@ -36,7 +36,7 @@ public struct EBirdTaxonomyReference: Sendable {
         guard manifest.provider == "ebird", !manifest.version.isEmpty,
               manifest.sourceURL.scheme == "https", !manifest.citation.isEmpty,
               ImportCanonical.hash(csv) == manifest.sha256 else {
-            throw ObservationImportError.invalid("分类参考来源、版本或 SHA-256 校验失败。")
+            throw ObservationImportError.invalid(L("分类表校验失败。"))
         }
         let table = try CSVReader.parse(csv)
         // Column names changed with the 2026 release. Its REPORT_AS is always filled; the sparse column keeps the older meaning.
@@ -48,26 +48,31 @@ public struct EBirdTaxonomyReference: Sendable {
         ]
         let headers = table.headers.map { $0.uppercased() }
         guard Set(headers).count == headers.count, let columns = layouts.first(where: { $0.values.allSatisfy(headers.contains) }) else {
-            throw ObservationImportError.invalid("不是支持的官方 eBird Taxonomy CSV 列结构。")
+            throw ObservationImportError.invalid(L("此文件不是 eBird 分类表。"))
         }
         var taxa: [EBirdReferenceTaxon] = []; var codes = Set<String>()
         let categories: Set<String> = ["species", "issf", "slash", "spuh", "hybrid", "intergrade", "domestic", "form"]
         for row in table.rows {
-            guard row.values.count == headers.count else { throw ObservationImportError.invalid("分类参考列数不一致。") }
+            guard row.values.count == headers.count else { throw ObservationImportError.invalid(L("分类表的列数不一致。")) }
             let fields = Dictionary(uniqueKeysWithValues: zip(headers, row.values))
             func value(_ key: String) -> String { fields[columns[key]!]!.trimmingCharacters(in: .whitespacesAndNewlines) }
             let code = value("SPECIES_CODE"), name = value("SCI_NAME"), category = value("CATEGORY")
             guard !code.isEmpty, !name.isEmpty, codes.insert(code).inserted, categories.contains(category),
                   Double(value("TAXON_ORDER")).map({ $0.isFinite && $0 > 0 }) == true,
-                  !value("TAXON_CONCEPT_ID").isEmpty else { throw ObservationImportError.invalid("分类参考存在重复 ID 或无效分类。") }
+                  !value("TAXON_CONCEPT_ID").isEmpty else { throw ObservationImportError.invalid(L("分类表中有重复或无效的条目。")) }
             taxa.append(EBirdReferenceTaxon(code: code, conceptID: value("TAXON_CONCEPT_ID"), category: category,
                 scientificName: name, englishName: value("PRIMARY_COM_NAME"), order: value("ORDER"),
                 family: value("FAMILY"), taxonomicOrder: value("TAXON_ORDER"), reportAs: value("REPORT_AS")))
         }
-        guard !taxa.isEmpty else { throw ObservationImportError.invalid("分类参考为空。") }
+        guard !taxa.isEmpty else { throw ObservationImportError.invalid(L("分类表为空。")) }
         self.manifest = manifest; self.taxa = taxa
         byCode = Dictionary(uniqueKeysWithValues: taxa.map { ($0.code, $0) })
         byName = Dictionary(grouping: taxa, by: { Self.nameKey($0.scientificName) })
+    }
+
+    /// Where eBird lists a name: a species, or a form, slash, hybrid or "sp." of its list; nil for one it does not know.
+    func sequence(code: String?, scientificName: String) -> Double? {
+        (code.flatMap { byCode[$0] } ?? byName[Self.nameKey(scientificName)]?.first).flatMap { Double($0.taxonomicOrder) }
     }
 
     public static func load(from directory: URL) throws -> Self {

@@ -22,9 +22,10 @@ import XCTest
         await app.activateWithFamily(other)
         XCTAssertEqual(app.photoFilter.search, ""); XCTAssertFalse(app.photoFilter.hasFilters)
         await app.activate(root, mode: .existing)
-        XCTAssertEqual(app.selectedPersonID, person.id); XCTAssertEqual(app.photoFilter.search, "personal photo")
+        XCTAssertEqual(app.selectedPersonID, person.id); XCTAssertEqual(app.photoFilter.search, "personal photo", "kept while the app is open")
         let restored = AppModel(); await restored.activate(root, mode: .existing)
-        XCTAssertEqual(restored.photoFilter.search, "personal photo"); XCTAssertEqual(restored.photoFilter.direction, .ascending)
+        XCTAssertEqual(restored.photoFilter.search, "", "opened again, nothing is hidden by a search nobody remembers")
+        XCTAssertTrue(restored.photoFilter.featuredOnly); XCTAssertEqual(restored.photoFilter.direction, .ascending)
         try await restored.workspace.close(); try await app.workspace.close()
     }
 
@@ -41,6 +42,27 @@ import XCTest
         browser.update { $0 = state }; browser.clearFilters()
         XCTAssertFalse(browser.state.hasFilters); XCTAssertEqual(browser.state.search, "Anas")
         XCTAssertEqual(browser.state.sort, .number); XCTAssertEqual(browser.state.direction, .descending)
+    }
+
+    func testTheLifeListOpensAgainWithoutItsSearchAndOnItsFirstPage() {
+        let library = UUID(), root = TestFolder.url.appendingPathComponent("Atlas-Kept-" + UUID().uuidString), person = UUID(), species = UUID()
+        let browser = LifeDexBrowserModel(); browser.clearForLibrary(root, libraryID: library); browser.personID = person
+        browser.update { $0.search = "野鸭"; $0.path = [species]; $0.year = "2026"; $0.sort = .iucn; $0.scrollID = species; $0.visibleCount = 240 }
+        XCTAssertEqual(browser.state.search, "野鸭"); XCTAssertEqual(browser.state.path, [species])
+        let again = LifeDexBrowserModel(); again.clearForLibrary(root, libraryID: library); again.personID = person
+        XCTAssertEqual(again.state.search, ""); XCTAssertEqual(again.state.path, []); XCTAssertNil(again.state.scrollID); XCTAssertEqual(again.state.visibleCount, 60)
+        XCTAssertEqual(again.state.year, "2026"); XCTAssertEqual(again.state.sort, .iucn, "filters and order stay")
+    }
+
+    func testTheLifeListsOwnIconClosesTheSpeciesOpenOnIt() async throws {
+        let app = AppModel()
+        await app.activateWithFamily(TestFolder.url.appendingPathComponent("Atlas-Rail-" + UUID().uuidString))
+        app.openPage(.species); app.personalLifeDex.update { $0.search = "野鸭"; $0.path = [UUID()] }
+        app.openPage(.photos); app.openPage(.species)
+        XCTAssertEqual(app.personalLifeDex.state.path.count, 1, "coming back from another page it is as it was left")
+        app.openPage(.species)
+        XCTAssertEqual(app.selection, .species); XCTAssertEqual(app.personalLifeDex.state.path, []); XCTAssertEqual(app.personalLifeDex.state.search, "野鸭")
+        try await app.workspace.close()
     }
 
     func testFilterIndicatorIgnoresSearchAndSortingAndClearRetainsBoth() async throws {

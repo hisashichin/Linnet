@@ -16,11 +16,11 @@ enum ZipArchive {
             return name.lowercased().hasSuffix(".csv") && !name.hasPrefix(".") && !entry.name.hasPrefix("__MACOSX/")
         }
         let chosen = files.first { ($0.name as NSString).lastPathComponent.lowercased() == "myebirddata.csv" } ?? (files.count == 1 ? files[0] : nil)
-        guard let chosen else { throw ObservationImportError.invalid(files.isEmpty ? "压缩包中没有 CSV 文件。" : "压缩包中有多个 CSV 文件，请解压后选择 MyEBirdData.csv。") }
+        guard let chosen else { throw ObservationImportError.invalid(files.isEmpty ? L("压缩包中没有 CSV 文件。") : L("压缩包中有多个 CSV 文件，请解压后选择 MyEBirdData.csv。")) }
         return try unpack(chosen, bytes, limit: limit)
     }
 
-    private static func damaged() -> ObservationImportError { .invalid("压缩包已损坏或格式不受支持，请重新下载。") }
+    private static func damaged() -> ObservationImportError { .invalid(L("压缩包已损坏或格式不受支持，请重新下载。")) }
     private static func u16(_ b: [UInt8], _ i: Int) throws -> Int {
         guard i >= 0, i + 2 <= b.count else { throw damaged() }
         return Int(b[i]) | Int(b[i + 1]) << 8

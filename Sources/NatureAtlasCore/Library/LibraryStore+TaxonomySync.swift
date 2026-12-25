@@ -157,7 +157,7 @@ extension LibraryStore {
         return try db.transaction {
             guard preview.fingerprint == (try taxonomySyncFingerprint(db)) else { throw TaxonomySyncError.stalePreview }
             var updated = 0, created = 0, associated = 0, names = 0, reviews = 0, ids: [UUID: UUID] = [:]
-            let references = try localEBirdReferences()
+            let references = try localEBirdReferences(), waiting = try waitingScientificObservations(database: db)
             for row in preview.rows {
                 let record = row.candidate.record
                 if row.isSafe, let fields = row.after {
@@ -188,7 +188,7 @@ extension LibraryStore {
                             try taxonomyMetadata("taxonomy.managedName." + taxon.id.uuidString + "." + language, value: value, database: db)
                         }
                     }
-                    associated += try associateScientificObservations(row.candidate, taxonID: taxon.id, references: references, database: db)
+                    associated += try associateScientificObservations(row.candidate, taxonID: taxon.id, waiting: waiting, references: references, database: db)
                 } else if ![.auxiliary, .unchanged].contains(row.kind) {
                     let key = (row.taxonID?.uuidString ?? "unbound") + ":" + record.id + ":" + row.kind.rawValue
                     try db.execute("INSERT OR IGNORE INTO taxonomy_reviews(id,taxon_id,provider,external_id,kind,reason,document_id,blocks_identity,created_at) VALUES (?,?,?,?,?,?,?,?,?)", [.text(key), .optional(row.taxonID), .text(record.provider.rawValue), .text(record.externalID), .text(row.kind.rawValue), .text(row.reason), .text(record.id), .boolean(row.freezesIdentity), .text(RecordTimestamp.encode(Date()))])
@@ -326,10 +326,10 @@ extension LibraryStore {
         let newNames = Dictionary(grouping: computed.filter { $0.kind == .newSpecies }, by: { $0.candidate.record.scientificName })
         return computed.map { row in
             if row.kind == .newSpecies, (newNames[row.candidate.record.scientificName]?.count ?? 0) > 1 {
-                return TaxonomyDifference(id: row.id, candidate: row.candidate, kind: .unresolved, reason: "同一学名出现多个来源身份，不能自动创建重复物种", taxonID: nil, before: nil, after: nil, isSafe: false, freezesIdentity: false)
+                return TaxonomyDifference(id: row.id, candidate: row.candidate, kind: .unresolved, reason: L("同一学名有多个来源，未自动新增"), taxonID: nil, before: nil, after: nil, isSafe: false, freezesIdentity: false)
             }
             if row.isSafe, let taxonID = row.taxonID, !used.insert(taxonID).inserted {
-                return TaxonomyDifference(id: row.id, candidate: row.candidate, kind: .auxiliary, reason: "本轮已有优先来源，保留此快照作辅助核对，避免不同来源互相覆盖", taxonID: taxonID, before: row.before, after: nil, isSafe: false, freezesIdentity: false)
+                return TaxonomyDifference(id: row.id, candidate: row.candidate, kind: .auxiliary, reason: L("已采用其他来源，仅供参考"), taxonID: taxonID, before: row.before, after: nil, isSafe: false, freezesIdentity: false)
             }
             return row
         }

@@ -52,6 +52,38 @@ final class PhotoEditingTests: XCTestCase, @unchecked Sendable {
         }
     }
 
+    /// Changing a photo's species puts the new one in place of what was there; adding keeps it. Either can be taken back whole.
+    func testChangingTheSpeciesReplacesAndAddingKeeps() async throws {
+        try await withEditingFixture { f in
+            func species() async throws -> Set<UUID> { Set(try await f.store.photoDetail(id: f.h.id).taxa.map(\.taxon.id)) }
+            var edit = PhotoEdit(); edit.taxa = [.identify(f.a.id, .confirmed)]; try await f.apply(edit, to: [f.h])
+            let added = try await f.store.identifyPhotos(f.tokens([f.h]), as: f.b.id, keepingOthers: true)
+            var now = try await species(); XCTAssertEqual(now, [f.a.id, f.b.id])
+            try await f.store.undoIdentification(added)
+            now = try await species(); XCTAssertEqual(now, [f.a.id])
+
+            let stamp = try await f.store.speciesDetail(taxonID: f.a.id).coverStamp
+            try await f.store.setSpeciesCover(taxonID: f.a.id, photoID: f.h.id, expectedCoverStamp: stamp)
+            edit = PhotoEdit(); edit.nonBird = .set(true); try await f.apply(edit, to: [f.w])
+            let changed = try await f.store.identifyPhotos(f.tokens([f.h, f.w]), as: f.b.id, keepingOthers: false)
+            XCTAssertEqual(changed.count, 2)
+            var detail = try await f.store.photoDetail(id: f.h.id)
+            XCTAssertEqual(detail.taxa.map(\.taxon.id), [f.b.id], "the species it was is no longer on the photo")
+            XCTAssertEqual(detail.photo.fields.identificationStatus, .confirmed)
+            detail = try await f.store.photoDetail(id: f.w.id); XCTAssertFalse(detail.isNonBird)
+
+            try await f.store.undoIdentification(changed)
+            detail = try await f.store.photoDetail(id: f.h.id)
+            XCTAssertEqual(detail.taxa.map(\.taxon.id), [f.a.id]); XCTAssertTrue(detail.taxa[0].link.fields.isRepresentative, "the cover comes back with it")
+            detail = try await f.store.photoDetail(id: f.w.id)
+            XCTAssertTrue(detail.taxa.isEmpty); XCTAssertTrue(detail.isNonBird); XCTAssertEqual(detail.photo.fields.identificationStatus, .unidentified)
+
+            let again = try await f.store.identifyPhotos(f.tokens([f.h]), as: f.b.id, keepingOthers: false)
+            edit = PhotoEdit(); edit.rating = .set(4); try await f.apply(edit, to: [f.h])
+            do { try await f.store.undoIdentification(again); XCTFail("undone over a later change") } catch { }
+        }
+    }
+
     func testBatchMetadataPreservesEachPhotographerOriginalEXIFAndEveryFileByte() async throws {
         try await withEditingFixture { f in
             let before = try await f.fileBytes()

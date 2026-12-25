@@ -81,13 +81,16 @@ public enum LibraryBackupError: Error, LocalizedError, Sendable {
     case unsafePath
     case changed
     case verificationFailed
+    /// A backup being looked into does not hold what was written when it was made.
+    case damaged
     public var errorDescription: String? {
         switch self {
         case .invalid(let reason): reason
-        case .destinationExists: "目标已经存在。请选择一个尚不存在的新目录；不会覆盖现有资料库或备份。"
-        case .unsafePath: "目录或文件不安全。备份和恢复不读取符号链接、特殊文件或越界路径。"
-        case .changed: "来源或备份内容已发生变化。没有发布不完整副本，请重新检查后再试。"
-        case .verificationFailed: "完整性校验未通过。请先检查缺失或损坏的照片；没有发布不完整备份。"
+        case .destinationExists: L("此位置已有同名文件夹，请使用其他名称。")
+        case .unsafePath: L("其中含有不支持的文件或链接，无法备份或恢复。")
+        case .changed: L("操作过程中文件发生变化，未完成。请重试。")
+        case .verificationFailed: L("校验未通过，备份未完成。请先处理缺失或损坏的照片。")
+        case .damaged: L("此备份不完整或已损坏，无法恢复。请使用其他备份。")
         }
     }
 }

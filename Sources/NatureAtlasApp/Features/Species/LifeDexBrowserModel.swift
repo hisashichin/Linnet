@@ -6,7 +6,7 @@ import SwiftUI
 enum LifeDexSort: String, CaseIterable, Codable {
     case number = "个人编号", classification = "科学分类", photos = "确认作品", iucn = "保护等级"
     var title: String {
-        switch self { case .number: "按编号"; case .classification: "按分类"; case .photos: "按成片数"; case .iucn: "按保护等级" }
+        switch self { case .number: L("按编号"); case .classification: L("按分类"); case .photos: L("按成片数"); case .iucn: L("按保护等级") }
     }
     /// Most works and the most threatened first; everything else from the start.
     var naturalDirection: BrowseSortDirection { self == .photos || self == .iucn ? .descending : .ascending }
@@ -25,6 +25,13 @@ struct LifeDexBrowsingState: Codable, Equatable {
     var scrollID: UUID?
     var selectedID: UUID?
     var path: [UUID] = []
+    /// As it is found when the app is opened again: the order and the filters stay, the search and the species left open do
+    /// not. A day later nobody remembers a search, and the page looked as if everything were gone.
+    var kept: Self {
+        var value = self
+        if !search.isEmpty { value.visibleCount = 60; value.scrollID = nil }
+        value.search = ""; value.path = []; return value
+    }
     var hasFilters: Bool { region != nil || year != nil || order != nil || family != nil }
     var hasQuery: Bool { hasFilters || !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     init() {}
@@ -88,6 +95,20 @@ struct OriginalCover: Equatable {
     var subject: CGRect?
     /// The picture's size in pixels (the preview inside the RAW).
     var size: CGSize?
+    /// How a person cut it.
+    var crop: CoverCrop? = nil
+    /// Chosen by a person, so shown although the species has finished photos.
+    var isChosen = false
+
+    /// How sure the model has to be of a bird in a place for that place to stand for the bird's own outline.
+    static let sure = 0.8
+    /// Where an original's file is: in the member's originals folder, or (its path running from the top of the disk) in a
+    /// folder chosen for one outing. Nil when it is in neither now.
+    static func file(_ path: String, root: URL?) -> (url: URL, isChosen: Bool)? {
+        if let own = root?.appendingPathComponent(path), FileManager.default.fileExists(atPath: own.path) { return (own, false) }
+        let chosen = URL(fileURLWithPath: "/", isDirectory: true).appendingPathComponent(path)
+        return FileManager.default.fileExists(atPath: chosen.path) ? (chosen, true) : nil
+    }
 
     /// The part of the picture decoded for showing it: a square about four birds wide (never under 800 pixels), so the
     /// bird can fill half a card from full-size pixels instead of an enlarged small copy. Nil decodes the whole picture.
@@ -96,6 +117,12 @@ struct OriginalCover: Equatable {
         let bird = CGRect(x: subject.minX * size.width, y: subject.minY * size.height, width: subject.width * size.width, height: subject.height * size.height)
         let side = min(max(max(bird.width, bird.height) * 4, 800), size.width, size.height)
         return CGRect(x: min(max(bird.midX - side / 2, 0), size.width - side), y: min(max(bird.midY - side / 2, 0), size.height - side), width: side, height: side).integral
+    }
+    /// The part a box of this shape shows by itself, as fractions of the picture: cut from `around`, as on screen.
+    func ownCut(aspect: CGFloat) -> CGRect? {
+        guard let inside = subjectInside, let around, let size else { return nil }
+        let cut = PhotoSubjectCache.crop(inside, size: around.size, aspect: aspect, focus: .original)
+        return CoverCrop(cut.offsetBy(dx: around.minX, dy: around.minY), in: size).rect
     }
     /// Where the bird is within `around`, as fractions of it.
     var subjectInside: CGRect? {
@@ -112,8 +139,6 @@ struct LifeDexCardRecord: Identifiable {
     var representativePhoto: Photo? { entries.sorted(by: LifeDexMemberOrder.precedes).compactMap(\.representativePhoto).first }
     var observed: Bool { entries.contains { $0.state.observed } }
     var photographed: Bool { entries.contains { $0.state.photographed } }
-    var needsReview: Bool { entries.contains { !$0.state.reviewReasons.isEmpty } }
-    var needsReconciliation: Bool { entries.contains( where: \.needsReconciliation) }
     var firstDate: String? { entries.compactMap { $0.state.discovery?.firstKnownOn }.min() }
     var group: ObservationGroup? {
         let l = taxon.fields.lineage
@@ -123,7 +148,7 @@ struct LifeDexCardRecord: Identifiable {
     var photoCount: Int { photoIDs.count }
     /// The works of these species, each once: a photo of two species is on both cards and still one photo.
     static func workCount(_ records: [Self]) -> Int { records.reduce(into: Set<UUID>()) { $0.formUnion($1.photoIDs) }.count }
-    func number(personID: UUID) -> Int? { entries.first { $0.owner.id == personID }?.permanentNumber }
+    func number(personID: UUID) -> Int? { entries.first { $0.owner.id == personID }?.number }
 }
 
 @MainActor final class LifeDexBrowserModel: ObservableObject {
@@ -134,9 +159,10 @@ struct LifeDexCardRecord: Identifiable {
     @Published private(set) var records: [LifeDexCardRecord] = [] { didSet { derivedRevision &+= 1 } }
     @Published private(set) var initialized: [UUID: Bool] = [:]
     @Published private(set) var people: [Person] = [] { didSet { derivedRevision &+= 1 } }
-    @Published private(set) var reviewCount = 0
-    /// Species already seen or photographed that still wait for a number.
-    @Published private(set) var waitingCount = 0
+    /// What the app cannot settle by itself, by member.
+    @Published private(set) var questions: [UUID: [LifeDexQuestion]] = [:]
+    var openQuestions: [LifeDexQuestion] { personID.flatMap { questions[$0] } ?? [] }
+    func question(_ taxonID: UUID) -> LifeDexQuestion? { personID.flatMap { questions[$0] }?.first { $0.taxon.id == taxonID } }
     @Published private(set) var loading = false
     @Published private(set) var error: String?
     var aliases: [UUID: [String]] = [:] { didSet { derivedRevision &+= 1 } }
@@ -187,17 +213,22 @@ struct LifeDexCardRecord: Identifiable {
     }
     /// Every name a species is known by here: the library's own (often only scientific and English), aliases, and eBird's
     /// Chinese or Japanese names, which the library's taxa usually lack.
-    private func searchableNames(_ record: LifeDexCardRecord) -> String {
+    private func searchableNames(_ record: LifeDexCardRecord) -> [String] {
         let f = record.taxon.fields
         let names = [f.scientificName, f.chineseName ?? "", f.japaneseName ?? "", f.englishName ?? ""] + (aliases[record.id] ?? []) + (eBirdNames[record.id]?.checklistNames ?? [])
             + [eBirdNames[record.id]?.code.flatMap { commonNames[$0] } ?? ""]
-        return names.joined(separator: " ")
+        return names
+    }
+    /// As written in any of them (a search of two words may span two names), or a Chinese name typed in pinyin.
+    private func names(_ record: LifeDexCardRecord, match term: String) -> Bool {
+        let names = searchableNames(record)
+        return names.joined(separator: " ").localizedCaseInsensitiveContains(term) || names.contains { PinyinName.found(term, in: $0) }
     }
     /// Species whose name, in any of those, contains the term: the works wall searches birds this way, as the atlas does.
     func taxonIDs(matchingName term: String) -> Set<UUID> {
         let term = term.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !term.isEmpty else { return [] }
-        return Set(records.filter { searchableNames($0).localizedCaseInsensitiveContains(term) }.map(\.taxon.id))
+        return Set(records.filter { names($0, match: term) }.map(\.taxon.id))
     }
     var filtered: [LifeDexCardRecord] {
         let state = state, iucn = IUCNSync.shared.revision
@@ -208,7 +239,7 @@ struct LifeDexCardRecord: Identifiable {
     }
     private func computeFiltered(_ state: LifeDexBrowsingState) -> [LifeDexCardRecord] {
         cards.filter { card in
-            guard state.search.isEmpty || searchableNames(card).localizedCaseInsensitiveContains(state.search) else { return false }
+            guard state.search.isEmpty || names(card, match: state.search) else { return false }
             return matches(card, state)
         }.sorted { a, b in
             func compare<T: Comparable>(_ left: T, _ right: T) -> Bool { state.direction == .ascending ? left < right : left > right }
@@ -245,11 +276,37 @@ struct LifeDexCardRecord: Identifiable {
     func iucnCategory(_ record: LifeDexCardRecord) -> String? { IUCNSync.shared.categories[record.taxon.fields.scientificName] }
     private func iucnSeverity(_ record: LifeDexCardRecord) -> Int? { iucnCategory(record).flatMap(IUCNStatus.severity) }
     /// The page shows species with a picture as cards first, then the rest as a list; the list view keeps one sequence.
+    /// What each member chose for a species' cover.
+    @Published private(set) var coverChoices: [UUID: [UUID: CoverChoice]] = [:]
+    enum Picture: Equatable { case work(UUID, CoverCrop?), original(OriginalCover) }
+    /// What stands for a species on its card, its page and the home page: the original or the finished photo a person chose
+    /// (cut as chosen), else its best finished photo, else a confirmed original.
+    func picture(_ record: LifeDexCardRecord) -> Picture? {
+        let original = originalCover(record)
+        if let original, original.isChosen || record.representativePhoto == nil { return .original(original) }
+        // The mark on the photo is one for the whole library: another member's cover takes it, but not what this one chose.
+        if let choice = coverChoice(record), case .work(let id) = choice.picture, holds(id, record) { return .work(id, choice.crop) }
+        return record.representativePhoto.map { .work($0.id, nil) }
+    }
+    /// Whether this finished photo is still counted as the species, its file there.
+    func holds(_ photoID: UUID, _ record: LifeDexCardRecord, person: UUID? = nil) -> Bool {
+        record.entries.contains { entry in (person == nil || entry.owner.id == person) && entry.state.evidence.contains { $0.kind == .photo && $0.recordID == photoID } }
+    }
+    /// What the species shows now, as the window of 封面和裁切 starts with it.
+    func shownCover(_ record: LifeDexCardRecord, originals: [CoverEditor.Original]) -> CoverChoice? {
+        switch picture(record) {
+        case .work(let id, let crop): CoverChoice(picture: .work(id), crop: crop)
+        case .original(let cover): originals.first { $0.url == cover.url }.map { CoverChoice(picture: .original($0.key), crop: cover.crop) }
+        case nil: nil
+        }
+    }
+    func coverChoice(_ record: LifeDexCardRecord) -> CoverChoice? {
+        record.entries.sorted(by: LifeDexMemberOrder.precedes).lazy.compactMap { self.coverChoices[$0.owner.id]?[record.id] }.first
+    }
     func hasPicture(_ record: LifeDexCardRecord) -> Bool { record.representativePhoto != nil || originalCover(record) != nil }
     /// The original standing in for a species' photo while it has no finished one, in the same member order.
     func originalCover(_ record: LifeDexCardRecord) -> OriginalCover? {
-        guard record.representativePhoto == nil else { return nil }
-        for entry in record.entries.sorted(by: LifeDexMemberOrder.precedes) { if let cover = originalCovers[entry.owner.id]?[record.id] { return cover } }
+        for entry in record.entries.sorted(by: LifeDexMemberOrder.precedes) { if let cover = originalCovers[entry.owner.id]?[record.id], cover.isChosen || record.representativePhoto == nil { return cover } }
         return nil
     }
     /// How many of these species have a finished photo (the rest of `hasPicture` show an original).
@@ -295,7 +352,7 @@ struct LifeDexCardRecord: Identifiable {
     var yearOptions: [LifeDexFilterOption] {
         var years: [String: Int] = [:]
         for card in pool(ignoring: .year) { for year in sighting(card)?.years ?? [] { years[year, default: 0] += 1 } }
-        return years.sorted { $0.key > $1.key }.map { LifeDexFilterOption(id: $0.key, title: $0.key + " 年", count: $0.value) }
+        return years.sorted { $0.key > $1.key }.map { LifeDexFilterOption(id: $0.key, title: L("\($0.key) 年"), count: $0.value) }
     }
     /// Orders, each followed by its families; a family choice is stored as "family:" plus its name.
     var taxonOptions: [LifeDexFilterOption] {
@@ -313,9 +370,9 @@ struct LifeDexCardRecord: Identifiable {
     var regionTitle: String? { state.region.map { $0.contains("-") ? OutingRegions.provinceName($0) : OutingRegions.countryName($0) } }
     var taxonTitle: String? { state.family.map(familyName) ?? state.order.map(orderName) }
     /// The order in Chinese when it is one of the bird orders, else its scientific name.
-    func orderName(_ scientific: String) -> String { LifeDexOrderNames.chinese[scientific] ?? scientific }
+    func orderName(_ scientific: String) -> String { LifeDexOrderNames.chinese[scientific].map { L(text: $0) } ?? scientific }
     /// The family in Chinese from the fixed list; eBird's own family names are English only, so they are not used.
-    func familyName(_ scientific: String) -> String { LifeDexFamilyNames.chinese[scientific] ?? scientific }
+    func familyName(_ scientific: String) -> String { LifeDexFamilyNames.chinese[scientific].map { L(text: $0) } ?? scientific }
     func setTaxon(_ id: String?) {
         update(resetPage: true) { value in
             if let id, id.hasPrefix("family:") { value.family = String(id.dropFirst(7)); value.order = nil }
@@ -347,7 +404,9 @@ struct LifeDexCardRecord: Identifiable {
         return URL(string: "https://ebird.org/species/" + code)
     }
     func names(_ taxon: Taxon, preference: SpeciesNamePreference) -> SpeciesNamePresentation {
-        SpeciesNamePresentation(taxon.fields, preference: preference, fallback: localName(taxon.id, language: preference.language()))
+        // A species that just joined the library is not among the names read with it yet: found by its scientific name.
+        let language = preference.language()
+        return SpeciesNamePresentation(taxon.fields, preference: preference, fallback: localName(taxon.id, language: language) ?? localName(scientific: taxon.fields.scientificName, language: language))
     }
     /// eBird's names in the language shown; refreshed online like the outings page, unless the library is set to stay offline.
     func loadNames(_ language: NameLanguage, store: LibraryStore) async {
@@ -392,12 +451,14 @@ struct LifeDexCardRecord: Identifiable {
     func clearForLibrary(_ root: URL, libraryID: UUID? = nil) {
         guard self.root != root || (libraryID != nil && self.libraryID != libraryID) else { return }
         self.root = root; self.libraryID = libraryID
-        records = []; initialized = [:]; people = []; aliases = [:]; eBirdNames = [:]; error = nil; request = UUID(); loadedFor = nil
-        if let data = UserDefaults.standard.data(forKey: preferencesKey(root)), let saved = try? JSONDecoder().decode([UUID: LifeDexBrowsingState].self, from: data) { browsing = saved }
+        records = []; questions = [:]; initialized = [:]; people = []; aliases = [:]; eBirdNames = [:]; error = nil; request = UUID(); loadedFor = nil
+        if let data = UserDefaults.standard.data(forKey: preferencesKey(root)), let saved = try? JSONDecoder().decode([UUID: LifeDexBrowsingState].self, from: data) { browsing = saved.mapValues(\.kept) }
         else { browsing = [:] }
     }
     /// What the cards were last read for: the library, its members and the library's change stamp at the time.
     private var loadedFor: String?
+    /// Read, and nothing there for this member.
+    var isKnownEmpty: Bool { loadedFor != nil && !loading && cards.isEmpty }
     func load(store: LibraryStore, root: URL, people: [Person]) async {
         let identity = await store.snapshotIdentity()
         clearForLibrary(root, libraryID: identity)
@@ -414,7 +475,6 @@ struct LifeDexCardRecord: Identifiable {
         do {
             let overview = try await store.lifeDexOverview(personIDs: self.people.map(\.id), reviewPersonIDs: self.people.filter(\.canPrepareLifeDex).map(\.id))
             let status = Dictionary(uniqueKeysWithValues: self.people.map { ($0.id, overview.initializedPeople.contains($0.id)) })
-            let reviews = overview.reviews
             var names: [UUID: [String]] = [:], offset = 0
             while true {
                 let batch = try await store.taxonNames(limit: 10_000, offset: offset)
@@ -429,7 +489,7 @@ struct LifeDexCardRecord: Identifiable {
             for outing in outings {
                 let places = [OutingRegions.country(outing), OutingRegions.province(outing)].compactMap { $0 }
                 let year = String(outing.date.prefix(4)), month = String(outing.date.prefix(7))
-                perYear[outing.person.id, default: [:]][year, default: LifeDexOutingYear()].outings += 1
+                perYear[outing.person.id, default: [:]][year, default: LifeDexOutingYear()].outings += outing.listCount
                 // 份完整清单: the complete checklists themselves, not the outings that have one.
                 perYear[outing.person.id, default: [:]][year, default: LifeDexOutingYear()].complete += outing.completeChecklistCount
                 for taxon in Set(outing.species.compactMap(\.taxonID)) {
@@ -439,13 +499,12 @@ struct LifeDexCardRecord: Identifiable {
                 }
             }
             sightings = seen; outingYears = perYear
-            waitingCount = overview.waitingTaxonIDs.count
+            questions = Dictionary(grouping: overview.questions, by: \.personID)
             records = overview.joint.map { LifeDexCardRecord(taxon: $0.taxon, entries: $0.personalEntries) }
             initialized = status; aliases = names
             // New species (at launch or after an import) get their IUCN status in one batch, in the background.
             let offline = (try? await store.taxonomySyncSettings().offlineOnly) ?? false
             IUCNSync.shared.update(names: records.map(\.taxon.fields.scientificName), offline: offline)
-            reviewCount = Set(reviews.map { ($0.evidenceKind?.rawValue ?? "taxon") + ($0.recordID?.uuidString ?? $0.taxonID?.uuidString ?? $0.id) }).count
             loadedFor = key
         } catch { if token == request, !Task.isCancelled { self.error = error.localizedDescription; loadedFor = nil } }
         await refreshOriginalCovers(store: store)
@@ -453,15 +512,24 @@ struct LifeDexCardRecord: Identifiable {
 
     /// For each member's species with no finished photo, picks the confirmed original to show: the most Lightroom stars
     /// (read from the .xmp beside it), then the best measured photo of the bird (kept by the outings page), then the one
-    /// the model was surest of, then the latest taken, among those whose file is there now and whose bird can be found. Only reads the
-    /// originals folders; read again whenever the atlas is read, so stars set since and folders plugged in count.
+    /// the model was surest of, then the latest taken, among those whose file is there now and whose bird can be found, in
+    /// the member's originals folder or in a folder chosen for one outing. With no bird's outline found in any, the place the
+    /// model read one in with little doubt will do. Only reads the folders; read again whenever the atlas is read, so stars
+    /// set since and folders plugged in count.
     func refreshOriginalCovers(store: LibraryStore) async {
-        var wanted: [UUID: Set<UUID>] = [:], roots: [UUID: URL] = [:]
-        for record in records where record.representativePhoto == nil {
-            for entry in record.entries { wanted[entry.owner.id, default: []].insert(record.id) }
+        let choices = (try? await store.speciesCoverChoices(personIDs: Array(Set(records.flatMap { $0.entries.map(\.owner.id) })))) ?? [:]
+        if choices != coverChoices { coverChoices = choices }
+        // By member and species: the original chosen, or (without a finished photo) the one the app would choose.
+        var wanted: [UUID: Set<UUID>] = [:], roots: [UUID: URL] = [:], picked: [[UUID]: (key: String, crop: CoverCrop?)] = [:], bare = Set<[UUID]>()
+        for record in records {
+            for entry in record.entries {
+                if case .original(let key)? = choices[entry.owner.id]?[record.id]?.picture { picked[[entry.owner.id, record.id]] = (key, choices[entry.owner.id]?[record.id]?.crop) } else if record.representativePhoto != nil { continue }
+                if record.representativePhoto == nil { bare.insert([entry.owner.id, record.id]) }
+                wanted[entry.owner.id, default: []].insert(record.id)
+            }
         }
         for person in wanted.keys { if let root = originalsRoot(person) { roots[person] = root } }
-        guard !roots.isEmpty, let confirmed = try? await store.confirmedOriginals(personIDs: Array(roots.keys)) else {
+        guard !wanted.isEmpty, let confirmed = try? await store.confirmedOriginals(personIDs: Array(wanted.keys)), !confirmed.isEmpty else {
             if !originalCovers.isEmpty { originalCovers = [:] }
             return
         }
@@ -473,47 +541,70 @@ struct LifeDexCardRecord: Identifiable {
             let cache = OriginalsCache.shared(root: root); caches[person] = cache
             hints[person] = await cache.coverHints(paths: paths)
         }
-        let known = hints
-        let found = await Task.detached(priority: .utility) { () -> (covers: [UUID: [UUID: OriginalCover]], frames: [(person: UUID, path: String, area: CGRect, frame: CGRect?)]) in
-            func url(_ original: ConfirmedOriginal) -> URL? { roots[original.personID].map { $0.appendingPathComponent(original.path) } }
-            func hint(_ original: ConfirmedOriginal) -> OriginalCoverHint? { known[original.personID]?[original.path] }
+        // A photo of a folder chosen for one outing is known by its path from the top of the disk.
+        let chosen = OriginalsCache.chosenFolders(), chosenHints = await chosen.coverHints(paths: candidates.map(\.path))
+        // A JPEG's stars are in the library, a RAW's beside it.
+        var kept: [UUID: [OriginalNoteKey: XMPMarks]] = [:]
+        for person in wanted.keys { kept[person] = try? await store.originalMarks(personID: person) }
+        let known = hints, inApp = kept, places = roots, chosenByHand = picked, without = bare
+        let found = await Task.detached(priority: .utility) { () -> (covers: [UUID: [UUID: OriginalCover]], frames: [(person: UUID?, path: String, area: CGRect, frame: CGRect?)]) in
+            let files = Dictionary(candidates.map { ($0.path + $0.personID.uuidString, OriginalCover.file($0.path, root: places[$0.personID])) }, uniquingKeysWith: { a, _ in a })
+            func file(_ original: ConfirmedOriginal) -> (url: URL, isChosen: Bool)? { files[original.path + original.personID.uuidString] ?? nil }
+            func url(_ original: ConfirmedOriginal) -> URL? { file(original)?.url }
+            func hint(_ original: ConfirmedOriginal) -> OriginalCoverHint? { file(original)?.isChosen == true ? chosenHints[original.path] : known[original.personID]?[original.path] }
             let marks = XMPRating.marks(for: candidates.compactMap(url))
-            var result: [UUID: [UUID: OriginalCover]] = [:], frames: [(person: UUID, path: String, area: CGRect, frame: CGRect?)] = []
+            var result: [UUID: [UUID: OriginalCover]] = [:], frames: [(person: UUID?, path: String, area: CGRect, frame: CGRect?)] = []
             for (key, group) in Dictionary(grouping: candidates, by: { [$0.personID, $0.taxonID] }) {
+                if let choice = chosenByHand[key], let original = group.first(where: { OriginalNoteKey(path: $0.path, capturedAt: $0.capturedAt, fileSize: 0).text == choice.key }), let picture = url(original) {
+                    let bird = (hint(original)?.frame ?? nil) ?? hint(original)?.subject
+                    result[key[0], default: [:]][key[1]] = OriginalCover(originalID: original.originalID, url: picture, subject: bird, size: hint(original)?.size, crop: choice.crop?.standing(in: picture), isChosen: true); continue
+                }
+                // Its file is away: the finished photos stand for the species meanwhile.
+                guard without.contains(key) else { continue }
                 let ranked = ConfirmedOriginal.ranked(group, rating: { original in
-                    guard let file = url(original), let mark = marks[file]?.meaning else { return nil }
+                    guard let file = url(original), let mark = marks[file]?.meaning ?? inApp[original.personID]?[OriginalNoteKey(path: original.path, capturedAt: original.capturedAt, fileSize: 0)] else { return nil }
                     return mark.flag == .rejected ? -1 : mark.rating
-                }, quality: { hint($0)?.score }, confidence: { hint($0)?.confidence }, exists: { original in url(original).map { FileManager.default.fileExists(atPath: $0.path) } ?? false })
+                }, quality: { hint($0)?.score }, confidence: { hint($0)?.confidence }, exists: { url($0) != nil })
                 // Framed on the bird itself, looked for near where the model read it. A photo not read yet (its outing
                 // not processed on this Mac), or where the bird cannot be found, gives way to the next best; a few are
-                // looked at, and with none the species shows no original rather than a picture without its bird.
+                // looked at, and with none, and no place the model was sure of, the species shows no original rather than a
+                // picture without its bird (a bus, a ferris wheel: photos of a burst named together).
                 var looks = 0
                 for original in ranked {
-                    guard let file = url(original), let area = hint(original)?.area else { continue }
+                    guard let picture = url(original), let area = hint(original)?.area else { continue }
                     var frame = hint(original)?.frame
                     if frame == nil {
                         guard looks < 3 else { break }
                         looks += 1
                     }
-                    if frame == nil, let looked = BirdIdentifier.birdFrame(at: file, around: area) {
-                        frames.append((original.personID, original.path, area, looked.frame))
+                    if frame == nil, let looked = BirdIdentifier.birdFrame(at: picture, around: area) {
+                        frames.append((file(original)?.isChosen == true ? nil : original.personID, original.path, area, looked.frame))
                         frame = .some(looked.frame.map { CGRect(x: $0.minX / looked.size.width, y: $0.minY / looked.size.height,
                                                                 width: $0.width / looked.size.width, height: $0.height / looked.size.height) })
                     }
                     if let bird = frame ?? nil, let size = hint(original)?.size {
-                        result[key[0], default: [:]][key[1]] = OriginalCover(originalID: original.originalID, url: file, subject: bird, size: size); break
+                        result[key[0], default: [:]][key[1]] = OriginalCover(originalID: original.originalID, url: picture, subject: bird, size: size); break
                     }
+                }
+                // None of them read on this Mac yet (processing is off, or what was read is gone): the person has confirmed the
+                // species in them, so it counts as photographed and shows the first of them whole.
+                if ranked.allSatisfy({ hint($0)?.area == nil }), let first = ranked.first(where: { url($0) != nil }), let picture = url(first) {
+                    result[key[0], default: [:]][key[1]] = OriginalCover(originalID: first.originalID, url: picture)
+                }
+                if result[key[0]]?[key[1]] == nil, let sure = ranked.filter({ (hint($0)?.confidence ?? 0) >= OriginalCover.sure }).max(by: { (hint($0)?.confidence ?? 0) < (hint($1)?.confidence ?? 0) }),
+                   let picture = url(sure), let place = hint(sure)?.subject, let size = hint(sure)?.size {
+                    result[key[0], default: [:]][key[1]] = OriginalCover(originalID: sure.originalID, url: picture, subject: place, size: size)
                 }
             }
             return (result, frames)
         }.value
         let covers = found.covers
         if !found.frames.isEmpty {
-            for item in found.frames { await caches[item.person]?.record(frame: item.frame, area: item.area, path: item.path) }
-            for cache in caches.values { try? await cache.save() }
+            for item in found.frames { await (item.person.map { caches[$0] } ?? chosen)?.record(frame: item.frame, area: item.area, path: item.path) }
+            for cache in Array(caches.values) + [chosen] { try? await cache.save() }
         }
         if covers != originalCovers { originalCovers = covers }
     }
     private func preferencesKey(_ root: URL) -> String { "lifedex.browsing.v3." + (libraryID?.uuidString ?? "") + "." + root.standardizedFileURL.path }
-    private func persist() { if let root, let data = try? JSONEncoder().encode(browsing) { UserDefaults.standard.set(data, forKey: preferencesKey(root)) } }
+    private func persist() { if let root, let data = try? JSONEncoder().encode(browsing.mapValues(\.kept)) { UserDefaults.standard.set(data, forKey: preferencesKey(root)) } }
 }

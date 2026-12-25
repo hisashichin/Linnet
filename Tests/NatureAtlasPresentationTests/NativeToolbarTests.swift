@@ -62,7 +62,7 @@ import XCTest
         XCTAssertTrue(outings.showsDesk); XCTAssertFalse(model.canSearchCurrentPage)
         XCTAssertTrue(shown().isDisjoint(with: list.map(\.identifier.rawValue)))
         // Another page keeps its own search, and an open desk waits behind the map.
-        model.selection = .photos; XCTAssertTrue(model.canSearchCurrentPage); XCTAssertTrue(shown().contains(AtlasToolbarSlot.search.identifier.rawValue))
+        model.selection = .species; XCTAssertTrue(model.canSearchCurrentPage); XCTAssertTrue(shown().contains(AtlasToolbarSlot.search.identifier.rawValue))
         model.selection = .outings; outings.browsing = .map
         XCTAssertFalse(outings.showsDesk); XCTAssertTrue(shown().isSuperset(of: list.map(\.identifier.rawValue)))
         outings.browsing = .list; XCTAssertTrue(outings.showsDesk)
@@ -71,6 +71,22 @@ import XCTest
         XCTAssertTrue(model.canSearchCurrentPage); XCTAssertTrue(shown().isSuperset(of: list.map(\.identifier.rawValue)))
         XCTAssertEqual(announced, [false, true, false, true, false])
         withExtendedLifetime(subscription) {}
+    }
+    /// A page with nothing on it yet has no tools for it either: they come with the first thing to use them on.
+    func testAnEmptyPageHasNoTools() async throws {
+        let tools: [AtlasToolbarSlot] = [.search, .pageSort, .pageFilter, .photoSize, .inspector]
+        func shown() -> [String] { coordinator.update(scheme: .light); let items = Set(coordinator.toolbar.items.map(\.itemIdentifier.rawValue)); return tools.map(\.identifier.rawValue).filter(items.contains) }
+        model.selection = .photos
+        XCTAssertEqual(shown(), []); XCTAssertFalse(model.canSearchCurrentPage); XCTAssertFalse(model.showsInspector); XCTAssertFalse(model.offersInspector)
+        model.selection = .outings
+        XCTAssertEqual(shown().count, 3, "not read yet: nothing is taken away before it is known")
+        await model.outingsModel.load(model)
+        XCTAssertEqual(shown(), []); XCTAssertFalse(model.canSearchCurrentPage)
+        // The first outing brings them.
+        model.found(.outings, empty: false); XCTAssertEqual(shown().count, 3); XCTAssertTrue(model.canSearchCurrentPage)
+        model.selection = .species
+        await model.personalLifeDex.load(store: try await model.workspace.library(), root: try XCTUnwrap(model.snapshot?.root), people: model.perspectivePeople)
+        XCTAssertTrue(model.personalLifeDex.isKnownEmpty); XCTAssertEqual(shown(), [])
     }
     func testSettingsPresentationIsIdempotentAndPreservesWorkspaceContext() {
         model.selection = .photos
@@ -102,10 +118,6 @@ import XCTest
         XCTAssertFalse(presentation.isSettingsPresented)
         XCTAssertEqual(presentation.sheet, .pageSearch)
         presentation.sheet = nil
-        model.isLifeDexPreparationPresented = true
-        presentation.showSettings(for: model)
-        XCTAssertFalse(presentation.isSettingsPresented)
-        model.isLifeDexPreparationPresented = false
         model.isMaintenancePresented = true
         presentation.showSettings(for: model)
         XCTAssertFalse(presentation.isSettingsPresented)
@@ -116,23 +128,30 @@ import XCTest
     }
     /// 关于 in the app menu opens 设置 at that page, turns to it when 设置 is already open, and says when neither can happen.
     func testAboutOpensItsPageInSettings() {
-        let key = "workspace.settings.section", before = UserDefaults.standard.string(forKey: key)
-        defer { UserDefaults.standard.set(before, forKey: key) }
-        UserDefaults.standard.set("general", forKey: key)
         model.isMaintenancePresented = true
-        XCTAssertFalse(presentation.showAbout(for: model)); XCTAssertEqual(UserDefaults.standard.string(forKey: key), "general")
+        XCTAssertFalse(presentation.showAbout(for: model)); XCTAssertEqual(presentation.settingsPage, .general)
         model.isMaintenancePresented = false
         XCTAssertTrue(presentation.showAbout(for: model)); XCTAssertTrue(presentation.isSettingsPresented)
-        XCTAssertEqual(UserDefaults.standard.string(forKey: key), "about")
-        UserDefaults.standard.set("library", forKey: key)
-        XCTAssertTrue(presentation.showAbout(for: model)); XCTAssertEqual(UserDefaults.standard.string(forKey: key), "about")
+        XCTAssertEqual(presentation.settingsPage, .about)
+        presentation.settingsPage = .library
+        XCTAssertTrue(presentation.showAbout(for: model)); XCTAssertEqual(presentation.settingsPage, .about)
+    }
+    /// The page last looked at is not kept, neither while the app runs nor after it was quit.
+    func testSettingsBeginAtTheFirstPageEachTime() {
+        presentation.showSettings(for: model); XCTAssertEqual(presentation.settingsPage, .general)
+        presentation.settingsPage = .library; presentation.isSettingsPresented = false
+        XCTAssertEqual(presentation.settingsPage, .library, "the page does not change under a window that is still closing")
+        presentation.showSettings(for: model); XCTAssertEqual(presentation.settingsPage, .general)
+        presentation.isSettingsPresented = false
+        presentation.showSettings(for: model, at: .people); XCTAssertEqual(presentation.settingsPage, .people, "a button about one of the pages opens that one")
+        XCTAssertEqual(AtlasToolbarPresentation().settingsPage, .general)
     }
     /// What the app shows of others is named with a link, and the texts their licenses ask for come with the app.
     func testSourcesAreNamedAndLicenseTextsAreBundled() throws {
         let credits = AtlasCredit.all(aviList: "AviList v2026")
-        XCTAssertEqual(credits.map(\.site), ["ebird.org", "avilist.org", "huggingface.co", "naturalearthdata.com", "lucide.dev", "sparkle-project.org"])
+        XCTAssertEqual(credits.map(\.site), ["ebird.org", "avilist.org", "gbif.org", "huggingface.co", "naturalearthdata.com", "lucide.dev", "sparkle-project.org"])
         XCTAssertTrue(credits.allSatisfy { $0.url.scheme == "https" })
-        XCTAssertTrue(credits[1].detail.contains("CC BY 4.0")); XCTAssertTrue(credits[2].detail.contains("CC BY-NC 4.0"))
+        XCTAssertTrue(credits[1].detail.contains("CC BY 4.0")); XCTAssertTrue(credits[2].detail.contains("CC BY 4.0")); XCTAssertTrue(credits[3].detail.contains("CC BY-NC 4.0"))
         XCTAssertEqual(LifeDexBrowserModel.eBirdPage(code: "kenplo1")?.absoluteString, "https://ebird.org/species/kenplo1")
         XCTAssertEqual(LifeDexBrowserModel.eBirdPage(code: "a/../b")?.absoluteString, "https://ebird.org")
         XCTAssertEqual(LifeDexBrowserModel.eBirdPage(code: nil)?.absoluteString, "https://ebird.org")
@@ -276,8 +295,13 @@ import XCTest
                        "a species page's way back takes the page title's place")
     }
 
-    func testPhotographyToolbarHasSearchSizeAndInspectorAndOrganizeWorksHaveSizeAndInspector() throws {
+    func testPhotographyToolbarHasSearchSizeAndInspectorAndOrganizeWorksHaveSizeAndInspector() async throws {
         let toolbar = coordinator.toolbar
+        // One finished photo: without any, the page has no tools.
+        let works = TestFolder.url.appendingPathComponent("Atlas-ToolbarWorks-" + UUID().uuidString), person = model.perspectivePeople[0]
+        try writeTestPicture(works.appendingPathComponent("DSC_1.jpg"), gray: 0.4, date: "2026:11:18 09:00:00")
+        let key = AppModel.worksKey(library: model.snapshot?.manifest.libraryID, person: person.id); defer { UserDefaults.standard.removeObject(forKey: key) }
+        await model.setWorksFolder(works, for: person.id); await model.refresh()
         model.selection = .photos; coordinator.update(scheme: .light)
         let photoItems = toolbar.items.map(\.itemIdentifier)
         // The works wall keeps search, the order, the three-way size switch and the inspector.
@@ -383,7 +407,8 @@ import XCTest
         let restarted = LifeDexBrowserModel()
         await restarted.load(store: store, root: try XCTUnwrap(model.snapshot?.root), people: model.perspectivePeople)
         restarted.personID = first
-        XCTAssertEqual(restarted.state, expected)
+        XCTAssertEqual(restarted.state, expected.kept, "all but the search and where the list stood in it")
+        XCTAssertEqual(restarted.state.region, "JP"); XCTAssertEqual(restarted.state.direction, .descending)
         restarted.personID = person.id
         XCTAssertNil(restarted.state.region)
         XCTAssertFalse(UserDefaults.standard.bool(forKey: "workspace.photoListMode"))

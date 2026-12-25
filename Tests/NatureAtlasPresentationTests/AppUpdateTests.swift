@@ -66,8 +66,8 @@ import XCTest
         XCTAssertEqual(said(sparkle(2001, sparkle(2001, NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut)))), "下载中断：无法连接 GitHub")
         XCTAssertEqual(said(sparkle(1000)), "下载中断：无法从 GitHub 读取更新")
         // A package that was changed on its way comes as a failed installation, its signature's error within.
-        XCTAssertEqual(said(sparkle(4005, sparkle(3001))), "更新未完成：安装包核对不符，未安装")
-        XCTAssertEqual(UpdateProblem(sparkle(1002, sparkle(3001)), reading: true).reason, "更新信息核对不符，已忽略")
+        XCTAssertEqual(said(sparkle(4005, sparkle(3001))), "更新未完成：安装包验证未通过，未安装")
+        XCTAssertEqual(UpdateProblem(sparkle(1002, sparkle(3001)), reading: true).reason, "更新信息验证未通过，已忽略")
         XCTAssertEqual(said(sparkle(4005)), "更新未完成：安装时出错，仍为原来的版本")
     }
     /// The keys and the address the app is shipped with: a release that cannot be updated could never be put right.

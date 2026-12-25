@@ -1,3 +1,4 @@
+import NatureAtlasCore
 import SwiftUI
 
 /// The rail's icon above the gear while there is a newer version: blue when there is something to do, its ring amber while
@@ -22,17 +23,17 @@ struct UpdateButton: View {
     }
     static func title(_ phase: AppUpdates.Phase) -> String {
         switch phase {
-        case .downloading: "正在下载新版本"
-        case .preparing: "正在准备新版本"
-        case .ready: "新版本已下载"
+        case .downloading: L("正在下载新版本")
+        case .preparing: L("正在准备新版本")
+        case .ready: L("新版本已下载")
         case .failed(_, let problem): problem.title
-        default: "有新版本"
+        default: L("有新版本")
         }
     }
     /// What must end before the app is closed for an update.
     @MainActor static func holds(_ model: AppModel) -> String? {
-        if model.isImportingPhotos || model.isImportingCSV || PhotoCopyStatus.shared.run.map({ !$0.finished }) == true { return "正在导入，完成后可重新打开" }
-        return model.isBusy ? "正在处理资料，完成后可重新打开" : nil
+        if model.isImportingPhotos || model.isImportingCSV || PhotoCopyStatus.shared.run.map({ !$0.finished }) == true { return L("正在导入，完成后可重新打开") }
+        return model.isBusy ? L("正在处理资料，完成后可重新打开") : nil
     }
 }
 
@@ -120,7 +121,7 @@ struct UpdateCard: View {
     private func line(_ update: AppUpdate) -> String? {
         switch updates.phase {
         case .found: update.date.map { OutingText.full($0) }
-        case .ready: holds ?? "重新打开或退出后完成更新"
+        case .ready: holds ?? L("重新打开或退出后完成更新")
         case .failed(_, let problem): problem.reason
         default: nil
         }
@@ -158,14 +159,14 @@ struct UpdateCard: View {
         HStack(spacing: 8) {
             switch updates.phase {
             case .found:
-                Button("下载") { updates.download() }.buttonStyle(SettingsButtonStyle(prominent: true)).accessibilityIdentifier("update.download")
-                Button("跳过此版本") { updates.skip() }.buttonStyle(SettingsButtonStyle()).accessibilityIdentifier("update.skip")
+                Button(L("下载")) { updates.download() }.buttonStyle(SettingsButtonStyle(prominent: true)).accessibilityIdentifier("update.download")
+                Button(L("跳过此版本")) { updates.skip() }.buttonStyle(SettingsButtonStyle()).accessibilityIdentifier("update.skip")
             case .downloading:
-                Button("停止") { updates.stopDownload() }.buttonStyle(SettingsButtonStyle()).accessibilityIdentifier("update.stop")
+                Button(L("停止")) { updates.stopDownload() }.buttonStyle(SettingsButtonStyle()).accessibilityIdentifier("update.stop")
             case .ready:
-                Button("重新打开") { updates.relaunch() }.buttonStyle(SettingsButtonStyle(prominent: true)).disabled(holds != nil).accessibilityIdentifier("update.relaunch")
+                Button(L("重新打开")) { updates.relaunch() }.buttonStyle(SettingsButtonStyle(prominent: true)).disabled(holds != nil).accessibilityIdentifier("update.relaunch")
             case .failed:
-                Button("重试") { updates.download() }.buttonStyle(SettingsButtonStyle(prominent: true)).accessibilityIdentifier("update.retry")
+                Button(L("重试")) { updates.download() }.buttonStyle(SettingsButtonStyle(prominent: true)).accessibilityIdentifier("update.retry")
             default: EmptyView()
             }
         }
@@ -182,38 +183,38 @@ struct UpdateSettings: View {
     /// Closes 设置 and opens the card beside the rail.
     let showCard: () -> Void
     var body: some View {
-        SettingsGroup(title: "更新", identifier: "settings.about.updates") {
+        SettingsGroup(title: L("更新", as: "title"), identifier: "settings.about.updates") {
             if updates.isAvailable {
                 SettingsRow(title: title, detail: detail) {
                     if updates.update != nil {
-                        Button("查看…") { showCard() }.buttonStyle(SettingsButtonStyle(prominent: true)).accessibilityIdentifier("settings.update.show")
+                        Button(L("查看…")) { showCard() }.buttonStyle(SettingsButtonStyle(prominent: true)).accessibilityIdentifier("settings.update.show")
                     } else {
                         if updates.phase == .checking { ProgressView().controlSize(.small) }
-                        Button("检查更新") { updates.check() }.buttonStyle(SettingsButtonStyle()).disabled(updates.phase == .checking).accessibilityIdentifier("settings.update.check")
+                        Button(L("检查更新")) { updates.check() }.buttonStyle(SettingsButtonStyle()).disabled(updates.phase == .checking).accessibilityIdentifier("settings.update.check")
                     }
                 }
                 SettingsDivider()
-                SettingsRow(title: "自动检查更新", detail: "每天一次，不发送资料库内容") {
-                    Toggle("自动检查更新", isOn: Binding(get: { updates.checksAutomatically }, set: { updates.checksAutomatically = $0 }))
+                SettingsRow(title: L("自动检查更新"), detail: L("每天一次，不发送资料库内容")) {
+                    Toggle(L("自动检查更新"), isOn: Binding(get: { updates.checksAutomatically }, set: { updates.checksAutomatically = $0 }))
                         .toggleStyle(SettingsSwitchStyle()).labelsHidden().accessibilityIdentifier("settings.update.automatic")
                 }
             } else {
-                SettingsRow(title: FormalLibrary.buildName + "不检查更新")
+                SettingsRow(title: L("\(FormalLibrary.buildName)不检查更新"))
             }
         }
     }
     private var title: String {
         switch updates.phase {
-        case .checking: "正在检查…"
-        case .latest: "已是最新版本"
-        case .unreachable: "无法检查更新"
-        case .idle: updates.lastCheck == nil ? "尚未检查" : "已是最新版本"
+        case .checking: L("正在检查…")
+        case .latest: L("已是最新版本")
+        case .unreachable: L("无法检查更新")
+        case .idle: updates.lastCheck == nil ? L("尚未检查") : L("已是最新版本")
         default: UpdateButton.title(updates.phase)
         }
     }
     private var detail: String? {
         if let update = updates.update { return [update.version, update.date.map { OutingText.full($0) }, update.size].compactMap { $0 }.joined(separator: " · ") }
         if case .unreachable(let reason) = updates.phase { return reason }
-        return updates.lastCheck.map { "上次检查 " + OutingText.fullTime($0) }
+        return updates.lastCheck.map { L("上次检查 ") + OutingText.fullTime($0) }
     }
 }

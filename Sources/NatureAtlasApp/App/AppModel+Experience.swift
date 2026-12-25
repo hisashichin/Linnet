@@ -52,6 +52,7 @@ extension AppModel {
         }
         if selection?.page == .inbox, destination != .inbox { justImportedBatchID = nil }
         if selection != destination {
+            if selection?.page == .species { speciesReturn = nil }
             selection = destination
             if let parked = parkedViewers.removeValue(forKey: destination) { photoBrowserContext = parked.context; photoBrowserID = parked.photoID }
         }
@@ -63,15 +64,29 @@ extension AppModel {
         navigate(to: .statistics)
     }
 
-    var libraryDisplayName: String { snapshot?.root.lastPathComponent ?? "尚未打开资料库" }
+    var libraryDisplayName: String { snapshot?.root.lastPathComponent ?? L("尚未打开资料库") }
     var hasPendingImportPreview: Bool { csvFile != nil }
     var canActivateLibrary: Bool {
         !isBusy && !isPlanningCSV && photoEditorSelection == nil &&
-        !isMaintenancePresented && !isLifeDexPreparationPresented && photoBrowserID == nil
+        !isMaintenancePresented && photoBrowserID == nil
     }
     var canChooseLibrary: Bool { canActivateLibrary && !isChoosingLibrary }
     /// 图鉴 has no Inspector: a click opens the species' own page.
     var supportsInspector: Bool { selection == .photos || (selection == .inbox && inboxTask?.isPhotoTask == true) }
+    /// Whether there is nothing on this page yet, which is not a search that found nothing. Such a page is one message in
+    /// the middle: no search, order, filter, size or inspector, which all come with the first thing to use them on.
+    func isEmpty(_ page: AtlasDestination) -> Bool {
+        switch page {
+        // Each by what it read itself: outings and species also come from originals alone, which the library does not count.
+        case .outings: emptyPages.contains(.outings)
+        case .photos: snapshot?.inventory.photoRecords == 0 || emptyPages.contains(.photos)
+        case .species: personalLifeDex.isKnownEmpty
+        case .inbox, .imports: isEmpty(.photos)
+        case .dashboard, .statistics: false
+        }
+    }
+    /// The inspector can be opened here: the page has one, and something to show in it.
+    var offersInspector: Bool { isViewingPhoto || supportsInspector && !isEmpty(selection ?? .dashboard) }
     var inspectorPreferenceKey: String { "workspace.inspector." + (selection ?? .dashboard).rawValue }
 
     /// The page's inspector as last left: open unless it was closed by hand. Only its button
@@ -80,7 +95,7 @@ extension AppModel {
 
     var showsInspector: Bool {
         if isViewingPhoto { return viewerInspectorShown }
-        return supportsInspector && isInspectorPresented
+        return offersInspector && isInspectorPresented
     }
 
     func toggleInspector() { setInspectorVisible(!showsInspector) }
@@ -118,13 +133,13 @@ extension AppModel {
     /// Buttons on a page: they wait like the menus, but do not fade under 界面介绍, which covers them anyway.
     var holdsPageActions: Bool { !allowsWorkspaceCommands && tourStep == nil }
     private var hasOpenForm: Bool {
-        setup != nil || tourStep != nil || isChoosingLibrary || photoEditorSelection != nil || isMaintenancePresented || isLifeDexPreparationPresented ||
+        setup != nil || tourStep != nil || isChoosingLibrary || photoEditorSelection != nil || isMaintenancePresented ||
         NSApp?.keyWindow?.sheetParent != nil || NSApp?.keyWindow?.attachedSheet != nil
     }
 
     var canSearchCurrentPage: Bool {
         snapshot != nil && allowsWorkspaceCommands && [.species, .photos, .outings].contains(selection ?? .dashboard)
-            && !(selection == .outings && outingsModel.showsDesk)
+            && !(selection == .outings && outingsModel.showsDesk) && !isEmpty(selection ?? .dashboard)
     }
 
     var hasPhotoFilters: Bool { photoImportPaths != nil || photoFilter.hasFilters }

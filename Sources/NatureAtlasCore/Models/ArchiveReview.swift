@@ -65,17 +65,17 @@ public enum InboxCategory: String, CaseIterable, Identifiable, Sendable {
     public var id: String { rawValue }
     public var title: String {
         switch self {
-        case .unassociatedPhotos: "未关联照片"
-        case .unidentifiedPhotos: "未鉴定照片"
-        case .candidatePhotos: "候选物种鉴定"
-        case .missingDates: "缺少拍摄日期"
-        case .missingDevices: "未知拍摄设备"
-        case .unlinkedObservations: "尚未关联观察"
-        case .observationCandidates: "候选观察匹配"
-        case .unconfirmedObservations: "观察分类待确认"
-        case .pendingMappings: "待确认来源名称"
-        case .importIssues: "导入异常"
-        case .sourceConflicts: "来源冲突与保留变化"
+        case .unassociatedPhotos: L("未关联照片")
+        case .unidentifiedPhotos: L("未鉴定照片")
+        case .candidatePhotos: L("候选物种鉴定")
+        case .missingDates: L("缺少拍摄日期")
+        case .missingDevices: L("相机未记录")
+        case .unlinkedObservations: L("尚未关联观察")
+        case .observationCandidates: L("候选观察匹配")
+        case .unconfirmedObservations: L("记录的物种待确认")
+        case .pendingMappings: L("名称待对照")
+        case .importIssues: L("导入异常")
+        case .sourceConflicts: L("与清单不一致")
         }
     }
 }

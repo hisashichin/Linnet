@@ -35,6 +35,17 @@ extension LibraryStore {
         return try db.query("SELECT p.id FROM photos p WHERE \(condition) ORDER BY \(query.order),p.id ASC", values).map { try $0.uuid("id") }
     }
 
+    /// The local days ("yyyy-MM-dd") the matching photos were taken on and how many are from each: all of them, however
+    /// few of the photos are loaded.
+    public func photoCountsByCaptureDay(_ filter: PhotoBrowseFilter = PhotoBrowseFilter()) throws -> [String: Int] {
+        let query = try photoBrowseQuery(filter)
+        var counts: [String: Int] = [:]
+        for row in try connection().query("SELECT substr(COALESCE(p.corrected_capture_local,p.capture_local),1,10) AS day,COUNT(*) AS n FROM photos p WHERE \(query.condition) GROUP BY day", query.values) {
+            if let day = try row.optionalString("day") { counts[day] = Int(try row.integer("n")) }
+        }
+        return counts
+    }
+
     public func photos(ids: Set<UUID>) throws -> [Photo] {
         guard !ids.isEmpty else { return [] }
         let encoded = String(decoding: try JSONEncoder().encode(ids.map(\.uuidString).sorted()), as: UTF8.self)

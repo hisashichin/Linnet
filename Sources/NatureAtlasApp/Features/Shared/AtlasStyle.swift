@@ -302,7 +302,10 @@ extension AtlasStyle {
         static let raised = adaptive(dark: 0x2C2C2C, light: 0xEDEDED)
         static let ink = adaptive(dark: 0xEDEDED, light: 0x1B1B1B)
         static let soft = adaptive(dark: 0xEDEDED, light: 0x1B1B1B, darkAlpha: 0.60, lightAlpha: 0.58)
-        static let faint = adaptive(dark: 0xEDEDED, light: 0x1B1B1B, darkAlpha: 0.38, lightAlpha: 0.38)
+        /// The quietest words: times, weekdays, scientific names. 3.5 : 1 on white, as 38 % is on the dark (there it was 2.4 : 1).
+        static let faint = adaptive(dark: 0xEDEDED, light: 0x1B1B1B, darkAlpha: 0.38, lightAlpha: 0.52)
+        /// Hairlines of a chart, which carry no words.
+        static let grid = adaptive(dark: 0xEDEDED, light: 0x1B1B1B, darkAlpha: 0.38, lightAlpha: 0.38)
         /// A species' permanent number: quiet, but looked for. On white, `faint` was too pale to find one by.
         static let number = adaptive(dark: 0xEDEDED, light: 0x1B1B1B, darkAlpha: 0.38, lightAlpha: 0.58)
         static let blue = adaptive(dark: 0x4C8DF6, light: 0x1F6FEB)
@@ -313,6 +316,8 @@ extension AtlasStyle {
         static let amber = adaptive(dark: 0xE3A93B, light: 0xE0920F)
         /// Amber as thin strokes: on the light appearance as dark as the blue, or the words are too pale to read.
         static let amberText = adaptive(dark: 0xE3A93B, light: 0xAC6203)
+        /// The words of a button that neither leads on nor waits for anyone.
+        static let plain = adaptive(dark: 0xEDEDED, light: 0x1B1B1B, darkAlpha: 0.80, lightAlpha: 0.78)
         /// The colour the words take on a control of this tint.
         static func text(on tint: Color) -> Color { tint == amber ? amberText : tint }
         static let red = adaptive(dark: 0xFF6B5E, light: 0xD93025)
@@ -367,11 +372,28 @@ extension AtlasStyle {
         static let change = 0.15
         static let progress = 0.25
         static let zoom = 0.25
+        /// Whatever opens in place (`AtlasDrawer`), and the arrow that turns with it.
+        static let unfold = 0.2
         /// A page of the setup assistant giving way to the next, and the window going from light to dark.
         static let turn = 0.2
+        /// The plate of a segmented switch, and what lies under it giving way to the next (`atlasSwap`).
+        static let slide = 0.2
         static func curve(_ duration: Double, reduceMotion: Bool) -> Animation? {
             reduceMotion ? nil : .easeOut(duration: duration)
         }
+        /// One view of the same things giving way to another, over `slide`: gone quickly, there after that.
+        static func swap(in coming: Bool, reduceMotion: Bool) -> Animation? {
+            reduceMotion ? nil : coming ? .easeOut(duration: slide - 0.06).delay(0.06) : .easeOut(duration: 0.08)
+        }
+    }
+
+    /// How grey things answer the pointer, one set for the whole app. A control with a grey fill of its own: at rest, under
+    /// the pointer, pressed. `plate` is the light laid over anything else that can be clicked (`atlasHover`).
+    enum Fill {
+        static let rest = 0.08
+        static let hover = 0.13
+        static let press = 0.17
+        static let plate = 0.09
     }
 
     static let cardGap = Spacing.small
@@ -380,6 +402,8 @@ extension AtlasStyle {
 }
 
 /// What a status means; the color follows from it and nothing else picks status colors.
+/// `done`: whole, finished, sure (完整, 已确认). `attention`: waits for the person or is worth a look. `error`: failed.
+/// `neutral`: only noted down (不完整, 已新增, 照片).
 enum AtlasStatusTone {
     case done, attention, neutral, error
 
@@ -407,34 +431,54 @@ struct AtlasStatusChip: View {
     }
 }
 
-/// A small action that has to read as clickable inside a card: tinted capsule, same-hue text, a trailing arrow,
-/// a little brighter on hover and darker while pressed.
+/// A small action that has to read as clickable inside a card: tinted capsule, same-hue text, a little brighter on hover
+/// and darker while pressed. Its icon stands before the words when it says what is done, after them when it points
+/// somewhere: → another page, ↗ the browser, ⌄ what opens here, × what is taken away.
+///
+/// Its colour follows from what it does and is not chosen where it is used (written out seventy times, the same button was
+/// blue on one page and grey on the next): blue when it leads on, grey when it does its work here. Only what waits for the
+/// person (`pending`, amber) and a page's one main action (`main`, blue) are said.
 struct AtlasTintedButtonStyle: ButtonStyle {
-    var tint: Color = AtlasStyle.Palette.blue
-    var symbol = "arrow.right"
+    enum Role { case plain, pending, main }
+    var role: Role = .plain
+    /// "arrow.right" only where a click really leads to another page: it was the default once, and 暂停处理 pointed onwards too.
+    var symbol: String? = nil
     /// Set when the pill stands in a bar next to other controls, so they all share one height.
     var height: CGFloat? = nil
-    func makeBody(configuration: Configuration) -> some View { TintedLabel(configuration: configuration, tint: tint, symbol: symbol, height: height) }
+    private static let pointing: Set<String> = ["arrow.right", "arrow.up.right", "chevron.right", "chevron.down", "chevron.up", "xmark"]
+    /// Goes to another page of the app, back to one, or to the browser.
+    static let leading: Set<String> = ["arrow.right", "arrow.up.right", "chevron.left"]
+    static func tint(_ role: Role, symbol: String?) -> Color {
+        switch role {
+        case .pending: AtlasStyle.Palette.amber
+        case .main: AtlasStyle.Palette.blue
+        case .plain: symbol.map(leading.contains) == true ? AtlasStyle.Palette.blue : AtlasStyle.Palette.plain
+        }
+    }
+    func makeBody(configuration: Configuration) -> some View { TintedLabel(configuration: configuration, tint: Self.tint(role, symbol: symbol), symbol: symbol, height: height) }
     private struct TintedLabel: View {
         let configuration: ButtonStyleConfiguration
         let tint: Color
-        let symbol: String
+        let symbol: String?
         let height: CGFloat?
         @State private var hovered = false
         @Environment(\.isEnabled) private var enabled
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        /// The grey is the words' own at four fifths: a fill of the same share would be heavier than the colours'.
+        private var plate: Double { tint == AtlasStyle.Palette.plain ? 0.75 : 1 }
         var body: some View {
             HStack(spacing: 4) {
+                if let symbol, !pointing.contains(symbol) { AtlasIcon(symbol: symbol, size: 12) }
                 configuration.label
-                AtlasIcon(symbol: symbol, size: 10.5)
+                if let symbol, pointing.contains(symbol) { AtlasIcon(symbol: symbol, size: 10) }
             }
             .font(AtlasStyle.Scale.supporting.weight(.semibold)).lineLimit(1)
             .foregroundStyle(AtlasStyle.Palette.text(on: tint))
             .padding(.horizontal, height == nil ? 10 : 12).padding(.vertical, height == nil ? 4 : 0).frame(height: height)
-            .background(tint.opacity(configuration.isPressed ? 0.28 : hovered ? 0.22 : 0.14), in: .capsule)
+            .background(tint.opacity((configuration.isPressed ? 0.28 : hovered ? 0.22 : 0.14) * plate), in: .capsule)
             .contentShape(.capsule)
             .opacity(enabled ? 1 : 0.45)
-            .onHover { hovered = $0 }
+            .atlasToolbarHover { hovered = $0 }
             .animation(AtlasStyle.Motion.curve(AtlasStyle.Motion.highlight, reduceMotion: reduceMotion), value: hovered)
         }
     }
@@ -460,7 +504,7 @@ struct AtlasSegmentedControl<Value: Hashable>: View {
             ForEach(items, id: \.value) { item in
                 let on = item.value == current
                 Button {
-                    withAnimation(AtlasStyle.Motion.curve(0.2, reduceMotion: reduceMotion)) { shown = item.value }
+                    withAnimation(AtlasStyle.Motion.curve(AtlasStyle.Motion.slide, reduceMotion: reduceMotion)) { shown = item.value }
                     selection = item.value
                 } label: {
                     Text(item.title).font(AtlasStyle.Scale.supporting.weight(on ? .semibold : .regular))
@@ -500,13 +544,29 @@ private struct AtlasHoverBackground: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func body(content: Content) -> some View {
         content
-            .overlay { RoundedRectangle(cornerRadius: radius).fill(AtlasStyle.Palette.ink.opacity(enabled && hovered ? 0.09 : 0)).allowsHitTesting(false) }
-            .onHover { hovered = $0 }
+            .overlay { RoundedRectangle(cornerRadius: radius).fill(AtlasStyle.Palette.ink.opacity(enabled && hovered ? AtlasStyle.Fill.plate : 0)).allowsHitTesting(false) }
+            .atlasToolbarHover { hovered = $0 }  // also inside menus and the toolbar, where SwiftUI's own hover is deaf
             .animation(AtlasStyle.Motion.curve(AtlasStyle.Motion.highlight, reduceMotion: reduceMotion), value: hovered)
     }
 }
 
-/// Hover feedback for a photo: slightly brighter with a thin light edge, inside its own corners.
+/// How a photo that can be clicked answers the pointer, wherever it is drawn (`atlasPhotoHover` where nothing speaks
+/// against it; the photo wall and the home cover draw the same themselves).
+enum AtlasPhotoLight {
+    static let brightness = 0.05
+    static let edge = 0.35
+    static let width: CGFloat = 1.5
+}
+/// A photo with the pointer on it: slightly brighter with a thin light edge, inside its own corners.
+struct AtlasPhotoLit: ViewModifier {
+    let on: Bool
+    let radius: CGFloat
+    func body(content: Content) -> some View {
+        content.brightness(on ? AtlasPhotoLight.brightness : 0)
+            .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(Color.white.opacity(on ? AtlasPhotoLight.edge : 0), lineWidth: AtlasPhotoLight.width).allowsHitTesting(false) }
+    }
+}
+/// Hover feedback for a photo of its own accord (`AtlasPhotoLit`).
 private struct AtlasPhotoHover: ViewModifier {
     var radius: CGFloat
     /// A grey square standing in for a photo: brightened it turned white on the light page and seemed to vanish, so it
@@ -516,9 +576,9 @@ private struct AtlasPhotoHover: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func body(content: Content) -> some View {
         content
-            .brightness(hovered && !empty ? 0.05 : 0)
+            .modifier(AtlasPhotoLit(on: hovered && !empty, radius: radius))
             .overlay { if empty { RoundedRectangle(cornerRadius: radius).fill(AtlasStyle.Palette.ink.opacity(hovered ? 0.05 : 0)).allowsHitTesting(false) } }
-            .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(empty ? AtlasStyle.Palette.ink.opacity(hovered ? 0.14 : 0) : Color.white.opacity(hovered ? 0.35 : 0), lineWidth: empty ? 1 : 1.5).allowsHitTesting(false) }
+            .overlay { if empty { RoundedRectangle(cornerRadius: radius).strokeBorder(AtlasStyle.Palette.ink.opacity(hovered ? 0.14 : 0), lineWidth: 1).allowsHitTesting(false) } }
             .onHover { hovered = $0 }
             .animation(AtlasStyle.Motion.curve(AtlasStyle.Motion.highlight, reduceMotion: reduceMotion), value: hovered)
     }
@@ -545,8 +605,35 @@ struct AtlasPhotoPress: ViewModifier {
     }
 }
 
+/// The one small cross: closes a card or a message, clears a field, takes something off a list. Round, grey, a light plate
+/// under the pointer.
+struct AtlasCloseButton: View {
+    let title: String
+    /// 24 in a card's corner, 28 in a window's, 18 inside a field or a chip.
+    var size: CGFloat = 24
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            AtlasIcon(symbol: "xmark", size: size < 24 ? 10 : size > 24 ? 14 : 12).foregroundStyle(AtlasStyle.Palette.soft)
+                .frame(width: size, height: size).atlasHover(radius: size / 2).contentShape(.circle)
+        }
+        .buttonStyle(.plain).accessibilityLabel(title)
+    }
+}
+
+extension AnyTransition {
+    /// One view of the same things giving way to another (列表, 月历, 地图): the old one is gone before the new one is
+    /// clearly there, so two lists of words are never read through each other. It runs by itself, whatever made the change.
+    static func atlasSwap(reduceMotion: Bool) -> AnyTransition {
+        reduceMotion ? .identity : .asymmetric(insertion: .opacity.animation(AtlasStyle.Motion.swap(in: true, reduceMotion: false)),
+                                               removal: .opacity.animation(AtlasStyle.Motion.swap(in: false, reduceMotion: false)))
+    }
+}
+
 extension View {
     func atlasPhotoPress() -> some View { modifier(AtlasPhotoPress()) }
-    func atlasHover(radius: CGFloat = 7, enabled: Bool = true) -> some View { modifier(AtlasHoverBackground(radius: radius, enabled: enabled)) }
+    /// For words that can be clicked without a shape of their own: the same light, a little beyond them, moving nothing.
+    func atlasTextHover() -> some View { padding(.horizontal, 6).padding(.vertical, 4).atlasHover(radius: AtlasStyle.Radius.thumbnail).contentShape(.rect).padding(.horizontal, -6).padding(.vertical, -4) }
+    func atlasHover(radius: CGFloat = AtlasStyle.Radius.control, enabled: Bool = true) -> some View { modifier(AtlasHoverBackground(radius: radius, enabled: enabled)) }
     func atlasPhotoHover(radius: CGFloat = AtlasStyle.Radius.thumbnail, empty: Bool = false) -> some View { modifier(AtlasPhotoHover(radius: radius, empty: empty)) }
 }

@@ -15,7 +15,7 @@ extension AppModel {
         _ = try? await connectLibrary()
         introducesPages = true
         setup = nil
-        watchWorksFolders()
+        watchPhotoFolders()
         await enrichImportedTaxonomyIfEnabled()
     }
 
@@ -47,9 +47,9 @@ extension AppModel {
     }
 
     static func ebirdDownloadPanel(for name: String?) -> NSOpenPanel {
-        let panel = NSOpenPanel(); panel.title = "导入 eBird 清单"
+        let panel = NSOpenPanel(); panel.title = L("导入 eBird 清单")
         panel.allowedContentTypes = [.zip, .commaSeparatedText, .plainText]; panel.allowsMultipleSelection = false
-        panel.message = "选择从 eBird 下载的 MyEBirdData（ZIP 或 CSV）" + (name.map { "，记录归入 \($0)。" } ?? "。")
+        panel.message = name.map { L("选择从 eBird 下载的 MyEBirdData（ZIP 或 CSV），记录归入 \($0)。") } ?? L("选择从 eBird 下载的 MyEBirdData（ZIP 或 CSV）。")
         return panel
     }
     static let ebirdDownloadPage = URL(string: "https://ebird.org/downloadMyData")!

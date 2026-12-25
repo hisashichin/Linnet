@@ -234,6 +234,42 @@ final class TaxonomyMatchingTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(old.match(try Self.observation(name: "Anas platyrhynchos (Domestic type)", order: "32")).reason, "not_species_level")
     }
 
+    /// After an import nobody is asked about a name eBird's own rules settle: forms count as their species, and a name eBird
+    /// counts as no species is listed, kept out of what waits, and out of an outing's number of species.
+    func testNamesEBirdSettlesAreNotLeftToThePerson() async throws {
+        let f = try await CSVImportFixture(); defer { f.temp.remove() }
+        let person = try await f.store.snapshot().people[0].id
+        let list = "5,species,comkin1,k,Common Kingfisher,Alcedo atthis,Coraciiformes,Alcedinidae,,,comkin1,,0,\r\n6,intergrade,comkin2,k2,Common Kingfisher (A x B),Alcedo atthis a x b,Coraciiformes,Alcedinidae,,comkin1,comkin1,,0,\r\n"
+            + "7,form,comkin3,k3,Common Kingfisher (Pale),Alcedo atthis (Pale),Coraciiformes,Alcedinidae,,comkin1,comkin1,,0,\r\n8,form,newkin,k4,Kingfisher (undescribed form),Alcedo [undescribed form],Coraciiformes,Alcedinidae,,,newkin,,0,\r\n"
+            + "9,spuh,kingsp,k5,kingfisher sp.,Alcedo sp.,Coraciiformes,Alcedinidae,,,kingsp,,0,\r\n10,slash,kingsl,k6,A/B,Alcedo atthis/other,Coraciiformes,Alcedinidae,,,kingsl,,0,\r\n11,hybrid,kinghy,k7,A x B (hybrid),Alcedo atthis x other,Coraciiformes,Alcedinidae,,,kinghy,,0,\r\n"
+            + "12,domestic,kingdo,k8,Kingfisher (Domestic type),Alcedo atthis (Domestic type),Coraciiformes,Alcedinidae,,comkin1,comkin1,,0,\r\n"
+        func row(_ name: String, _ order: String) -> [String: String] { var r = CSVFixture.row(name: name, id: "S1"); r["Taxonomic Order"] = order; return r }
+        let names = [("Alcedo atthis a x b", "6"), ("Alcedo atthis (Pale)", "7"), ("Alcedo [undescribed form]", "8"), ("Alcedo sp.", "9"), ("Alcedo atthis/other", "10"), ("Alcedo atthis x other", "11"), ("Alcedo atthis (Domestic type)", "12"), ("Avis ignota", "99")]
+        _ = try await f.store.importObservations(f.plan(ObservationCSVImporter.parse(CSVFixture.data(names.map { row($0.0, $0.1) }))))
+        var filter = InboxFilter(); filter.personID = person
+        func waiting() async throws -> [String] { try await f.store.inbox(.pendingMappings, filter: filter).entries.map(\.title).sorted() }
+        assertCSVEqual(try await waiting().count, 8); assertCSVEqual(try await f.store.countFormsAsSpecies(), 0)
+
+        _ = try await f.store.installEBirdReference(csv: Data((Self.header2026 + list).utf8), filename: "eBird_Taxonomy_v2026-october-2026.csv")
+        assertCSVEqual(try await f.store.countFormsAsSpecies(), 2); assertCSVEqual(try await f.store.countFormsAsSpecies(), 0)
+        // A name the list does not know is still for the person.
+        assertCSVEqual(try await waiting(), ["Avis ignota"])
+        assertCSVEqual(try await f.store.inboxCounts(filter).first { $0.category == .pendingMappings }?.count, 1)
+        let settled = try await f.store.namesSettledByEBird(personID: person)
+        XCTAssertEqual(settled.counted.map(\.scientificName), ["Alcedo atthis (Pale)", "Alcedo atthis a x b"]); XCTAssertEqual(Set(settled.counted.map(\.species.scientificName)), ["Alcedo atthis"])
+        XCTAssertEqual(Dictionary(uniqueKeysWithValues: settled.uncounted.map { ($0.scientificName, $0.kind) }), ["Alcedo sp.": .spuh, "Alcedo atthis/other": .slash, "Alcedo atthis x other": .hybrid, "Alcedo atthis (Domestic type)": .domestic, "Alcedo [undescribed form]": .form])
+        let outing = try await f.store.outings(personID: person)[0]
+        XCTAssertEqual(outing.species.count, 7, "both forms are one kingfisher; the others stay listed"); XCTAssertEqual(outing.speciesCount, 2, "the kingfisher and the unknown name")
+        try await f.store.close()
+    }
+
+    func testANameNoListKnowsSaysByItselfThatItIsNoSpecies() {
+        func written(_ name: String) -> EBirdUncountedName? { EBirdTaxonomyReference.written(name) }
+        XCTAssertEqual(written("Anas sp."), .spuh); XCTAssertEqual(written("Anatidae sp."), .spuh); XCTAssertEqual(written("Corvus corone/macrorhynchos"), .slash); XCTAssertEqual(written("Avis alba/Turdus merula"), .slash)
+        XCTAssertEqual(written("Anas acuta x crecca"), .hybrid); XCTAssertEqual(written("Anas acuta x Mareca penelope"), .hybrid)
+        for name in ["Anas acuta", "Larus fuscus heuglini/barabensis", "Junco hyemalis hyemalis x oreganus", "Columba livia (Feral Pigeon)", "Anas"] { XCTAssertNil(written(name), name) }
+    }
+
     func testYearlyReleaseKeepsOldRecordsConfirmedAndAddsNewOnesToTheSameSpecies() async throws {
         let f = try await CSVImportFixture(); defer { f.temp.remove() }
         let (old, new) = try Self.releases()

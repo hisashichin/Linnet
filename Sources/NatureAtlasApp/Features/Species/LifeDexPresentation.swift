@@ -5,8 +5,8 @@ enum SpeciesNamePreference: String, CaseIterable, Identifiable {
     case automatic, chinese, japanese, english
     static let key = "workspace.speciesNameLanguage"
     var id: String { rawValue }
-    var title: String { switch self { case .automatic: "跟随界面语言"; case .chinese: "中文"; case .japanese: "日本語"; case .english: "English" } }
-    func language(interfaceLanguages: [String] = Bundle.main.preferredLocalizations) -> NameLanguage {
+    var title: String { switch self { case .automatic: L("跟随界面语言"); case .chinese: "中文"; case .japanese: "日本語"; case .english: "English" } }
+    func language(interfaceLanguages: [String] = [InterfaceLanguage.current.rawValue]) -> NameLanguage {
         switch self {
         case .chinese: return .chinese
         case .japanese: return .japanese
@@ -25,7 +25,7 @@ enum SpeciesSecondNamePreference: String, CaseIterable, Identifiable {
     /// Whether the italic scientific name is shown under a species' name.
     static let scientificKey = "workspace.speciesShowScientific"
     var id: String { rawValue }
-    var title: String { switch self { case .off: "不显示"; case .chinese: "中文"; case .japanese: "日本語"; case .english: "English" } }
+    var title: String { switch self { case .off: L("不显示"); case .chinese: "中文"; case .japanese: "日本語"; case .english: "English" } }
     var language: NameLanguage? { switch self { case .off: nil; case .chinese: .chinese; case .japanese: .japanese; case .english: .english } }
     /// The species' name in the chosen language, unless it is the name already shown first (or there is none).
     func name(_ fields: TaxonFields, primary: String, fallback: (NameLanguage) -> String? = { _ in nil }) -> String? {
@@ -43,7 +43,7 @@ struct SpeciesNamePresentation {
     let scientific: String
     var primaryIsScientific: Bool { primary == scientific }
     /// `fallback` is a name in the preferred language from elsewhere (eBird), used when the library has none of its own.
-    init(_ fields: TaxonFields, preference: SpeciesNamePreference, fallback: String? = nil, interfaceLanguages: [String] = Bundle.main.preferredLocalizations) {
+    init(_ fields: TaxonFields, preference: SpeciesNamePreference, fallback: String? = nil, interfaceLanguages: [String] = [InterfaceLanguage.current.rawValue]) {
         scientific = fields.scientificName
         func cleaned(_ value: String?) -> String? {
             guard let result = value?.trimmingCharacters(in: .whitespacesAndNewlines), !result.isEmpty else { return nil }; return result
@@ -64,7 +64,7 @@ struct SpeciesNamePresentation {
 
 struct LifeDexGroupStyle {
     let group: ObservationGroup?
-    var title: String { group?.title ?? "尚未分组" }
+    var title: String { group?.title ?? L("尚未分组") }
 }
 
 struct LifeDexCardIdentity: View {
@@ -81,7 +81,8 @@ struct LifeDexCardIdentity: View {
     }
 }
 
-/// Chinese names of the bird orders (eBird's list gives orders only in Latin). Unknown orders keep their Latin name.
+/// The bird orders' names; eBird's list gives orders only in Latin. Unknown orders keep their Latin name. The Chinese is
+/// also the key the other languages are found by.
 enum LifeDexOrderNames {
     static let chinese: [String: String] = [
         "Struthioniformes": "鸵鸟目", "Rheiformes": "美洲鸵目", "Tinamiformes": "䳍形目", "Casuariiformes": "鹤鸵目", "Apterygiformes": "无翼鸟目",

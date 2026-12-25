@@ -16,8 +16,8 @@ public enum PersonAvatarError: Error, LocalizedError {
     case invalidImage, tooLarge
     public var errorDescription: String? {
         switch self {
-        case .invalidImage: "无法读取此图片，请选择有效的 JPEG、PNG 或 HEIC 图片。"
-        case .tooLarge: "头像来源图片请小于 40 MB。"
+        case .invalidImage: L("无法读取此图片，请选择有效的 JPEG、PNG 或 HEIC 图片。")
+        case .tooLarge: L("头像图片不能超过 40 MB。")
         }
     }
 }

@@ -125,10 +125,6 @@
       "sha256": "52ca55846c202335fb870c8aa23e9345630ec10489303756d62e750f7109605c"
     },
     {
-      "path": "icons/film.svg",
-      "sha256": "85cfa80821b34f512bd401a1249957c9f2f612497602ecc31dff39517823ee52"
-    },
-    {
       "path": "icons/fish.svg",
       "sha256": "b192b77edc25b1f952bca580d8ffa976258cf2d3127dd2c7040803b388bdd3db"
     },
@@ -151,6 +147,11 @@
     {
       "path": "icons/footprints.svg",
       "sha256": "09ddd9fd4ac7cebfdc91e1096f7b75db019a42fffc493c4adb128a49e1dba04f"
+    },
+    {
+      "path": "icons/funnel.svg",
+      "sha256": "288f869330602e29a640099ffc5d6ac01caadad2ef6f8aac1138b8bf91ccd752",
+      "note": "path copied from https://lucide.dev/icons/funnel on 2026-12-25"
     },
     {
       "path": "icons/globe.svg",
@@ -319,10 +320,6 @@
     {
       "path": "icons/shrimp.svg",
       "sha256": "e23b6931ae523e06546e065fac9d3c6f25153e48fc2c148600244a9f9be8efc6"
-    },
-    {
-      "path": "icons/sliders-horizontal.svg",
-      "sha256": "e43a00e5eb684e6cbb61083bed2528d7a3fa5f265693eb2b5f314cd432aa65f4"
     },
     {
       "path": "icons/sprout.svg",

@@ -13,6 +13,24 @@ private actor TaxonomyTransportStub: TaxonomyHTTPTransport {
     }
 }
 
+/// eBird's list of species as its service gives it: whole, or those asked for.
+private actor EBirdListStub: TaxonomyHTTPTransport {
+    let count: Int, name: @Sendable (Int) -> String
+    var asked: [String] = []
+    init(count: Int, name: @escaping @Sendable (Int) -> String) { self.count = count; self.name = name }
+    func get(_ url: URL) async throws -> TaxonomyHTTPResponse {
+        asked.append(url.absoluteString)
+        if url.path.hasSuffix("versions") { return TaxonomyHTTPResponse(data: Data(#"[{"authorityVer":2026,"latest":true}]"#.utf8)) }
+        let query = Dictionary(uniqueKeysWithValues: URLComponents(url: url, resolvingAgainstBaseURL: false)!.queryItems!.map { ($0.name, $0.value!) })
+        let wanted = query["species"].map { Set($0.split(separator: ",").map(String.init)) }
+        let prefix = ["zh_SIM": "试鸟", "ja": "試鳥"][query["locale"]!] ?? "Test Bird "
+        let rows: [[String: Any]] = (0..<count).filter { wanted?.contains("test\($0)") ?? true }.map {
+            ["speciesCode": "test\($0)", "sciName": name($0), "comName": prefix + String($0), "category": "species", "order": "Passeriformes", "familySciName": "Testidae"]
+        }
+        return TaxonomyHTTPResponse(data: try JSONSerialization.data(withJSONObject: rows))
+    }
+}
+
 final class TaxonomySyncTests: XCTestCase, @unchecked Sendable {
     func fixture(_ name: String) throws -> Data {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
@@ -170,7 +188,7 @@ final class TaxonomySyncTests: XCTestCase, @unchecked Sendable {
         let plan = try await store.previewTaxonomySync([candidate]); XCTAssertEqual(plan.applicableCount, 1)
         let receipt = try await store.applyTaxonomySync(plan); XCTAssertEqual(receipt.createdTaxa, 0); XCTAssertEqual(receipt.associatedObservations, 0)
         let after = try await store.jointLifeDex(personIDs: people.map(\.id))
-        XCTAssertEqual(before.map(\.id), after.map(\.id)); XCTAssertEqual(before.map { $0.personalEntries.map(\.permanentNumber) }, after.map { $0.personalEntries.map(\.permanentNumber) })
+        XCTAssertEqual(before.map(\.id), after.map(\.id)); XCTAssertEqual(before.map { $0.personalEntries.map(\.number) }, after.map { $0.personalEntries.map(\.number) })
         assertCSVEqual(try await store.observations(), [original]); assertCSVEqual(try await store.photoTaxa().count, 0)
         let saved = try await store.taxa()[0]
         XCTAssertEqual(saved.fields.englishName, "User custom squirrel"); XCTAssertEqual(saved.fields.chineseName, "东美松鼠"); XCTAssertEqual(saved.fields.japaneseName, "トウブハイイロリス")
@@ -204,7 +222,7 @@ final class TaxonomySyncTests: XCTestCase, @unchecked Sendable {
         XCTAssertTrue(conflict.rows[0].freezesIdentity); XCTAssertEqual(conflict.applicableCount, 0)
         _ = try await store.applyTaxonomySync(conflict)
         let current = try await store.personalLifeDex(personID: person.id)
-        XCTAssertEqual(current.entries[0].permanentNumber, 1); XCTAssertTrue(current.entries[0].state.reviewReasons.contains("concept_change"))
+        XCTAssertEqual(current.entries[0].number, 1); XCTAssertTrue(current.entries[0].state.reviewReasons.contains("concept_change"))
         let db = try SQLiteConnection(url: LibraryLayout(root: temp.url).database)
         XCTAssertThrowsError(try db.execute("DELETE FROM taxonomy_reviews")); XCTAssertThrowsError(try db.execute("DELETE FROM lifedex_entries"))
         XCTAssertThrowsError(try db.execute("UPDATE taxonomy_bindings SET external_id='changed'")); try db.close()
@@ -325,6 +343,35 @@ final class TaxonomySyncTests: XCTestCase, @unchecked Sendable {
         do { _ = try await TaxonomySyncService(store: f.store, client: client).afterImport(); XCTFail("no network") } catch { }
         assertCSVEqual(await transport.count > 0, true); assertCSVEqual(try await f.store.snapshot().inventory.observations, 1)
         assertCSVEqual(try await f.store.needsEBirdReference(), true)  // asked for again next time
+        assertCSVEqual(try await f.store.awaitsNamesAfterImport(), true)
+    }
+
+    /// Many species come from eBird's whole list in three requests; ten at a time, a second apart, they took minutes. A few are
+    /// asked for by themselves.
+    func testManySpeciesAreNamedFromTheWholeListAtOnce() async throws {
+        for (count, requests) in [(40, 1 + 3), (3, 1 + 3)] {
+            let f = try await CSVImportFixture(); defer { f.temp.remove() }
+            @Sendable func name(_ index: Int) -> String { "Avis specta" + String(UnicodeScalar(UInt8(97 + index / 26))) + String(UnicodeScalar(UInt8(97 + index % 26))) }
+            let folder = f.root.appendingPathComponent("ImportLogs/TaxonomyReferences/ebird-2026-test", isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let data = Data((TaxonomyMatchingTests.header + (0..<count).map { "\($0 + 1),species,test\($0),avibase-test-\($0),Test Bird \($0),\(name($0)),Passeriformes,Testidae,Tests,\n" }.joined()).utf8)
+            try data.write(to: folder.appendingPathComponent("reference.csv"))
+            try JSONEncoder().encode(TaxonomyReferenceManifest(version: "2026", sha256: ImportCanonical.hash(data), sourceURL: URL(string: "https://example.invalid/TEST-taxonomy.csv")!,
+                citation: "Explicit synthetic test fixture")).write(to: folder.appendingPathComponent("manifest.json"))
+            _ = try await f.store.importObservations(f.plan(ObservationCSVImporter.parse(CSVFixture.data((0..<count).map { index in
+                var row = CSVFixture.row(name: name(index)); row["Taxonomic Order"] = "\(index + 1)"; row["Common Name"] = "Test Bird \(index)"; return row
+            }))))
+            var settings = TaxonomySyncSettings(); settings.automaticAfterImport = true; try await f.store.setTaxonomySyncSettings(settings)
+            // Imported, and quit before a name was matched: the next opening goes on.
+            assertCSVEqual(try await f.store.awaitsNamesAfterImport(), true)
+            let transport = EBirdListStub(count: count, name: name)
+            let receipt = try await TaxonomySyncService(store: f.store, client: TaxonomyHTTPClient(transport: transport, interval: 0)).afterImport()
+            assertCSVEqual(try await f.store.awaitsNamesAfterImport(), false)
+            XCTAssertEqual(receipt?.createdTaxa, count); assertCSVEqual(try await f.store.taxa(limit: 100).filter { $0.fields.chineseName?.hasPrefix("试鸟") == true }.count, count)
+            let asked = await transport.asked
+            XCTAssertEqual(asked.count, requests); XCTAssertEqual(asked.filter { $0.contains("cat=species") }.count, count > 30 ? 3 : 0)
+            try await f.store.close()
+        }
     }
 
     func testOfflineFailureNeverRollsBackImportedObservation() async throws {

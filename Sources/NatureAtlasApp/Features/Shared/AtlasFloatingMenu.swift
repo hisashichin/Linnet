@@ -1,3 +1,4 @@
+import NatureAtlasCore
 import AppKit
 import SwiftUI
 
@@ -85,7 +86,7 @@ struct AtlasHoverMenuTrigger<Label: View, MenuContent: View>: View {
         .onChange(of: enabled) { _, enabled in if !enabled { menu.dismiss() } }
         .onDisappear { menu.dismiss() }
         .accessibilityLabel(title).accessibilityHint(hint)
-        .accessibilityValue(menu.isPresented ? "已展开" : "已收起")
+        .accessibilityValue(menu.isPresented ? L("已展开") : L("已收起"))
         .accessibilityIdentifier(identifier)
     }
 }
@@ -236,7 +237,8 @@ enum AtlasFloatingMenuLayout {
 }
 
 extension View {
-    /// Every menu and floating panel in the app goes through here (no system popovers). `width: nil` sizes the panel to
+    /// Every menu and floating panel in the app goes through here (no system popovers). Its button toggles `isPresented`;
+    /// a click on the button while the panel is open closes it, however soon it comes. `width: nil` sizes the panel to
     /// its content; `onPhoto` is for a panel opened from a control that lies on a photo.
     func atlasFloatingMenu<MenuContent: View>(isPresented: Binding<Bool>, width: CGFloat? = 300,
                                               edge: AtlasFloatingEdge = .vertical, onPhoto: Bool = false,
@@ -304,6 +306,8 @@ private struct AtlasFloatingMenuAnchor: NSViewRepresentable {
         private var observers: [NSObjectProtocol] = []
 
         private var edge = AtlasFloatingEdge.vertical
+        /// Opened by the pointer resting on its trigger: a click there keeps it open instead of closing it.
+        private var clickKeepsOpen = false
         func present(from anchor: NSView, menu: AnyView, width: CGFloat?, edge: AtlasFloatingEdge, onPhoto: Bool, scheme: ColorScheme,
                      contrast: ColorSchemeContrast, takesKeyboardFocus: Bool, onHover: ((Bool) -> Void)?) {
             guard let window = anchor.window, let screen = window.screen else { return }
@@ -324,7 +328,7 @@ private struct AtlasFloatingMenuAnchor: NSViewRepresentable {
                 anchorView = anchor; previousResponder = window.firstResponder
             }
             guard let panel, let hosting else { return }
-            self.edge = edge
+            self.edge = edge; clickKeepsOpen = onHover != nil && !takesKeyboardFocus
             let inset = AtlasPopoverStyle.shadowInset
             let anchorRect = window.convertToScreen(anchor.convert(anchor.bounds, to: nil))
             let maximumHeight = max(100, max(anchorRect.minY - available.minY, available.maxY - anchorRect.maxY) - 14)
@@ -389,6 +393,13 @@ private struct AtlasFloatingMenuAnchor: NSViewRepresentable {
             return false
         }
 
+        /// Where the event says it happened, not where the pointer is by now: a quick second click may come late.
+        private func isOnTrigger(_ event: NSEvent) -> Bool {
+            guard let anchor = anchorView, let source = anchor.window else { return false }
+            let place = event.window.map { $0.convertPoint(toScreen: event.locationInWindow) } ?? NSEvent.mouseLocation
+            return source.convertToScreen(anchor.convert(anchor.bounds, to: nil)).contains(place)
+        }
+
         private func observeDismissal(_ window: NSWindow) {
             // Local events preserve outside clicks; no global mouse tracking is needed.
             monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak self] event in
@@ -397,9 +408,12 @@ private struct AtlasFloatingMenuAnchor: NSViewRepresentable {
                     if event.type == .keyDown {
                         if event.keyCode == 53 { self.dismiss(); return true }
                     } else if !self.belongsToPanel(event.window) {
-                        if let anchor = self.anchorView, let source = anchor.window,
-                           source.convertToScreen(anchor.convert(anchor.bounds, to: nil)).contains(NSEvent.mouseLocation) { return false }
+                        let onTrigger = self.isOnTrigger(event)
+                        if onTrigger, self.clickKeepsOpen { return false }
                         self.dismiss()
+                        // The click that closes the panel on its own button ends here. Passed on, it made the window key, the
+                        // panel closed itself for that, and the button, finding it closed, opened it again.
+                        return onTrigger && event.type == .leftMouseDown
                     } else if let content = panel.contentView,
                               !content.bounds.insetBy(dx: AtlasPopoverStyle.shadowInset, dy: AtlasPopoverStyle.shadowInset).contains(event.locationInWindow) {
                         self.dismiss()

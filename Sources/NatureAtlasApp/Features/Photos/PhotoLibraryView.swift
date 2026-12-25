@@ -48,17 +48,17 @@ struct PhotoLibraryView: View {
                 // Where these works come from: the member's works folder, and when it was last looked through.
                 WorksFolderBar().padding(.horizontal, pageInset).padding(.bottom, 12)
             } else if model.photoImportPaths != nil { photoToolbar }
-            if let error = (isInbox ? nil : model.photoBrowseError) ?? model.photoError { Text(error).font(.callout).foregroundStyle(AtlasStyle.Palette.amberText).padding(.horizontal, pageInset) }
+            if let error = (isInbox ? nil : model.photoBrowseError) ?? model.photoError { Text(error).font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.red).padding(.horizontal, pageInset) }
             if let feedback = model.photoFeedback {
                 HStack {
-                    Label(feedback, atlasIcon: "checkmark.circle").font(.caption).foregroundStyle(.secondary)
-                    if model.photoAssociationCanUndo { Button("撤销") { undoManager?.undo() }.controlSize(.small) }
+                    Label(feedback, atlasIcon: "checkmark.circle").font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
+                    if model.photoAssociationCanUndo { Button(L("撤销")) { undoManager?.undo() }.buttonStyle(AtlasTintedButtonStyle(symbol: "arrow.uturn.backward")) }
                     Spacer()
-                    Button { model.photoFeedback = nil } label: { AtlasIcon(symbol: "xmark") }.buttonStyle(AtlasButtonStyle(kind: .toolbar)).accessibilityLabel("关闭提示").atlasTooltip("关闭提示")
-                }.padding(.horizontal, pageInset).padding(.bottom, 10)
+                    AtlasCloseButton(title: L("关闭提示")) { model.photoFeedback = nil }
+                }.padding(.horizontal, pageInset).padding(.top, isInbox || model.photoImportPaths != nil ? 0 : 12).padding(.bottom, 10)
             }
             if model.activePhotos.isEmpty && (isInbox ? model.isBrowsingInbox : model.isBrowsingPhotos) {
-                ProgressView("读取照片…").frame(maxWidth: .infinity, maxHeight: .infinity)
+                ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if model.activePhotos.isEmpty { emptyState }
             else { gallery }
         }
@@ -67,7 +67,7 @@ struct PhotoLibraryView: View {
         .onAppear {
             // The works wall has no filter panel any more; filters left from before would hide photos with no way back.
             if !isInbox, model.hasPhotoFilters { model.clearPhotoFilters() }
-            // One photo at a time on the works wall.
+            // Several are chosen only to be dragged out; back on the works wall it is the one looked at last.
             if !isInbox, model.activeSelectedPhotoIDs.count > 1, let id = model.activeSelectedPhotoID { model.selectPhoto(id, extending: false, range: false) }
         }
 
@@ -81,16 +81,15 @@ struct PhotoLibraryView: View {
     /// (when only one import's works are shown) on the right; 20 above, 16 before the grid.
     private var inboxTitle: some View {
         let total = model.activePhotoTotal, selected = model.activeSelectedPhotoIDs.count
-        // Whose works these are: 整理 shows the member's own.
-        let member = model.snapshot?.people.first { $0.id == model.selectedPersonID }.map { $0.displayName + " 拍摄的成片 · " } ?? ""
         // Before the works are read the count is not known: "读取中…", not "0 张".
-        let subtitle = model.isBrowsingInbox && total == 0 ? member + "读取中…" : model.showsRecentWorks ? member + "\(total) 张" + (total > 0 ? " · 左下角为已标注的物种" : "")
-            : selected > 0 ? member + "已选 \(selected) / \(total) 张" : member + "\(total) 张"
-        return ImportTitleRow(title: model.showsRecentWorks ? "最近的成片" : "待鉴定成片", subtitle: subtitle) {
-            if model.isBrowsingInbox { ProgressView().controlSize(.small) }
+        // With no works at all the page's middle says so, and the title stays the one picked in the left column.
+        let none = model.isEmpty(.photos), subtitle = none ? "" : model.isBrowsingInbox && total == 0 ? L("正在读取…") : selected > 0 && !model.showsRecentWorks ? L("已选 \(selected) / \(total) 张") : L("\(total) 张")
+        return ImportTitleRow(title: model.showsRecentWorks && !none ? L("最近的成片") : L("待鉴定成片"), subtitle: subtitle) {
+            // With photos still to come the page's middle says so, and the line under the title.
+            if model.isBrowsingInbox, !model.activePhotos.isEmpty { ProgressView().controlSize(.small) }
             if model.inboxPhotoScope != nil {
                 AtlasStatusChip(model.inboxScopeName, tone: .neutral)
-                Button("查看全部") { model.inboxPhotoScope = nil; Task { await model.reloadInbox() } }.buttonStyle(AtlasButtonStyle(kind: .secondary))
+                Button(L("查看全部")) { model.inboxPhotoScope = nil; Task { await model.reloadInbox() } }.buttonStyle(AtlasButtonStyle(kind: .secondary))
             }
         }
         .padding(.horizontal, pageInset).padding(.top, 20)
@@ -114,36 +113,36 @@ struct PhotoLibraryView: View {
         .atlasContentHeader()
     }
     @ViewBuilder private var photoScopeTitle: some View {
-        Text(model.activeSelectedPhotoIDs.isEmpty ? "\(model.activePhotoTotal) 张照片" : "已选 \(model.activeSelectedPhotoIDs.count) / \(model.activePhotoTotal) 张").font(.callout).foregroundStyle(.secondary).monospacedDigit()
+        Text(model.activeSelectedPhotoIDs.isEmpty ? L("\(model.activePhotoTotal) 张照片") : L("已选 \(model.activeSelectedPhotoIDs.count) / \(model.activePhotoTotal) 张")).font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.soft).monospacedDigit()
         if (isInbox ? model.isBrowsingInbox : model.isBrowsingPhotos) { ProgressView().controlSize(.small) }
-        if !isInbox, model.photoImportPaths != nil { Text(model.photoPathsTitle ?? "导入批次").font(.caption).foregroundStyle(.secondary) }
+        if !isInbox, model.photoImportPaths != nil { Text(model.photoPathsTitle ?? L("导入批次")).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft) }
         if !isInbox, model.hasPhotoFilters {
-            AtlasButton("清除筛选", atlasIcon: "xmark.circle") { model.clearPhotoFilters() }.atlasTextAction().font(.caption)
+            Button(L("清除筛选")) { model.clearPhotoFilters() }.buttonStyle(AtlasTintedButtonStyle())
         }
     }
     @ViewBuilder private var selectionTools: some View {
         if !model.activeSelectedPhotoIDs.isEmpty {
-            AtlasButton("关联物种", atlasIcon: "leaf") { showsAssociation = true }
+            AtlasButton(L("指定物种"), atlasIcon: "leaf") { showsAssociation.toggle() }
                 .atlasFloatingMenu(isPresented: $showsAssociation, width: 390) {
                     PhotoAssociationPicker(onClose: { showsAssociation = false }, inheritedUndoManager: undoManager).environmentObject(model)
                 }
-                .keyboardShortcut("l", modifiers: [.command, .shift]).atlasTooltipText("关联物种 · ⇧⌘L").accessibilityLabel("关联物种").accessibilityIdentifier("photos.associate")
-            AtlasButton("关联观察", atlasIcon: "binoculars") { showsObservationAssociation = true }
+                .keyboardShortcut("l", modifiers: [.command, .shift]).atlasTooltipText(L("指定物种 · ⇧⌘L")).accessibilityLabel(L("指定物种")).accessibilityIdentifier("photos.associate")
+            AtlasButton(L("关联观察记录"), atlasIcon: "binoculars") { showsObservationAssociation.toggle() }
                 .atlasFloatingMenu(isPresented: $showsObservationAssociation, width: 440) {
                     PhotoObservationPicker(onClose: { showsObservationAssociation = false }, inheritedUndoManager: undoManager).environmentObject(model)
                 }
-                .disabled(selectionIncludesReference).atlasTooltipText(selectionIncludesReference ? "外部参考图片不能作为个人观察证据" : "将所选成片关联至一条观察记录")
-                .accessibilityLabel("关联观察").accessibilityIdentifier("photos.associateObservation")
+                .disabled(selectionIncludesReference).atlasTooltipText(selectionIncludesReference ? L("外部参考图片不能关联观察记录") : L("关联观察记录"))
+                .accessibilityLabel(L("关联观察记录")).accessibilityIdentifier("photos.associateObservation")
             Menu {
-                Button("编辑所选…") { Task { await model.editSelectedPhotos() } }
-                Button("切换精选") { applyQuickCommand(.toggleFeatured) }
-                Menu("星级") {
-                    Button("清除星级 · 0") { applyQuickCommand(.rating(nil)) }
-                    ForEach(1...5, id: \.self) { stars in Button("\(stars) 星 · \(stars)") { applyQuickCommand(.rating(Int64(stars))) } }
+                Button(L("编辑所选…")) { Task { await model.editSelectedPhotos() } }
+                Button(L("切换精选")) { applyQuickCommand(.toggleFeatured) }
+                Menu(L("星级")) {
+                    Button(L("清除星级 · 0")) { applyQuickCommand(.rating(nil)) }
+                    ForEach(1...5, id: \.self) { stars in Button(L("\(stars) 星 · \(stars)")) { applyQuickCommand(.rating(Int64(stars))) } }
                 }
-                Button("取消选择") { model.clearPhotoSelection() }
-            } label: { Label("更多操作", atlasIcon: "ellipsis.circle").atlasMenuLabel() }
-                .atlasMenuControl("更多照片操作").fixedSize()
+                Button(L("取消选择")) { model.clearPhotoSelection() }
+            } label: { Label(L("更多操作"), atlasIcon: "ellipsis.circle").atlasMenuLabel() }
+                .atlasMenuControl(L("更多照片操作")).fixedSize()
         }
     }
 
@@ -179,9 +178,9 @@ struct PhotoLibraryView: View {
         let order = months.flatMap { $0.days.map(\.id) }
         let firstDays = Set(months.compactMap { $0.days.first?.id })
         let _ = wallDays.layout(order: order, height: wallHeight)
-        let indexed = order.count >= PhotoTimeline.indexDays
-        // The index takes the first 36 points from the panel's edge; on a narrow window the wall steps in that far so
-        // the lines never sit on the photos (on a wide one the centring already leaves the room).
+        let indexDays = indexDays(months), indexed = indexDays.count >= PhotoTimeline.indexDays
+        // The index takes the first 36 points from the panel's edge; on a narrow window the
+        // wall steps in that far so the lines never sit on the photos (on a wide one the centring already leaves the room).
         let leading = indexed ? max(pageInset, 36 - sideGap) : pageInset
         let columns = PhotoTimeline.columns(size: wallSize, width: AtlasPageMetrics.contentWidth(wallWidth, limit: contentLimit) - leading - pageInset)
         let _ = squarePlaces.side = (AtlasPageMetrics.contentWidth(wallWidth, limit: contentLimit) - leading - pageInset - 4 * CGFloat(columns - 1)) / CGFloat(max(1, columns))
@@ -199,7 +198,7 @@ struct PhotoLibraryView: View {
                             case let .month(month):
                                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                                     Text(PhotoTimeline.monthTitle(month.id)).font(AtlasStyle.Scale.date)
-                                    Text("\(month.count) 张" + (month.outingCount > 0 ? " · \(month.outingCount) 次出行" : "")).font(AtlasStyle.Scale.body).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft)
+                                    Text(L("\(month.count) 张") + (month.outingCount > 0 ? L(" · \(month.outingCount) 次出行") : "")).font(AtlasStyle.Scale.body).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft)
                                 }
                                 .padding(.top, month.id == months.first?.id ? 0 : 44).padding(.bottom, 4)
                             case let .day(day):
@@ -227,6 +226,7 @@ struct PhotoLibraryView: View {
                     }
                     .padding(.leading, leading).padding(.trailing, pageInset).padding(.vertical, 24)
                     .background(WallScrollerProbe(scroller: scroller))
+                    .background { if !isInbox { WallDragOut(model: model, places: squarePlaces, scroller: scroller) } }
                     // Held to the same width as other pages and centred; the blank either side still belongs to the wall.
                     .frame(maxWidth: contentLimit ?? .infinity)
                     // A click on the blank between and below the photos lets go of the selection.
@@ -242,7 +242,7 @@ struct PhotoLibraryView: View {
                 // The index sits at the page's left edge (the wall keeps the same edge as every other page), clear of
                 // the scroll bar on the right.
                 if indexed {
-                    WallDayTicks(days: wallDays, months: months) { id in proxy.scrollTo(id, anchor: .top) }
+                    WallDayTicks(days: wallDays, index: indexDays) { entry in Task { await show(entry, first: entry.days[0] == indexDays.first, proxy) } }
                         // A fixed step in from the panel's left edge (next to the sidebar), whatever the
                         // window's width; on a wide window the centred wall moves away from it.
                         .frame(width: 30).padding(.leading, 10).padding(.vertical, 24)
@@ -294,6 +294,25 @@ struct PhotoLibraryView: View {
             }
         }
     }
+    /// The days the index stands for: all that match, read or not; those on the wall while it shows a list of its own.
+    private func indexDays(_ months: [PhotoTimelineMonth]) -> [PhotoIndexDay] {
+#if DEBUG
+        if PhotoTimeline.demoEnabled { return PhotoIndexDay.read(months) }
+#endif
+        guard !isInbox, let counts = model.photoDays else { return PhotoIndexDay.read(months) }
+        return PhotoIndexDay.ordered(counts, outings: outings, oldestFirst: model.photoWallOldestFirst)
+    }
+    /// To where a line of the index begins, read first when the wall does not reach it yet. A lazy wall only guesses how
+    /// long what it has not built is, so it is asked again once it is there.
+    private func show(_ entry: PhotoIndexEntry, first: Bool, _ proxy: ScrollViewProxy) async {
+        // The first line begins with the page's own numbers.
+        guard !first else { scroller.scroll(to: 0); return }
+        guard await model.readPhotoWall(to: entry.reach) else { return }
+        for pause in [0, 60, 120] {
+            if pause > 0 { try? await Task.sleep(for: .milliseconds(pause)) } else { await Task.yield() }
+            proxy.scrollTo(entry.target, anchor: .top)
+        }
+    }
     /// Once the wall has its real size: the keys, then back to the photo that was at its top-left when the page was left,
     /// hidden until it is there so neither the steps nor the settling show as a jump. Only the works wall of 照片: 整理's
     /// wall is the same view and keeps its own place (its page remembers it).
@@ -324,12 +343,13 @@ struct PhotoLibraryView: View {
     /// The wall's own numbers: works, outings among them, and species with a finished photo (not those with an original only,
     /// which are on the atlas but not on this wall).
     private func timelineNumbers(_ months: [PhotoTimelineMonth]) -> some View {
-        let outings = months.reduce(0) { $0 + $1.outingCount }
+        // Of every photo that matches, not only of the pages loaded so far.
+        let outings = isInbox ? months.reduce(0) { $0 + $1.outingCount } : model.photoDays.map { days in self.outings.filter { days[$0.date] != nil }.listCount } ?? months.reduce(0) { $0 + $1.outingCount }
         let browser = model.personalLifeDex, species = browser.worksCount(browser.cards)
         return HStack(alignment: .firstTextBaseline, spacing: 22) {
-            timelineMetric(model.activePhotoTotal, "张成片")
-            if outings > 0 { timelineMetric(outings, "次出行") }
-            if !model.hasPhotoFilters && model.photoFilter.search.isEmpty && species > 0 { timelineMetric(species, "种") }
+            timelineMetric(model.activePhotoTotal, L("张成片", as: model.activePhotoTotal == 1 ? "one" : nil))
+            if outings > 0 { timelineMetric(outings, L("次出行", as: outings == 1 ? "one" : nil)) }
+            if !model.hasPhotoFilters && model.photoFilter.search.isEmpty && species > 0 { timelineMetric(species, L("种")) }
             let words = PhotoSearch.split(model.photoFilter.search)
             // The search (整理's wall has none); the order shows only on its toolbar button.
             if !isInbox, !words.isEmpty {
@@ -342,7 +362,7 @@ struct PhotoLibraryView: View {
     }
     private func timelineMetric(_ value: Int, _ unit: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
-            Text(value.formatted(.number.grouping(.never))).font(AtlasStyle.Scale.metric).monospacedDigit()
+            Text(value.grouped).font(AtlasStyle.Scale.metric).monospacedDigit()
             Text(unit).font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.soft)
         }
     }
@@ -356,20 +376,20 @@ struct PhotoLibraryView: View {
             Text.run([Text(PhotoTimeline.dayTitle(day.id))] + places.map { AtlasTypesetting.text($0) }, separator: " · ")
                 .font(AtlasStyle.Scale.cardTitle.weight(.semibold)).lineLimit(1)
             if places.isEmpty {
-                Text("没有出行记录 · \(day.photos.count) 张").font(AtlasStyle.Scale.body).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft)
+                Text(L("没有出行记录 · \(day.photos.count) 张")).font(AtlasStyle.Scale.body).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft)
             } else {
-                Text("\(day.photos.count) 张").font(AtlasStyle.Scale.body).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft)
+                Text(L("\(day.photos.count) 张")).font(AtlasStyle.Scale.body).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft)
             }
             Spacer(minLength: 8)
             if day.outings.count == 1, let outing = day.outings.first {
-                Button("打开出行") { open(outing) }
-                    .buttonStyle(AtlasTintedButtonStyle(tint: AtlasStyle.Palette.blue)).disabled(model.holdsPageActions)
+                Button(L("打开出行")) { open(outing) }
+                    .buttonStyle(AtlasTintedButtonStyle(symbol: "arrow.right")).disabled(model.holdsPageActions)
             } else if day.outings.count > 1 {
                 // Several outings that day: choose one, earliest first, rather than being sent to whichever is listed first.
-                Menu { outingChoices(OutingsModel.earliestFirst(day.outings)) } label: { Text("打开出行").atlasMenuLabel() }
+                Menu { outingChoices(OutingsModel.earliestFirst(day.outings)) } label: { Text(L("打开出行")).atlasMenuLabel() }
                     .menuStyle(.button).menuIndicator(.hidden)
-                    .buttonStyle(AtlasTintedButtonStyle(tint: AtlasStyle.Palette.blue)).fixedSize()
-                    .disabled(model.holdsPageActions).accessibilityLabel("打开出行")
+                    .buttonStyle(AtlasTintedButtonStyle(symbol: "arrow.right")).fixedSize()
+                    .disabled(model.holdsPageActions).accessibilityLabel(L("打开出行"))
             }
         }
         .foregroundStyle(AtlasStyle.Palette.ink)
@@ -385,8 +405,10 @@ struct PhotoLibraryView: View {
                           select: {
                               // The second click of a double-click opens the photo the first one chose: that first click may
                               // have brought the inspector up and moved the photos, so the second can land on a neighbour.
-                              if (NSApp.currentEvent?.clickCount ?? 1) >= 2, let chosen = model.activeSelectedPhotoID { model.openPhotoBrowser(chosen); return }
-                              model.selectPhoto(photo.id, extending: false, range: false); timelineFocused = true
+                              // ⌘ and ⇧ add to the choice, to be dragged out together (`WallDragOut`); that is all several are for here.
+                              let modifiers = NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags, adds = modifiers.contains(.command), spans = modifiers.contains(.shift)
+                              if !adds, !spans, (NSApp.currentEvent?.clickCount ?? 1) >= 2, let chosen = model.activeSelectedPhotoID { model.openPhotoBrowser(chosen); return }
+                              model.selectPhoto(photo.id, extending: adds, range: spans); timelineFocused = true
                           },
                           open: { model.openPhotoBrowser(photo.id) }) { wallActions(photo) }
     }
@@ -429,12 +451,12 @@ struct PhotoLibraryView: View {
                               let modifiers = NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags
                               model.selectPhoto(photo.id, extending: modifiers.contains(.command), range: modifiers.contains(.shift)); gridFocusRequest = UUID()
                           },
-                          open: { model.openPhotoBrowser(photo.id) }) { photoActions(photo) }
+                          open: { model.openPhotoBrowser(photo.id) }, captioned: model.organizeSpeciesNames[photo.id]) { photoActions(photo) }
             .overlay(alignment: .bottomLeading) { if let name = model.organizeSpeciesNames[photo.id] { SpeciesCaption(name: name).allowsHitTesting(false) } }
             .accessibilityLabel(PhotoSpokenName.text(photo, name: model.organizeSpeciesNames[photo.id].flatMap { $0.isEmpty ? nil : $0 }
-                ?? (model.inboxTask == .unidentifiedPhotos ? "未标物种" : nil)))
+                ?? (model.inboxTask == .unidentifiedPhotos ? L("未鉴定") : nil)))
             .accessibilityIdentifier("photo." + photo.id.uuidString)
-            .accessibilityValue(model.activeSelectedPhotoIDs.contains(photo.id) ? "已选择" : "未选择")
+            .accessibilityValue(model.activeSelectedPhotoIDs.contains(photo.id) ? L("已选择") : L("未选择"))
     }
 
     private func open(_ outing: Outing) { model.outingRequest = .outing(outing.id); model.navigate(to: .outings) }
@@ -446,23 +468,26 @@ struct PhotoLibraryView: View {
             }
         }
     }
-    /// The works wall's right-click menu: look at it, go to its outing, find it in Finder.
+    /// The works wall's right-click menu: look at it, go to its outing, edit it, find it in Finder.
     @ViewBuilder private func wallActions(_ photo: Photo) -> some View {
-        Button("查看大图") { model.openPhotoBrowser(photo.id) }
+        Button(L("查看大图")) { model.openPhotoBrowser(photo.id) }
         switch model.outingsModel.outing(of: photo) {
-        case .one(let outing): Button("打开本次出行") { open(outing) }
-        case .several(let list): Menu("打开出行") { outingChoices(list) }
+        case .one(let outing): Button(L("打开本次出行")) { open(outing) }
+        case .several(let list): Menu(L("打开出行")) { outingChoices(list) }
         case .none: EmptyView()
         }
+        Button(L("编辑照片…")) { Task { await model.editSelectedPhotos(ids: [photo.id]) } }.disabled(model.isBusy)
         Divider()
-        Button("在 Finder 中显示") { Task { await model.revealPhoto(photo.id) } }
+        Button(L("在 Finder 中显示")) { Task { await model.revealPhoto(photo.id) } }
     }
-    /// 整理's right-click menu: look at it, mark it as not a bird, find it in Finder. Species go in the bar under the grid.
+    /// 整理's right-click menu: look at it, mark it as not a bird, edit it, find it in Finder. Species go in the bar under the grid.
     @ViewBuilder private func photoActions(_ photo: Photo) -> some View {
-        Button("查看大图") { model.openPhotoBrowser(photo.id) }
-        Button("标为非鸟类") { Task { await model.markPhotosNonBird(actionIDs(for: photo), undoManager: undoManager) } }.disabled(model.isBusy)
+        Button(L("查看大图")) { model.openPhotoBrowser(photo.id) }
+        Button(L("标为非鸟类")) { Task { await model.markPhotosNonBird(actionIDs(for: photo), undoManager: undoManager) } }.disabled(model.isBusy)
+        // Which photos is asked when it is pressed: the menu is made with the square, before others are added to the choice.
+        Button(L("编辑照片…")) { Task { await model.editSelectedPhotos(ids: actionIDs(for: photo)) } }.disabled(model.isBusy)
         Divider()
-        Button("在 Finder 中显示") { Task { await model.revealPhoto(photo.id) } }
+        Button(L("在 Finder 中显示")) { Task { await model.revealPhoto(photo.id) } }
     }
     private var selectionIncludesReference: Bool { model.activePhotos.contains { model.activeSelectedPhotoIDs.contains($0.id) && $0.fields.mediaRole == .externalReference } }
     private func actionIDs(for photo: Photo) -> Set<UUID> { model.activeSelectedPhotoIDs.contains(photo.id) ? model.activeSelectedPhotoIDs : [photo.id] }
@@ -472,26 +497,25 @@ struct PhotoLibraryView: View {
     }
     @ViewBuilder private var morePhotos: some View {
         if isInbox ? model.inboxHasMore : model.hasMorePhotos {
-            Button("载入更多 · 已显示 \(model.activePhotos.count) / \(model.activePhotoTotal)") { Task { if isInbox { await model.reloadInbox(loadMore: true) } else { await model.reloadPhotoLibrary(loadMore: true) } } }.disabled((isInbox ? model.isBrowsingInbox : model.isBrowsingPhotos)).padding(16)
+            Button(L("载入更多 · 已显示 \(model.activePhotos.count) / \(model.activePhotoTotal)")) { Task { if isInbox { await model.reloadInbox(loadMore: true) } else { await model.reloadPhotoLibrary(loadMore: true) } } }.disabled((isInbox ? model.isBrowsingInbox : model.isBrowsingPhotos)).padding(16)
         }
     }
     @ViewBuilder private var emptyState: some View {
         if isInbox {
             // Nothing to identify because there are no works yet is not the same as all of them done.
-            if model.snapshot?.inventory.photoRecords == 0 {
-                BrowseEmptyState(title: "尚无成片", symbol: "photo.on.rectangle", message: "添加的成片在此处鉴定物种。") {
-                    Button("添加成片") { Task { await model.chooseWorksToAdd() } }.buttonStyle(AtlasTintedButtonStyle()).disabled(model.isBusy)
+            if model.isEmpty(.photos) {
+                BrowseEmptyState(title: L("尚无成片"), symbol: "photo.on.rectangle", message: L("添加成片后在此鉴定物种。")) {
+                    Button(L("添加成片")) { Task { await model.chooseWorksToAdd() } }.buttonStyle(AtlasTintedButtonStyle(role: .main)).disabled(model.isBusy)
                 }
-            } else { BrowseEmptyState(title: "成片均已鉴定", symbol: "checkmark.circle", message: "") { } }
+            } else { BrowseEmptyState(title: L("成片均已鉴定"), symbol: "checkmark.circle", message: "") { } }
         } else if !model.photoFilter.search.isEmpty {
             // A search that found nothing: say what can be searched, not how to import.
-            BrowseEmptyState(title: "没有匹配的照片", symbol: "magnifyingglass", message: "可搜索鸟名（中文、日文、英文或学名）、地点或日期（如 2026年11月、11月19日），多个词以空格分隔。") {
-                Button("清除搜索") { model.photoFilter.search = "" }
-            }
-        } else { BrowseEmptyState(title: model.hasPhotoFilters ? "没有匹配的照片" : "尚无成片", symbol: "photo.on.rectangle",
-                                  message: model.currentPerspectivePerson.map { "成片取自 \($0.displayName) 的成片文件夹。" } ?? "成片取自成片文件夹。") {
-            if model.hasPhotoFilters { Button("清除筛选") { model.clearPhotoFilters() }.buttonStyle(AtlasTintedButtonStyle()) }
-            Button("添加成片") { Task { await model.chooseWorksToAdd() } }.buttonStyle(AtlasTintedButtonStyle()).disabled(model.isBusy)
+            NothingFound(title: L("没有匹配的照片"), message: L("可搜索鸟名（中文、日文、英文或学名）、地点或日期（如 2026年11月、11月19日），多个词以空格分隔。"),
+                         clearSearch: { model.photoFilter.search = "" })
+        } else { BrowseEmptyState(title: model.hasPhotoFilters ? L("没有匹配的照片") : L("尚无成片"), symbol: "photo.on.rectangle",
+                                  message: model.currentPerspectivePerson.map { L("成片取自 \($0.displayName) 的成片文件夹。") } ?? L("成片取自成片文件夹。")) {
+            if model.hasPhotoFilters { Button(L("清除筛选")) { model.clearPhotoFilters() }.buttonStyle(AtlasTintedButtonStyle()) }
+            Button(L("添加成片")) { Task { await model.chooseWorksToAdd() } }.buttonStyle(AtlasTintedButtonStyle(role: .main)).disabled(model.isBusy)
         }
         }
     }
@@ -523,9 +547,9 @@ struct PhotoLibraryView: View {
 /// The index beside the wall, the only part that follows the days on screen.
 private struct WallDayTicks: View {
     @ObservedObject var days: WallDays
-    let months: [PhotoTimelineMonth]
-    let go: (String) -> Void
-    var body: some View { PhotoTimelineTicks(months: months, visible: days.visible, go: go) }
+    let index: [PhotoIndexDay]
+    let go: (PhotoIndexEntry) -> Void
+    var body: some View { PhotoTimelineTicks(days: index, visible: days.visible, go: go) }
 }
 
 /// A square with its species name, which is read when the pointer first reaches it; only this square redraws when it arrives.
@@ -592,6 +616,9 @@ final class SquarePlaces {
     var points: [Key: CGPoint] = [:]
     /// A square's side at the wall's current size, to tell a photo still partly in view.
     var side: CGFloat = 0
+    func photo(at point: CGPoint) -> UUID? {
+        points.first { CGRect(origin: $0.value, size: CGSize(width: side, height: side)).contains(point) }?.key.photo
+    }
 }
 
 /// The blank of a strip lets go of the photos chosen; its buttons keep their own clicks.
@@ -607,19 +634,16 @@ private struct PhotoWallDrop: ViewModifier {
     func body(content: Content) -> some View {
         if enabled {
             content.dropDestination(for: URL.self) { urls, _ in
-                guard !model.isBusy else { return false }; Task { await model.offerPhotoCopy(urls, kind: .dropped) }; return true
+                guard !model.isBusy, !PhotoDragOut.dragging else { return false }; Task { await model.offerPhotoCopy(urls, kind: .dropped) }; return true
             }
         } else { content }
     }
 }
 
-/// The species a work is identified as, on a dark plate at its lower edge (整理's look back at the latest works).
+/// The species a work is identified as, at its lower left (整理's look back at the latest works).
 private struct SpeciesCaption: View {
     let name: String
     var body: some View {
-        Text(name.isEmpty ? "未鉴定" : name).font(AtlasStyle.Scale.label.weight(.medium)).foregroundStyle(.white).lineLimit(1)
-            .padding(.horizontal, 6).padding(.vertical, 2)
-            .background(.black.opacity(0.55), in: .rect(cornerRadius: AtlasStyle.Radius.photo))
-            .padding(5)
+        AtlasPhotoTag(on: AtlasStyle.Radius.photo) { Text(name.isEmpty ? L("未鉴定") : name) }
     }
 }

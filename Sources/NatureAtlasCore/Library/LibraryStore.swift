@@ -24,7 +24,14 @@ public actor LibraryStore {
     private var database: SQLiteConnection?
     var taxonomyPlans: [UUID: PreparedTaxonomyPlan] = [:]
     var lifeDexPreviews: [UUID: PreparedLifeDexPreview] = [:]
+    /// The evidence read for the atlas, which follows the library's changes (see `lifeDexEvidence`); one for each set of
+    /// members asked for, the latest first.
+    var lifeDexEvidenceReads: [LifeDexEvidenceRead] = []
     var taxonomyReferenceCache: [EBirdTaxonomyReference]?
+    /// Where the finished photos were taken, by photo (see `outingWorks`).
+    var workPositions: [UUID: WorkPosition] = [:]
+    /// The originals whose time was put right, by member; read again after any of them changes.
+    var correctedReads: [UUID: CorrectedOriginals] = [:]
     /// Each person's works folder (成片文件夹) on this Mac; set by the app, which keeps them with the originals folders.
     var worksFolders: [UUID: URL] = [:]
     /// How often each person's works folder was changed since the library was opened: a look begun before a change is
@@ -92,6 +99,12 @@ public actor LibraryStore {
     /// Changes whenever anything is written to the library, and only then: what was read before is still current while it
     /// stays the same. All writes go through this store's one connection.
     public func changeStamp() throws -> Int64 { try connection().totalChanges }
+    /// The same for some of its tables; another connection's writes, and any not reported (`SQLiteChangeLog`), count as
+    /// changes to all of them.
+    public func changeStamp(of tables: [String]) throws -> [Int64] {
+        let db = try connection()
+        return try [db.log.last(in: tables), db.totalChanges - db.log.last, db.query("PRAGMA data_version").first?.integer("data_version") ?? 0]
+    }
 
     func connection() throws -> SQLiteConnection {
         guard let database else { throw LibraryError.closed }

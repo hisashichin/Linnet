@@ -16,6 +16,9 @@ extension AppModel {
         value.photos = photoFilter
         // Navigation context is transient; opening evidence must not become a saved restriction.
         value.photos.observationID = nil
+        // A search is for now: kept while the app is open, for each member, and gone when it is opened again.
+        photoSearches[key] = (photoFilter.search, photoFilter.searchWords)
+        value.photos.search = ""; value.photos.searchWords = nil
         if let data = try? JSONEncoder().encode(value) { UserDefaults.standard.set(data, forKey: key) }
     }
     func restoreBrowsePreferences() {
@@ -23,6 +26,9 @@ extension AppModel {
         defer { isRestoringBrowsePreferences = previous }
         let saved = browsePreferencesKey(person: selectedPersonID).flatMap { UserDefaults.standard.data(forKey: $0) }.flatMap { try? JSONDecoder().decode(AtlasBrowsePreferences.self, from: $0) } ?? AtlasBrowsePreferences()
         photoFilter = saved.photos
+        // Those kept by earlier versions are dropped too.
+        let search = browsePreferencesKey(person: selectedPersonID).flatMap { photoSearches[$0] }
+        photoFilter.search = search?.words ?? ""; photoFilter.searchWords = search?.read
         photoImportPaths = nil
         photoBrowseTask?.cancel(); photoBrowseRequestID = UUID()
     }
@@ -39,7 +45,7 @@ extension AppModel {
                 try Task.checkCancellation()
             }
             guard root == snapshot?.root else { return }
-            filterTaxa = all; filterTaxaRoot = root; filterTaxaError = nil
+            settle(\.filterTaxa, all); filterTaxaRoot = root; settle(\.filterTaxaError, nil)
         } catch { if root == snapshot?.root { filterTaxaError = describe(error) } }
     }
 }

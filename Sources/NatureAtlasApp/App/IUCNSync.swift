@@ -33,7 +33,7 @@ final class IUCNSync: ObservableObject {
     /// Under tests the atlas is read too, and the person's real token may be in the keychain: nothing is asked for.
     var enabled = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil
     /// 设置's "仅使用离线缓存": no batch starts by itself; 检查更新 still asks, as the person pressed it.
-    var offline = false
+    @Published var offline = false
 
     /// The atlas' scientific names, as it was just read; asks for any that are due.
     func update(names: [String], offline: Bool) {
@@ -65,7 +65,7 @@ final class IUCNSync: ObservableObject {
                 } catch let error as IUCNError where error == .noKey || error == .rejectedKey {
                     problem = error.errorDescription; return
                 } catch {
-                    problem = "有些物种暂时无法取得，稍后会再试。"
+                    problem = L("部分物种暂时无法取得，稍后将自动重试。")
                 }
                 done = index + 1
                 if index + 1 < due.count { try? await Task.sleep(for: pause) }

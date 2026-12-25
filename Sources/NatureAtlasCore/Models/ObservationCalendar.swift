@@ -55,16 +55,16 @@ public struct ObservationTimePresentation: Equatable, Sendable {
     public var summary: String { [date, time, zone].joined(separator: " · ") }
     public init(_ fields: ObservationFields) {
         hasDate = JournalLocalDate.date(fields.observedOn) != nil
-        date = hasDate ? fields.observedOn : "日期未知"
+        date = hasDate ? fields.observedOn : L("日期未知")
         let raw = fields.observedTime?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let parts = raw.split(separator: ":", omittingEmptySubsequences: false)
         hasTime = (parts.count == 2 || parts.count == 3) && parts.allSatisfy { $0.count == 2 && Int($0) != nil }
             && (0...23).contains(Int(parts.first ?? "") ?? -1) && (0...59).contains(Int(parts.dropFirst().first ?? "") ?? -1)
             && (parts.count != 3 || (0...59).contains(Int(parts.last ?? "") ?? -1))
-        time = hasTime ? raw : raw.isEmpty ? "时间未记录" : "时间格式待核对"
+        time = hasTime ? raw : raw.isEmpty ? L("时间未记录") : L("时间格式待核对")
         if let offset = fields.utcOffsetMinutes, (-840...840).contains(offset) {
             let absolute = abs(offset)
             zone = String(format: "UTC%@%02d:%02d", offset < 0 ? "−" : "+", absolute / 60, absolute % 60)
-        } else { zone = "时区未知" }
+        } else { zone = L("时区未知") }
     }
 }

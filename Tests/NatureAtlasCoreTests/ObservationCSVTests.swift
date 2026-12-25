@@ -147,7 +147,7 @@ final class ObservationCSVTests: XCTestCase {
         XCTAssertEqual(error(change { $0.swapAt(9, 8) }), .unfamiliarLayout(line: 5, "“纬度”")); XCTAssertEqual(error(change { $0.swapAt(1, 2) }), .unfamiliarLayout(line: 5, "“学名”"))
         XCTAssertEqual(error(change { $0[11] = "2026年11月19日" }), .unfamiliarLayout(line: 5, "“日期”")); XCTAssertEqual(error(change { $0[11] = "19/11/2026" }), .unfamiliarLayout(line: 5, "“日期”")); XCTAssertEqual(error(change { $0[12] = "午後1:00" }), .unfamiliarLayout(line: 5, "“时刻”"))
         XCTAssertEqual(error(Self.rows, header: Self.japanese + "、新しい列、もう一つ"), .unfamiliarLayout(line: 1, "列数"), "a column the app does not know of")
-        XCTAssertEqual(ObservationImportError.unfamiliarLayout(line: 5, "“日期”").errorDescription, "表头无法识别，第 5 行的“日期”也与 eBird 的格式不符，可能是 eBird 改了导出格式。")
+        XCTAssertEqual(ObservationImportError.unfamiliarLayout(line: 5, "“日期”").errorDescription, "表头无法识别，第 5 行的“日期”也与 eBird 的格式不符，eBird 的导出格式可能有变更。")
         // Values out of range keep their own message, on their row, as under an English header.
         XCTAssertNotNil(try parse(Self.japanese, change { $0[9] = "95.5" }).rows[3].issue)
         // Any other table is still no download at all.

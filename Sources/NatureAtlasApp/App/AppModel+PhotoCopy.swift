@@ -4,8 +4,8 @@ import Foundation
 import NatureAtlasCore
 import UniformTypeIdentifiers
 
-/// Photos added from outside the photo folders: chosen with 添加原片… / 添加成片…, or dropped on the app. They are
-/// copied into the member's originals folder (原片总目录) or works folder (成片文件夹) by the day they were taken.
+/// Photos added from outside the photo folders: chosen with 添加原片… / 添加成片…, or dropped on the app. They are copied or
+/// moved into the member's originals folder (原片文件夹) or works folder (成片文件夹) by the day they were taken.
 @MainActor final class PhotoCopyStatus: ObservableObject {
     static let shared = PhotoCopyStatus()
 
@@ -19,14 +19,27 @@ import UniformTypeIdentifiers
         let kind: Kind
         let sorted: DroppedPhotos
         /// RAW files with their camera pictures (and, for 添加原片…, the loose camera pictures too).
-        let originalsFixed: OriginalsCopyPlan
+        fileprivate(set) var originalsFixed: OriginalsPlan
         /// The same with the loose camera pictures added (a drop whose loose pictures are taken as originals).
-        let originalsWithLoose: OriginalsCopyPlan
+        fileprivate(set) var originalsWithLoose: OriginalsPlan
+        /// What the clocks of their cameras are put right to.
+        fileprivate(set) var corrections: CaptureCorrections
         /// The pictures that would go to the works folder.
         let works: WorksFolderCopyPlan
         /// A drop: whether its loose JPEG/HEIF go to the originals (else the works), preset from what they look like.
         var looseAsOriginals: Bool
-        var originals: OriginalsCopyPlan { kind == .dropped && looseAsOriginals ? originalsWithLoose : originalsFixed }
+        /// How the files could leave where they are, for each of the two folders they may go to.
+        var originalsPlaces: Set<SourceDisposal> = []
+        var worksPlaces: Set<SourceDisposal> = []
+        /// 移动 is chosen (as the last time); it is only done where it can be.
+        var wantsMove = false
+        var places: Set<SourceDisposal> { (originals.items.isEmpty ? [] : originalsPlaces).union(worksCount > 0 ? worksPlaces : []) }
+        var canMove: Bool { places.contains(where: \.canMove) }
+        var moves: Bool { wantsMove && canMove && !onlySidecars }
+        private var plan: OriginalsPlan { kind == .dropped && looseAsOriginals ? originalsWithLoose : originalsFixed }
+        var originals: OriginalsCopyPlan { plan.copy }
+        /// The cameras of the originals to be added, the one with most photos first, and the time they span.
+        var cameras: [CameraTimes] { plan.cameras }
         var worksCount: Int { kind == .originals || (kind == .dropped && looseAsOriginals) ? 0 : works.files.count }
         var looseCount: Int { sorted.cameraPictures.count + sorted.editedPictures.count }
         /// Pictures left out: edited ones when they would go to the originals; RAW when adding works.
@@ -41,10 +54,19 @@ import UniformTypeIdentifiers
         /// Nothing but those: the page speaks of them instead of photos.
         var onlySidecars: Bool { total == 0 && !sidecars.isEmpty }
         /// "12 张", or "3 个 .xmp" when only those are missing.
-        var amount: String { onlySidecars ? PhotoCopyStatus.sidecarCount(sidecars) : "\(photoCount) 张" }
+        var amount: String { onlySidecars ? PhotoCopyStatus.sidecarCount(sidecars) : L("\(photoCount) 张") }
         /// A RAW and its camera JPEG/HEIF of the same name are one photo in two files.
         var pairedFiles: Int { let pairs = Set(sorted.pairs); return originals.items.filter { pairs.contains($0.source) }.count }
         var photoCount: Int { total - pairedFiles }
+    }
+
+    /// A plan with what its page says of the cameras, worked out once.
+    struct OriginalsPlan: Sendable {
+        let copy: OriginalsCopyPlan
+        let cameras: [CameraTimes]
+        init(_ files: [URL], into root: URL?, corrections: CaptureCorrections, known: [URL: ShotFacts] = [:]) {
+            copy = OriginalsCopier.plan(files, into: root, corrections: corrections, known: known); cameras = CameraTimes.of(copy)
+        }
     }
 
     struct Run: Equatable {
@@ -52,38 +74,103 @@ import UniformTypeIdentifiers
         var finished = false
         var stopped = false
         var summary = ""
+        /// The photos that did not get across, to say which and why, and to try again.
+        var failures: [PhotoCopyFailure] = []
         /// What was copied, once finished (also kept as a record when originals were among them).
         var record: PhotoCopyRecord?
+        /// Moved rather than copied.
+        var moving = false
     }
 
     /// "3 个 .xmp", "2 个 .acr/.xmp": sidecars counted, with the kinds among them.
     nonisolated static func sidecarCount(_ names: [String]) -> String {
-        "\(names.count) 个 " + Set(names.map { "." + ($0 as NSString).pathExtension.lowercased() }).sorted().joined(separator: "/")
+        L("\(names.count) 个 \(sidecarKinds(names))")
+    }
+    /// Why photos did not get across, one line for each reason.
+    nonisolated static func text(_ reason: PhotoCopyFailure.Reason) -> String {
+        switch reason {
+        case .noSpace: L("磁盘空间不足")
+        case .sourceGone: L("找不到文件，存储卡或磁盘可能已断开")
+        case .unreadable: L("无法读取文件")
+        case .folderNotWritable: L("目标文件夹无法写入")
+        case .nameTaken: L("目标文件夹中已有同名文件")
+        case .other: L("写入时出错")
+        }
+    }
+    /// "2 个视频（.mp4） · 1 个不支持的格式（.x3f） · 1 个空文件"; nil when nothing of the kind was among the files.
+    nonisolated static func leftOut(_ sorted: DroppedPhotos) -> String? {
+        var parts: [String] = []
+        if !sorted.videos.isEmpty { parts.append(L("\(sorted.videos.count) 个视频（\(sidecarKinds(sorted.videos.map(\.path)))）")) }
+        if !sorted.unsupported.isEmpty { parts.append(L("\(sorted.unsupported.count) 个不支持的格式（\(sidecarKinds(sorted.unsupported.map(\.path)))）")) }
+        if !sorted.empty.isEmpty { parts.append(L("\(sorted.empty.count) 个空文件")) }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+    nonisolated static func sidecarKinds(_ names: [String]) -> String {
+        Set(names.map { "." + ($0 as NSString).pathExtension.lowercased() }).sorted().joined(separator: "/")
+    }
+    /// Where the sources are and what becomes of them, beside the choice 复制 | 移动. `present`: photos added before, whose
+    /// sources go too.
+    nonisolated static func moveNote(_ places: Set<SourceDisposal>, moving: Bool, present: Int = 0) -> String {
+        guard places.contains(where: \.canMove) else {
+            guard places.count == 1, let only = places.first else { return L("所在位置仅支持复制") }
+            return switch only {
+            case .card: L("相机存储卡仅支持复制")
+            case .readOnly: L("所在磁盘为只读，仅支持复制")
+            case .noTrash: L("所在磁盘没有废纸篓，仅支持复制")
+            default: L("照片已位于照片文件夹中，仅支持复制")
+            }
+        }
+        guard moving else { return L("原文件保留在原位置") }
+        var text = places.contains(.trash) ? L("复制并校验后，原文件移到废纸篓") : L("直接移至目标文件夹，不占用额外空间")
+        if present > 0 { text += L("；已添加过的 \(present) 张，原文件移到废纸篓") }
+        if places.contains(where: { !$0.canMove }) { text += L("；部分照片所在位置仅支持复制") }
+        return text
     }
     /// What a copy did, in one line. A sidecar that stayed behind is said apart from photos that did: adding the same
-    /// photos again brings it.
-    nonisolated static func summary(originals: Int, works: Int, sidecarsBrought: [String], stopped: Bool, failed: Int, sidecarsFailed: [String]) -> String {
+    /// photos again brings it. `kept`: photos that were to be moved and are in their folder, but whose source stays.
+    nonisolated static func summary(originals: Int, works: Int, sidecarsBrought: [String], stopped: Bool, failed: Int, sidecarsFailed: [String],
+                                    moving: Bool = false, trashed: Bool = false, kept: Int = 0) -> String {
         var parts: [String] = []
-        if originals > 0 { parts.append("原片 \(originals) 张") }
-        if works > 0 { parts.append("成片 \(works) 张") }
-        var text = parts.isEmpty ? "" : "已复制" + parts.joined(separator: "、")
-        if !sidecarsBrought.isEmpty { text += (text.isEmpty ? "" : " · ") + "已补上 " + sidecarCount(sidecarsBrought) }
-        if text.isEmpty { text = "没有复制照片" }
-        if stopped { text += " · 已停止，其余未复制" }
-        if failed > 0 { text += " · \(failed) 个未能复制" }
-        if !sidecarsFailed.isEmpty { text += " · " + sidecarCount(sidecarsFailed) + " 未能复制，再次添加这些原片可补上" }
+        if originals > 0 { parts.append(L("原片 \(originals) 张")) }
+        if works > 0 { parts.append(L("成片 \(works) 张")) }
+        let brought = parts.joined(separator: L("、"))
+        var text = parts.isEmpty ? "" : moving ? L("已移动\(brought)") : L("已复制\(brought)")
+        if !sidecarsBrought.isEmpty { text += (text.isEmpty ? "" : " · ") + L("已补全 \(sidecarCount(sidecarsBrought))") }
+        if text.isEmpty { text = moving ? L("没有移动照片") : L("没有复制照片") }
+        if trashed { text += L(" · 原文件已移到废纸篓") }
+        if kept > 0 { text += L(" · 其中 \(kept) 张的原文件保留在原位置") }
+        if stopped { text += moving ? L(" · 已停止，其余未移动") : L(" · 已停止，其余未复制") }
+        if failed > 0 { text += moving ? L(" · \(failed) 个未能移动") : L(" · \(failed) 个未能复制") }
+        if !sidecarsFailed.isEmpty { text += " · " + (moving ? L("\(sidecarCount(sidecarsFailed)) 未能移动，保留在原位置") : L("\(sidecarCount(sidecarsFailed)) 未能复制，重新添加这些原片即可补全")) }
         return text
     }
 
     @Published var pending: Pending?
+    /// Photos just chosen are being read, to sort them and plan where they go.
+    @Published var reading: Kind?
+    /// 复制 or 移动 as last chosen, kept apart for originals and works.
+    static func movesKey(_ originals: Bool) -> String { originals ? "import.moves.originals" : "import.moves.works" }
+    func choose(moving: Bool) {
+        guard let pending else { return }
+        self.pending?.wantsMove = moving
+        if !pending.originals.items.isEmpty { UserDefaults.standard.set(moving, forKey: Self.movesKey(true)) }
+        if pending.worksCount > 0 { UserDefaults.standard.set(moving, forKey: Self.movesKey(false)) }
+    }
     /// A short message after a drop or a choice that adds nothing (already added, no photos, ...): shown at the window's
     /// foot for a few seconds instead of an alert, which held the dragged files on screen until it was closed.
     @Published var notice: String?
     private var noticeTask: Task<Void, Never>?
-    func show(_ message: String) {
-        notice = message; noticeTask?.cancel()
+    private var noticeStays = false
+    /// `stays`: until it is closed, for something that must not be missed.
+    func show(_ message: String, stays: Bool = false) {
+        // One that must not be missed gives way only to another such.
+        guard stays || !noticeStays || notice == nil else { return }
+        notice = message; noticeStays = stays; noticeTask?.cancel()
+        guard !stays else { return }
         noticeTask = Task { try? await Task.sleep(for: .seconds(6)); if !Task.isCancelled { notice = nil } }
     }
+    /// A clock was just put right, and where each photo goes is worked out again: nothing is copied until it is.
+    @Published fileprivate(set) var replans = false
     @Published var run: Run?
     /// Bumped when a copy finishes, so the background list knows it finished (rather than was dropped).
     @Published private(set) var completed = 0
@@ -95,8 +182,10 @@ import UniformTypeIdentifiers
         recordsKey = "photoCopies." + (library?.uuidString ?? "")
         records = UserDefaults.standard.data(forKey: recordsKey).flatMap { try? JSONDecoder().decode([PhotoCopyRecord].self, from: $0) } ?? []
     }
-    fileprivate func finish(_ summary: String, stopped: Bool, record: PhotoCopyRecord?) {
-        run?.finished = true; run?.stopped = stopped; run?.summary = summary; run?.record = record; completed += 1
+    fileprivate func finish(_ summary: String, stopped: Bool, failures: [PhotoCopyFailure], record: PhotoCopyRecord?) {
+        run?.finished = true; run?.stopped = stopped; run?.summary = summary; run?.failures = failures; run?.record = record
+        // With photos left behind it is no finished task: no blue check for it.
+        if failures.isEmpty { completed += 1 }
         if let record, !record.originals.isEmpty {
             records.insert(record, at: 0); records = Array(records.prefix(100))
             if !recordsKey.isEmpty, let data = try? JSONEncoder().encode(records) { UserDefaults.standard.set(data, forKey: recordsKey) }
@@ -115,13 +204,18 @@ struct PhotoCopyRecord: Codable, Identifiable, Equatable {
     let bytes: Int64
     /// Of the originals, the camera JPEG/HEIF copied beside their RAW: one photo in two files, counted once.
     var pairedFiles: Int? = nil
+    /// Moved into the folders rather than copied.
+    var moved: Bool? = nil
     var originalPhotos: Int { originals.count - (pairedFiles ?? 0) }
-    var title: String { works.isEmpty ? "原片" : originals.isEmpty ? "成片" : "照片" }
+    var title: String { works.isEmpty ? L("原片") : originals.isEmpty ? L("成片") : L("照片") }
     /// As 整理's other records: what is new first, then where it went.
     var detail: String {
-        if works.isEmpty { return "新增 \(originalPhotos) 张 · 复制进原片总目录 · " + ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) }
-        if originals.isEmpty { return "新增 \(works.count) 张 · 复制进成片文件夹" }
-        return "新增 原片 \(originalPhotos) 张、成片 \(works.count) 张"
+        if works.isEmpty {
+            let size = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+            return moved == true ? L("新增 \(originalPhotos) 张 · 移至原片文件夹 · \(size)") : L("新增 \(originalPhotos) 张 · 复制进原片文件夹 · \(size)")
+        }
+        if originals.isEmpty { return moved == true ? L("新增 \(works.count) 张 · 移至成片文件夹") : L("新增 \(works.count) 张 · 复制进成片文件夹") }
+        return L("新增 原片 \(originalPhotos) 张、成片 \(works.count) 张")
     }
 }
 
@@ -142,9 +236,9 @@ extension AppModel {
     func chooseOriginalsFolder(for person: UUID) async {
         let panel = NSOpenPanel()
         let name = snapshot?.people.first { $0.id == person }?.displayName ?? ""
-        panel.title = "选择 \(name) 的原片总目录"
-        panel.message = "原片按拍摄时间和 GPS 归入出行。"
-        panel.prompt = "使用此目录"
+        panel.title = L("选择 \(name) 的原片文件夹")
+        panel.message = L("原片按拍摄时间和 GPS 归入出行。")
+        panel.prompt = L("使用此文件夹")
         panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = false
         guard await panel.begin() == .OK, let url = panel.url else { return }
         UserDefaults.standard.set(url.standardizedFileURL.path, forKey: OutingsModel.originalsKey(library: snapshot?.manifest.libraryID, person: person))
@@ -156,9 +250,9 @@ extension AppModel {
     /// 添加原片…: choose RAW files, a card or folders; they all go to the originals folder (edited pictures are left out).
     func chooseOriginalsToAdd() async {
         let panel = NSOpenPanel()
-        panel.title = "添加原片"
-        panel.message = "复制到" + (currentPerspectivePerson.map { " \($0.displayName) 的" } ?? "") + "原片总目录，按拍摄日期分文件夹。可选择整张存储卡。"
-        panel.prompt = "添加"
+        panel.title = L("添加原片")
+        panel.message = (currentPerspectivePerson.map { L("添加到 \($0.displayName) 的原片文件夹，按拍摄日期分文件夹。可选择整张存储卡。") } ?? L("添加到原片文件夹，按拍摄日期分文件夹。可选择整张存储卡。"))
+        panel.prompt = L("添加")
         panel.canChooseDirectories = true; panel.canChooseFiles = true; panel.allowsMultipleSelection = true
         guard await panel.begin() == .OK else { return }
         await offerPhotoCopy(panel.urls, kind: .originals)
@@ -167,9 +261,9 @@ extension AppModel {
     /// 添加成片…: choose pictures or folders; they all go to the works folder (RAW files are left out).
     func chooseWorksToAdd() async {
         let panel = NSOpenPanel()
-        panel.title = "添加成片"
-        panel.message = "复制到" + (currentPerspectivePerson.map { " \($0.displayName) 的" } ?? "") + "成片文件夹，按拍摄日期分文件夹。"
-        panel.prompt = "添加"
+        panel.title = L("添加成片")
+        panel.message = (currentPerspectivePerson.map { L("添加到 \($0.displayName) 的成片文件夹，按拍摄日期分文件夹。") } ?? L("添加到成片文件夹，按拍摄日期分文件夹。"))
+        panel.prompt = L("添加")
         panel.canChooseDirectories = true; panel.canChooseFiles = true; panel.allowsMultipleSelection = true
         panel.allowedContentTypes = WorkFormats.typeIdentifiers.compactMap { UTType($0) } + [.folder]
         guard await panel.begin() == .OK else { return }
@@ -181,44 +275,94 @@ extension AppModel {
         guard let person = addingPersonID, let library = try? await workspace.library() else { return }
         let status = PhotoCopyStatus.shared
         guard status.run == nil || status.run?.finished == true else {
-            status.show("正在复制上一批照片，请等它完成，或在左下角的后台任务里停止。"); return
+            status.show(L("正在添加上一批照片，请待其完成或在后台任务中停止。")); return
         }
+        // A second batch waits for the first to be read: one place to look through and confirm them.
+        guard status.reading == nil else { status.show(L("正在读取所选照片，请稍候。")); return }
+        status.reading = kind; defer { status.reading = nil }
+        // A card takes a while to read. Until then nothing moved, and it looked as if the click had done nothing.
+        let waiting = Task { try? await Task.sleep(for: .milliseconds(500)); if !Task.isCancelled { openOrganize(.photos(kind)) } }
+        defer { waiting.cancel() }
         let root = originalsFolder(person)
         let sorted = await Task.detached(priority: .userInitiated) { DroppedPhotos.sort(urls) }.value
         // 添加成片… takes no originals at all (its RAW files are only listed as left out).
         let fixed = kind == .originals ? sorted.originals + sorted.cameraPictures : kind == .works ? [] : sorted.originals
         let withLoose = sorted.originals + sorted.cameraPictures
         let worksFiles = kind == .works ? sorted.pairs + sorted.cameraPictures + sorted.editedPictures : sorted.cameraPictures + sorted.editedPictures
-        let (plans, works): ((OriginalsCopyPlan, OriginalsCopyPlan), WorksFolderCopyPlan)
+        let (plans, works): ((PhotoCopyStatus.OriginalsPlan, PhotoCopyStatus.OriginalsPlan), WorksFolderCopyPlan)
+        let corrections: CaptureCorrections
         do {
-            plans = await Task.detached(priority: .userInitiated) { () -> (OriginalsCopyPlan, OriginalsCopyPlan) in
-                (OriginalsCopier.plan(fixed, into: root), OriginalsCopier.plan(withLoose, into: root))
+            corrections = try await library.captureCorrections(personID: person)
+            plans = await Task.detached(priority: .userInitiated) {
+                let first = PhotoCopyStatus.OriginalsPlan(fixed, into: root, corrections: corrections)
+                return (first, fixed == withLoose ? first : PhotoCopyStatus.OriginalsPlan(withLoose, into: root, corrections: corrections, known: first.copy.facts))
             }.value
             works = kind == .originals || worksFiles.isEmpty ? WorksFolderCopyPlan() : try await library.planWorksFolderCopy(worksFiles)
-        } catch { status.show("无法读取所选照片：" + describe(error)); return }
+        } catch { status.show(L("无法读取所选照片：") + describe(error)); return }
+        let keeping = await photoFolders(), worksRoot = worksFolder(person)
+        let places = await Task.detached(priority: .userInitiated) { () -> (Set<SourceDisposal>, Set<SourceDisposal>) in
+            (SourcePlaces(destination: root, keeping: keeping).disposals(of: withLoose), SourcePlaces(destination: worksRoot, keeping: keeping).disposals(of: worksFiles))
+        }.value
         // A drop's loose pictures are taken as originals only when they all look like the camera's own.
         let looseAsOriginals = !sorted.cameraPictures.isEmpty && sorted.editedPictures.isEmpty
-        let pending = PhotoCopyStatus.Pending(personID: person, kind: kind, sorted: sorted, originalsFixed: plans.0, originalsWithLoose: plans.1,
-                                              works: works, looseAsOriginals: kind == .dropped && looseAsOriginals)
+        var pending = PhotoCopyStatus.Pending(personID: person, kind: kind, sorted: sorted, originalsFixed: plans.0, originalsWithLoose: plans.1, corrections: corrections,
+                                              works: works, looseAsOriginals: kind == .dropped && looseAsOriginals, originalsPlaces: places.0, worksPlaces: places.1)
+        pending.wantsMove = UserDefaults.standard.bool(forKey: PhotoCopyStatus.movesKey(!pending.originals.items.isEmpty))
         guard pending.total > 0 || !pending.sidecars.isEmpty || (kind == .dropped && pending.looseCount > 0) else {
             let already = pending.alreadyIn
-            if already > 0 { status.show(already == 1 ? "此照片已添加过，无需再复制。" : "这 \(already) 张照片都已添加过，无需再复制。") }
-            else if kind == .originals, !sorted.editedPictures.isEmpty { status.show("所选照片都经过软件处理或不是相机直出，不算原片；可用“＋ 成片”添加。") }
-            else if kind == .works, !sorted.raws.isEmpty { status.show("所选文件是 RAW，不是成片；可用“＋ 原片”添加。") }
-            else { status.show(kind == .originals ? "所选文件中没有原片（RAW 或相机直出的 JPEG、HEIF）。" : "所选文件中没有可作成片的照片（支持 \(WorkFormats.names)）。") }
+            // Said with it, or a card with only these left would look as if everything on it were safe.
+            let left = PhotoCopyStatus.leftOut(sorted).map { L("另有 \($0) 未添加，请另行保存。") } ?? ""
+            if already > 0 { status.show(already == 1 ? L("此照片已添加过，无需再次添加。") + left : L("此 \(already) 张照片均已添加过，无需再次添加。") + left) }
+            else if kind == .originals, !sorted.editedPictures.isEmpty { status.show(L("所选照片均经过软件处理或不是相机直出，不属于原片；可用“＋ 成片”添加。")) }
+            else if kind == .works, !sorted.raws.isEmpty { status.show(L("所选文件是 RAW，不是成片；可用“＋ 原片”添加。")) }
+            else { status.show(kind == .originals ? L("所选文件中没有原片（RAW 或相机直出的 JPEG、HEIF）。") + left : L("所选文件中没有可作成片的照片（支持 \(WorkFormats.names)）。") + left) }
             return
         }
         status.run = nil; status.pending = pending
         openOrganize(.photos(kind))
     }
 
+    /// Puts one camera's clock right for the photos about to be added (0 takes it back), and works out again where they go.
+    func correctPendingClock(_ camera: String, by seconds: Int) async {
+        let status = PhotoCopyStatus.shared
+        guard var pending = status.pending, status.run == nil, !status.replans else { return }
+        status.replans = true; defer { status.replans = false }
+        pending.corrections.shifts[camera] = seconds
+        let corrections = pending.corrections, root = originalsFolder(pending.personID), sorted = pending.sorted, known = pending.originalsWithLoose.copy.facts
+        let fixed = pending.kind == .originals ? sorted.originals + sorted.cameraPictures : pending.kind == .works ? [] : sorted.originals, withLoose = sorted.originals + sorted.cameraPictures
+        let plans = await Task.detached(priority: .userInitiated) {
+            let first = PhotoCopyStatus.OriginalsPlan(fixed, into: root, corrections: corrections, known: known)
+            return (first, fixed == withLoose ? first : PhotoCopyStatus.OriginalsPlan(withLoose, into: root, corrections: corrections, known: known))
+        }.value
+        guard status.pending?.id == pending.id, status.run == nil else { return }
+        status.pending?.corrections = corrections; status.pending?.originalsFixed = plans.0; status.pending?.originalsWithLoose = plans.1
+    }
+
     /// Plans again after a folder was chosen in the window.
     func refreshPendingCopy() async {
         guard let pending = PhotoCopyStatus.shared.pending else { return }
-        let choice = pending.looseAsOriginals
+        let choice = pending.looseAsOriginals, moving = pending.wantsMove, shifts = pending.corrections.shifts
         let urls = pending.sorted.raws + pending.sorted.pairs + pending.sorted.cameraPictures + pending.sorted.editedPictures
         await offerPhotoCopy(urls, kind: pending.kind)
         if pending.kind == .dropped { PhotoCopyStatus.shared.pending?.looseAsOriginals = choice }
+        PhotoCopyStatus.shared.pending?.wantsMove = moving
+        for (camera, seconds) in shifts { await correctPendingClock(camera, by: seconds) }
+    }
+
+    /// Every folder the app reads photos from, and the library: files in them stay where they are when they are added
+    /// somewhere else.
+    private func photoFolders() async -> [URL] {
+        let people = snapshot?.people.map(\.id) ?? []
+        let chosen = people.flatMap { outingsModel.allFolders($0).values.flatMap { $0 } }.map { URL(fileURLWithPath: $0.path, isDirectory: true) }
+        let library = snapshot.map { [$0.root] } ?? []
+        return people.compactMap(originalsFolder) + people.compactMap(worksFolder) + chosen + library
+    }
+
+    /// Tries the photos that did not get across once more, from where they came: planned again, so what is there by now is left alone.
+    func retryFailedCopy() async {
+        let status = PhotoCopyStatus.shared
+        guard let pending = status.pending, let failures = status.run?.failures, !failures.isEmpty else { return }
+        await offerPhotoCopy(failures.map(\.source), kind: pending.kind)
     }
 
     /// Copies what the window lists: originals first (they may be many GB; progress is shown, it can be stopped between
@@ -227,42 +371,61 @@ extension AppModel {
         let status = PhotoCopyStatus.shared
         // One copy at a time: a second start (a click passing through as the window comes forward) ran the same plan
         // twice side by side, each counting the other's files as 未能复制.
-        guard let pending = status.pending, status.run == nil else { return }
+        guard let pending = status.pending, status.run == nil, !status.replans else { return }
         let person = pending.personID, originalsRoot = originalsFolder(person)
         let originals = pending.originals
         let worksFiles = pending.worksCount > 0 ? pending.works.files.map(\.url) : []
+        let moves = pending.moves, worksRoot = worksFolder(person)
         status.stop.set(false)
-        status.run = PhotoCopyStatus.Run()
+        status.run = PhotoCopyStatus.Run(moving: moves)
         let stop = status.stop
         Task {
-            var copied = OriginalsCopyResult(), failed: [String] = [], stopped = false, workPaths: [String] = []
+            var copied = OriginalsCopyResult(), failures: [PhotoCopyFailure] = [], stopped = false, workPaths: [String] = [], worksGone = 0, trashed = false
+            let keeping = moves ? await photoFolders() : []
             if let originalsRoot, !originals.isEmpty {
+                do { try await workspace.library().keepCaptureTimes(of: originals, personID: person) }
+                catch {
+                    // Without them the photos would lie under one day and be shown at another.
+                    status.run = nil; status.show(describe(error), stays: true); return
+                }
                 copied = await Task.detached(priority: .userInitiated) {
-                    OriginalsCopier.copy(originals, into: originalsRoot, progress: { progress in
+                    OriginalsCopier.copy(originals, into: originalsRoot, moving: moves ? SourcePlaces(destination: originalsRoot, keeping: keeping) : nil, progress: { progress in
                         Task { @MainActor in PhotoCopyStatus.shared.run?.progress = progress }
                     }, isCancelled: { stop.isSet })
                 }.value
-                failed = copied.failed; stopped = copied.stopped
+                failures = copied.failures; stopped = copied.stopped; trashed = copied.usedTrash
+                await outingsModel.writeCaptureTimes(person, in: self)
                 if copied.copied > 0 || !copied.sidecarsBrought.isEmpty { outingsModel.originalsAdded(to: originalsRoot) }
             }
             let originalPaths = copied.items.map { $0.folder + "/" + $0.name }
             var copiedWorks = 0
             if !stopped, !worksFiles.isEmpty, let library = try? await workspace.library() {
                 do {
-                    let result = try await library.copyIntoWorksFolder(worksFiles, personID: person)
-                    copiedWorks = result.copied.count; failed += result.skipped; workPaths = result.copied
+                    let result = try await library.copyIntoWorksFolder(worksFiles, present: moves ? pending.works.present.map(\.url) : [], personID: person,
+                                                                       moving: moves ? SourcePlaces(destination: worksRoot, keeping: keeping) : nil)
+                    worksGone = result.sourcesGone.count; trashed = trashed || result.usedTrash
+                    copiedWorks = result.copied.count; workPaths = result.copied
+                    failures += result.failures + result.skipped.map { name in
+                        PhotoCopyFailure(source: worksFiles.first { $0.lastPathComponent == name } ?? URL(fileURLWithPath: name), name: name, reason: .unreadable)
+                    }
                     await scanWorksFolders(people: [person])
-                } catch { failed.append(describe(error)) }
+                } catch { failures += worksFiles.map { PhotoCopyFailure(source: $0, name: $0.lastPathComponent, reason: error as? WorksFolderError == .folderUnavailable ? .folderNotWritable : .other) } }
             }
             let pairs = Set(pending.sorted.pairs), pairedCopied = copied.items.filter { pairs.contains($0.source) }.count
+            let originalsGone = copied.sourcesGone.filter { !pairs.contains($0) }.count
             let summary = PhotoCopyStatus.summary(originals: copied.copied - pairedCopied, works: copiedWorks, sidecarsBrought: copied.sidecarsBrought,
-                                                  stopped: stopped, failed: failed.count, sidecarsFailed: copied.sidecarsFailed)
-            if copiedWorks > 0 { WorksFolderStatus.shared.copyMessage = "已复制 \(copiedWorks) 张" }
+                                                  stopped: stopped, failed: failures.count, sidecarsFailed: copied.sidecarsFailed, moving: moves, trashed: trashed,
+                                                  kept: moves ? max(0, copied.copied - pairedCopied - originalsGone) + copiedWorks - worksGone : 0)
+            if copiedWorks > 0 { WorksFolderStatus.shared.copyMessage = moves ? L("已移动 \(copiedWorks) 张") : L("已复制 \(copiedWorks) 张") }
             // Sidecars alone bring no photo to look back at.
             let record = originalPaths.isEmpty && workPaths.isEmpty ? nil : PhotoCopyRecord(id: UUID(), date: Date(), personID: person, originalsRoot: originalsRoot?.path, originals: originalPaths, works: workPaths,
                                          bytes: copied.items.reduce(0) { $0 + $1.size },
-                                         pairedFiles: pairedCopied)
-            status.finish(summary, stopped: stopped, record: record)
+                                         pairedFiles: pairedCopied, moved: moves ? true : nil)
+            status.finish(summary, stopped: stopped, failures: failures, record: record)
+            // Seen on 整理's page; from any other page it is said over it, and stays until it is closed.
+            if !failures.isEmpty, selection != .inbox {
+                status.show(moves ? L("\(failures.count) 张照片未能移动，保留在原位置。原因见“整理”。") : L("\(failures.count) 张照片未能复制，请先不要清空存储卡。原因见“整理”。"), stays: true)
+            }
         }
     }
 

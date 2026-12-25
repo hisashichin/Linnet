@@ -154,6 +154,24 @@ final class OriginalDecisionTests: XCTestCase, @unchecked Sendable {
         }
     }
 
+    /// A work whose species the person changed is theirs; taken back, it follows its original again.
+    func testAnUndoneChangeGoesBackToFollowingTheOriginal() async throws {
+        try await withStore { temp, store, a, _ in
+            let work = try await importJPEG(store, temp, name: "DSC_1", person: a), shot = original("DSC_1", sub: nil)
+            _ = try await store.decideOriginals([shot], personID: a.id, choice: .label(label("gadwal", "Mareca strepera")))
+            var fields = TaxonFields(scientificName: "Ardea cinerea"); fields.rank = .species; fields.status = .accepted
+            let heron = try await store.saveTaxon(fields)
+            let done = try await store.identifyPhotos([store.photoDetail(id: work).editToken], as: heron.id, keepingOthers: false)
+            _ = try await store.decideOriginals([shot], personID: a.id, choice: .label(label("comkin1", "Alcedo atthis")))
+            var names = try await species(store, work); XCTAssertEqual(names, ["Ardea cinerea:confirmed"], "what the person chose stays")
+            _ = try await store.decideOriginals([shot], personID: a.id, choice: .label(label("gadwal", "Mareca strepera")))
+            try await store.undoIdentification(done)
+            names = try await species(store, work); XCTAssertEqual(names, ["Mareca strepera:confirmed"])
+            _ = try await store.decideOriginals([shot], personID: a.id, choice: .label(label("comkin1", "Alcedo atthis")))
+            names = try await species(store, work); XCTAssertEqual(names, ["Alcedo atthis:confirmed"])
+        }
+    }
+
     func testSameCodeAndNameWithANewConceptIsNotTheSameSpecies() async throws {
         try await withStore { _, store, a, _ in
             _ = try await store.decideOriginals([original("A")], personID: a.id, choice: .label(label("gadwal", "Mareca strepera")))
@@ -252,7 +270,7 @@ final class OriginalDecisionTests: XCTestCase, @unchecked Sendable {
     }
 
     /// "Not a bird" said of the work itself is the person's own mark too, though it leaves no species behind: a decision on
-    /// its original stays away, and no permanent number comes of it.
+    /// its original stays away, and no number comes of it.
     func testAWorkMarkedNotABirdTakesNoSpeciesAndNoNumberFromItsOriginal() async throws {
         try await withStore { temp, store, a, _ in
             let work = try await importJPEG(store, temp, name: "DSC_1", person: a), shot = original("DSC_1", sub: nil)
@@ -265,7 +283,7 @@ final class OriginalDecisionTests: XCTestCase, @unchecked Sendable {
             let decided = try await store.decideOriginals([shot], personID: a.id, choice: .label(label("gadwal", "Mareca strepera")))
             XCTAssertEqual(decided.worksUpdated, 0)
             var detail = try await store.photoDetail(id: work); XCTAssertTrue(detail.isNonBird); XCTAssertTrue(detail.taxa.isEmpty)
-            var count = try await numbers(); XCTAssertEqual(count, 0, "a number cannot be taken back")
+            var count = try await numbers(); XCTAssertEqual(count, 0)
             // Added beside another species, or decided again, it still stays away.
             _ = try await store.decideOriginals([shot], personID: a.id, choice: .label(label("comkin1", "Alcedo atthis")), adding: true)
             var names = try await species(store, work); XCTAssertEqual(names, [])
@@ -274,8 +292,8 @@ final class OriginalDecisionTests: XCTestCase, @unchecked Sendable {
             names = try await species(store, work); XCTAssertEqual(Set(names), ["Mareca strepera:confirmed", "Alcedo atthis:confirmed"])
             detail = try await store.photoDetail(id: work); XCTAssertFalse(detail.isNonBird); XCTAssertEqual(detail.photo.fields.identificationStatus, .confirmed)
             count = try await numbers(); XCTAssertEqual(count, 2)
-            // Numbers once given stay, whatever the mark says later.
-            try await mark(true); count = try await numbers(); XCTAssertEqual(count, 2)
+            // Marked again, nothing stands for the two any more, and they are out of the count.
+            try await mark(true); count = try await numbers(); XCTAssertEqual(count, 0)
         }
     }
 

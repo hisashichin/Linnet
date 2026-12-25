@@ -43,6 +43,11 @@ public enum CameraIdentity {
             .unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) })
     }
 
+    /// Whether a phone took it, whose clock sets itself. One not known here is only not taken for one.
+    static func isPhone(_ model: String) -> Bool {
+        let name = model.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return ["iphone", "ipad", "pixel", "sm-", "galaxy", "xiaomi", "redmi", "huawei", "honor", "oppo", "vivo", "oneplus", "xperia"].contains(where: name.hasPrefix)
+    }
     /// A name and file-name code for a camera first seen in a photo's EXIF: the brand's first word ("NIKON CORPORATION" →
     /// Nikon) before the model with the brand taken off ("NIKON Z f" → "Nikon Z f", code ZF); Apple's models stand alone
     /// ("iPhone 18 Pro", code IPHONE18PRO). A code already taken gets a number. Nil without a model.

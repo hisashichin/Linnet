@@ -1,24 +1,17 @@
-# 更新记录
+# Changes
 
-只记用户看得到的变化，最新的在上。
+What changed for people who use Linnet, newest first.
 
-## 1.0.2 — 2026-12
+## 1.2.10 — December 2026
 
-第一个公开发布的版本。
+The code as first published. The installer follows with the first release.
 
-- **名字**：原名 Nature Atlas Studio，现在叫 Linnet。
-- **自动更新**：每天检查一次新版本，左下角出现图标；可以先看更新内容，再决定下载、跳过或以后再说。
-- **安装**：有现成的安装包，内含识鸟模型。
-- **开场动画**：第一次打开约四秒，平时打开约一秒，可以点一下跳过。
-- **初次设置**：填名字、选照片文件夹、导入第一份 eBird 清单，一步步带着走。
-
-## 0.1.0 — 2026-12
-
-第一份整理成公开版的代码，没有安装包。
-
-- **出行**：一份 eBird 清单就是一次出行，有列表、月历和地图三种看法；每次出行列出自动处理、物种鉴定、挑选照片、成片作品四步进度。
-- **鉴定台与选片台**：内置识鸟模型结合 eBird 地区名录给出候选；星级和旗标写进原片旁的 .xmp，与 Lightroom 共通。
-- **图鉴**：每人每种一个永久编号，物种页有 IUCN 等级、作品和出行；eBird 改了鉴定，编号自动跟着走。
-- **照片与统计**：成片照片墙和大图；种数增长、按地区、按科的统计。
-- **整理**：导入 eBird 清单、原片和成片，处理未鉴定和找不到的照片。eBird 文件的表头可以是任何语言。
-- **资料库**：本地多成员，完整备份与恢复，可以换到另一台 Mac。
+- **Outings** from eBird checklists, as a list, a calendar or a map, with the progress of each: processed, identified, selected, finished. A day without a checklist can be made into an outing from its photos.
+- **Identify**: a model on your Mac suggests names from over 10,000 species, weighed against the birds recorded in the country and shown beside the day's checklist.
+- **Select**: stars, picks and rejects for whole bursts, from the keyboard, written to .xmp files that Lightroom reads.
+- **Life list** numbered by date of first sighting, with species pages, IUCN status and your own cover photos.
+- **Photos and statistics**: a searchable wall of finished photos, and the growth of the list by year, region and family.
+- **Adding photos**: copy or move from a card or a disk into folders by date. A camera whose clock was wrong is put right once for all its photos.
+- **Libraries** for one person or several, with full backup and restore.
+- **Languages**: English, Japanese and Simplified Chinese.
+- **Updates**: the app looks for a new version once a day and leaves it to you when to install it.

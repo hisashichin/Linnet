@@ -48,6 +48,18 @@ import XCTest
         let stillUntouched = try await store.personalLifeDex(personID: person.id)
         XCTAssertFalse(stillUntouched.isInitialized)
     }
+    /// A member added in 设置 has a colour of their own, as those of the first setup have: by chance two members could look
+    /// alike, with only their letters to tell them apart.
+    func testAMemberAddedLaterIsToldApartByColour() async throws {
+        func apart(_ a: UUID, _ b: UUID) -> Int { let d = abs(PersonAvatarView.hue(a) - PersonAvatarView.hue(b)); return min(d, 360 - d) }
+        for index in 0..<4 {
+            let before = try XCTUnwrap(app.snapshot?.people).map(\.id)
+            try await app.savePerson(PersonInput(displayName: "Member \(index)", photographerCode: "M\(index)"), existing: nil)
+            let added = try XCTUnwrap(app.snapshot?.people.first { !before.contains($0.id) }).id
+            // Beside two there is always room for a sixth of the circle; beside more it is as far away as can be.
+            XCTAssertGreaterThanOrEqual(try XCTUnwrap(before.map { apart($0, added) }.min()), index == 0 ? 60 : 20)
+        }
+    }
     func testThreeIndependentLedgersBothDirectionsAndMissingBasisRemainComplete() async throws {
         try await app.savePerson(PersonInput(displayName: "Akira Mori", photographerCode: "AM"), existing: nil)
         let members = app.perspectivePeople
@@ -71,7 +83,7 @@ import XCTest
         XCTAssertEqual(Set(browser.records.map(\.id)).count, 4, "every member's cards are read; each member sees only their own")
         for person in members {
             let page = try await store.personalLifeDex(personID: person.id)
-            XCTAssertEqual(page.entries.map(\.permanentNumber), [1,2]); XCTAssertEqual(page.nextNumber, 3)
+            XCTAssertEqual(page.entries.map(\.number), [1,2])
         }
         let renamedInput = PersonInput(displayName: "Renamed Member", photographerCode: "RN")
         try await app.savePerson(renamedInput, existing: a)
@@ -93,7 +105,7 @@ import XCTest
         let reloaded = LifeDexBrowserModel()
         await reloaded.load(store: try await app.workspace.library(), root: root, people: people)
         reloaded.personID = people[1].id; XCTAssertEqual(reloaded.state.sort, .number); XCTAssertEqual(reloaded.state.direction, .descending)
-        reloaded.personID = people[0].id; XCTAssertEqual(reloaded.state.search, "Alcedo"); XCTAssertEqual(reloaded.state.sort, .classification)
+        reloaded.personID = people[0].id; XCTAssertEqual(reloaded.state.search, "", "a search does not outlive the app"); XCTAssertEqual(reloaded.state.sort, .classification)
         let originalRoot = root!, originalID = app.selectedPersonID
         let otherRoot = root.deletingLastPathComponent().appendingPathComponent("Atlas-OtherPeople-" + UUID().uuidString)
         await app.activateWithFamily(otherRoot)
@@ -101,7 +113,7 @@ import XCTest
         XCTAssertTrue(app.memberAvatars.isEmpty); XCTAssertEqual(app.personalLifeDex.state.sort, .number)
         await app.activate(originalRoot, mode: .existing)
         XCTAssertEqual(app.selectedPersonID, originalID); XCTAssertEqual(app.personalLifeDex.personID, originalID)
-        XCTAssertEqual(app.personalLifeDex.state.search, "Alcedo")
+        XCTAssertEqual(app.personalLifeDex.state.sort, .classification)
     }
     /// A photo of two species is on both their cards, and is one photo in the atlas's own count, filtered or not.
     func testAPhotoOfTwoSpeciesIsCountedOnce() async throws {

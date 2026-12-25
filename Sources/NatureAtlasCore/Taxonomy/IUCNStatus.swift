@@ -32,10 +32,10 @@ public enum IUCNError: Error, LocalizedError, Equatable, Sendable {
     case noKey, rejectedKey, unavailable(Int), invalidResponse
     public var errorDescription: String? {
         switch self {
-        case .noKey: "尚未填写 IUCN 令牌。"
-        case .rejectedKey: "IUCN 未接受此令牌，请在设置中核对。"
-        case .unavailable(let status): "IUCN 暂时无法访问（\(status)）。"
-        case .invalidResponse: "IUCN 返回的资料无法识别。"
+        case .noKey: L("尚未填写 IUCN API 密钥。")
+        case .rejectedKey: L("IUCN 未接受此密钥，请在设置中核对。")
+        case .unavailable(let status): L("IUCN 暂时无法访问（\(status)）。")
+        case .invalidResponse: L("IUCN 返回的资料无法识别。")
         }
     }
 }

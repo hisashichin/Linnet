@@ -88,12 +88,12 @@ extension LibraryStore {
                 var withdrawn = 0
                 if plan.policy == .reconcileChecklists {
                     for item in plan.reconciliations where item.kind == .withdrawn {
-                        try withdraw(item.observationID, revision: item.revision, reason: item.reason + "（" + plan.file.filename + "）", bySource: true, database: db)
+                        try withdraw(item.observationID, revision: item.revision, reason: item.reason + L("（") + plan.file.filename + L("）"), bySource: true, database: db)
                         withdrawn += 1
                     }
                 }
                 try db.execute("UPDATE observation_import_batches SET status='completed',message=?,inserted_count=?,updated_count=?,duplicate_count=?,conflict_count=?,updated_at=?,revision=revision+1 WHERE id=?",
-                    [.optional(withdrawn == 0 ? nil : "按文件作废 \(withdrawn) 条，可在“设置 → 已作废与已移除”中查看或恢复。"), .integer(Int64(inserted)), .integer(Int64(updated)), .integer(Int64(duplicates)), .integer(Int64(conflicts)), .text(RecordTimestamp.encode(Date())), .text(batchID.uuidString)])
+                    [.optional(withdrawn == 0 ? nil : L("按文件作废 \(withdrawn) 条，可在“设置 › 资料库”中恢复。")), .integer(Int64(inserted)), .integer(Int64(updated)), .integer(Int64(duplicates)), .integer(Int64(conflicts)), .text(RecordTimestamp.encode(Date())), .text(batchID.uuidString)])
                 return ObservationImportResult(batchID: batchID, inserted: inserted, updated: updated, duplicates: duplicates, conflicts: conflicts, cancelled: false, withdrawn: withdrawn)
             }
         } catch ObservationImportError.stalePreview { throw ObservationImportError.stalePreview }
@@ -104,7 +104,7 @@ extension LibraryStore {
                 try insertObservationBatch(plan, id: batchID, status: cancelled ? "cancelled" : "failed", message: error.localizedDescription, database: db)
                 for row in plan.file.rows {
                     try insertObservationLog(row, batchID: batchID, observationID: nil, status: cancelled ? "cancelled" : "failed", before: nil,
-                                             message: cancelled ? "已取消，本文件的观察写入全部回滚。" : error.localizedDescription, database: db)
+                                             message: cancelled ? L("已取消，未导入任何记录。") : error.localizedDescription, database: db)
                 }
             }
             if cancelled { return ObservationImportResult(batchID: batchID, inserted: 0, updated: 0, duplicates: 0, conflicts: 0, cancelled: true) }

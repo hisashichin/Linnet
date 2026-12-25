@@ -21,7 +21,7 @@ struct RootView: View {
             // (through a Group it was taken down and built again, which crashed AppKit).
             ZStack {
                 if let setup = model.setup {
-                    SetupView(setup: setup).background { SetupWindowSize() }
+                    SetupView(setup: setup).id(model.language).background { SetupWindowSize() }
                 } else {
                     AtlasAppShell(chromeBreadth: chromeBreadth) {
                         AtlasInspectorSplit(isPresented: model.showsInspector) {
@@ -32,6 +32,7 @@ struct RootView: View {
                             }
                         } inspector: { inspectorContent }
                     }
+                    .id(model.language)
                     // Under the introduction nothing lights up or shows its name as the pointer passes.
                     .allowsHitTesting(model.tourStep == nil)
                 }
@@ -53,7 +54,7 @@ struct RootView: View {
         .toolbarBackground(.visible, for: .windowToolbar)
         .buttonStyle(AtlasButtonStyle())
         .menuStyle(.borderlessButton).menuIndicator(.hidden)
-        .background(NativeFullScreenPresentation(enabled: model.isPhotoImmersive))
+        .background(PhotoFullScreen(model: model, shown: model.isPhotoImmersive))
         .background { PageTourLayer(model: model, step: model.tourStep).accessibilityHidden(true) }
         .onChange(of: model.setup == nil) { _, ended in
             guard ended, model.introducesPages else { return }
@@ -70,7 +71,7 @@ struct RootView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEndSheetNotification)) { _ in
             model.objectWillChange.send()
         }
-        .environment(\.atlasOpenSettings, { toolbarPresentation.showSettings(for: model) })
+        .environment(\.atlasOpenSettings, AtlasOpenSettings { toolbarPresentation.showSettings(for: model, at: $0) })
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
             windowSize.value = size
             if toolbarPresentation.isSettingsPresented { settingsResize &+= 1 }
@@ -81,10 +82,9 @@ struct RootView: View {
         .overlay(alignment: .bottom) { PhotoCopyNotice() }
         .sheet(item: $model.photoEditorSelection) { PhotoEditorView(selection: $0) }
         .sheet(isPresented: $model.isMaintenancePresented) { LibraryMaintenanceView() }
-        .sheet(isPresented: $model.isLifeDexPreparationPresented) { LifeDexPreparationView() }
         .sheet(item: $toolbarPresentation.sheet) { AtlasToolbarSheetView(kind: $0, presentation: toolbarPresentation) }
         .sheet(isPresented: $toolbarPresentation.isSettingsPresented) {
-            AtlasSettingsView()
+            AtlasSettingsView(page: $toolbarPresentation.settingsPage)
                 .environmentObject(model)
                 .frame(width: AtlasSettingsMetrics.size(in: availableSize).width,
                        height: AtlasSettingsMetrics.size(in: availableSize).height)
@@ -100,8 +100,8 @@ struct RootView: View {
     private var workspace: some View {
         Group {
             if model.snapshot == nil && model.declinedFormalLibrary {
-                BrowseEmptyState(title: "\(FormalLibrary.buildName)不打开正式资料库", symbol: "externaldrive.badge.exclamationmark",
-                                 message: "~/Library/Application Support/NatureAtlasStudio\n只由正式版打开。请选择测试资料库，或使用测试版启动器。") {
+                BrowseEmptyState(title: L("\(FormalLibrary.buildName)不打开正式资料库"), symbol: "books.vertical",
+                                 message: L("~/Library/Application Support/NatureAtlasStudio\n只由正式版打开。请选择测试资料库，或使用测试版启动器。")) {
                     HStack {
                         Button(L10n.text("library.open")) { Task { await model.chooseExistingLibrary() } }
                         Button(L10n.text("library.create")) { Task { await model.chooseNewLibrary() } }
@@ -129,7 +129,7 @@ struct RootView: View {
     }
 
     private var shellTitle: String {
-        model.setup != nil ? "初次设置" : model.isPhotoImmersive ? "照片" : (model.selection ?? .dashboard).page.title
+        model.setup != nil ? L("初次设置") : model.isPhotoImmersive ? L("照片") : (model.selection ?? .dashboard).page.title
     }
 
     @ViewBuilder private var inspectorContent: some View {
@@ -141,7 +141,7 @@ struct RootView: View {
         } else if model.selection == .photos {
             PhotoWorkInspectorPane()
         } else {
-            AtlasInspectorEmpty(icon: "cursorarrow", title: "未选择项目", message: "选中一项，查看它的详情")
+            AtlasInspectorEmpty(icon: "cursorarrow", title: L("未选择项目"), message: L("选择项目以查看详细信息"))
         }
     }
 
@@ -158,20 +158,21 @@ struct RootView: View {
     }
 
     private var startupFailure: some View {
-        VStack(spacing: 18) {
-            AtlasIcon(symbol: "externaldrive.badge.exclamationmark", size: 43).foregroundStyle(.secondary)
-            Text(L10n.text("library.openFailed")).font(.title2.weight(.semibold))
-            Text(L10n.text("library.failureAdvice"))
-                .foregroundStyle(.secondary).multilineTextAlignment(.center)
+        VStack(spacing: 0) {
+            AtlasIcon(symbol: "books.vertical", size: 36).foregroundStyle(AtlasStyle.Palette.faint).padding(.bottom, 14)
+            Text(L10n.text("library.openFailed")).font(AtlasStyle.Scale.section)
+            Text(L10n.text("library.failureAdvice")).font(AtlasStyle.Scale.body)
+                .foregroundStyle(AtlasStyle.Palette.soft).multilineTextAlignment(.center).padding(.top, 6)
             if let error = model.errorMessage {
-                Text(error).font(.caption.monospaced()).textSelection(.enabled)
-                    .foregroundStyle(.secondary).frame(maxWidth: 480)
+                Text(error).font(AtlasStyle.Scale.supporting).textSelection(.enabled).multilineTextAlignment(.center)
+                    .foregroundStyle(AtlasStyle.Palette.soft).frame(maxWidth: 480).padding(.top, 10)
             }
-            Button(L10n.text("action.retry")) { Task { await model.loadIfNeeded() } }
-            HStack {
-                Button(L10n.text("library.open")) { Task { await model.chooseExistingLibrary() } }
-                Button(L10n.text("library.create")) { Task { await model.chooseNewLibrary() } }
+            HStack(spacing: 10) {
+                Button(L10n.text("action.retry")) { Task { await model.loadIfNeeded() } }.buttonStyle(AtlasTintedButtonStyle(role: .main, symbol: "arrow.clockwise"))
+                Button(L10n.text("library.open")) { Task { await model.chooseExistingLibrary() } }.buttonStyle(AtlasTintedButtonStyle(symbol: "folder"))
+                Button(L10n.text("library.create")) { Task { await model.chooseNewLibrary() } }.buttonStyle(AtlasTintedButtonStyle(symbol: "plus"))
             }
+            .padding(.top, 18)
         }
         .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

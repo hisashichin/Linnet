@@ -1,3 +1,4 @@
+import NatureAtlasCore
 import SwiftUI
 
 /// The night heron on its pond, drawn for the assistant and the home page's first steps: small in the whole view as an
@@ -35,8 +36,7 @@ struct HeronPicture: View {
         .overlay(alignment: .bottomLeading) {
             if marked {
                 // The same mark as the number of photos on an outing's and the atlas' cards.
-                Text("RAW").font(AtlasStyle.Scale.label).foregroundStyle(.white).padding(.horizontal, 5).padding(.vertical, 1)
-                    .background(.black.opacity(0.55), in: .rect(cornerRadius: AtlasStyle.Radius.photo)).padding(6)
+                AtlasPhotoTag { Text("RAW") }
             }
         }
         .clipShape(.rect(cornerRadius: radius))
@@ -106,5 +106,5 @@ enum SampleChecklist {
         if language.hasPrefix("en") { return Sample(place: "Central Park", day: "Mar 28 · 21 species", birds: ["Black-crowned Night Heron", "Mallard", "Great Egret"]) }
         return Sample(place: "玄武湖公园", day: "3月28日 · 21 种", birds: ["夜鹭", "绿头鸭", "大白鹭"])
     }
-    static var current: Sample { sample(Bundle.main.preferredLocalizations.first ?? "zh-Hans") }
+    static var current: Sample { sample(InterfaceLanguage.current.rawValue) }
 }

@@ -12,18 +12,18 @@ public enum ObservationImportError: Error, LocalizedError, Sendable, Equatable {
 
     public var errorDescription: String? {
         switch self {
-        case .unsafeFile: "请选择本机的普通 CSV 文件；不读取符号链接。"
-        case .unsupportedEncoding: "无法读取文本编码。请使用 UTF-8，或带 BOM 的 UTF-16 CSV。"
-        case .limitExceeded: "CSV 超过当前限制：50 MB、100,000 行、256 列，或单字段 1 MB。"
-        case .unknownFormat: "无法识别此文件，请选择从 eBird 下载的 MyEBirdData（ZIP 或 CSV）。"
-        case .lifeList: "此文件为物种清单或 Life List 汇总格式，不能作为逐次观察导入。请提供 MyEBirdData。"
-        case .missingSelection: "请选择启用的来源账号，并明确勾选至少一位实际观察者。"
-        case .stalePreview: "资料库或归属已变化，请重新生成预览后再导入。"
-        case .sourceChanged: "来源文件已变化，请重新选择并检查预览。"
-        case .malformed(let line, let reason): "CSV 第 \(line) 行：\(reason)"
+        case .unsafeFile: L("无法读取此文件，请选择本机的 CSV 文件。")
+        case .unsupportedEncoding: L("无法识别文件的文字编码，请使用从 eBird 直接下载的文件。")
+        case .limitExceeded: L("文件过大，上限为 50 MB 或 10 万行。")
+        case .unknownFormat: L("无法识别此文件，请选择从 eBird 下载的 MyEBirdData（ZIP 或 CSV）。")
+        case .lifeList: L("此文件是物种汇总，不含各次记录。请选择 MyEBirdData。")
+        case .missingSelection: L("请选择来源账号。")
+        case .stalePreview: L("资料库已有变更，请重新选择文件。")
+        case .sourceChanged: L("文件已有变更，请重新选择。")
+        case .malformed(let line, let reason): L("第 \(line) 行：\(reason)")
         case .invalid(let reason): reason
-        case .unfamiliarLayout(let line, let column): "表头无法识别，第 \(line) 行的\(column)也与 eBird 的格式不符，可能是 eBird 改了导出格式。"
-        case .missingColumns(let names): "缺少 " + names.joined(separator: "、") + " 列，请选择从 eBird 下载的完整 MyEBirdData（ZIP 或 CSV）。"
+        case .unfamiliarLayout(let line, let column): L("表头无法识别，第 \(line) 行的\(column)也与 eBird 的格式不符，eBird 的导出格式可能有变更。")
+        case .missingColumns(let names): L("缺少 \(names.joined(separator: L("、"))) 列，请选择从 eBird 下载的完整 MyEBirdData（ZIP 或 CSV）。")
         }
     }
 }
@@ -31,7 +31,7 @@ public enum ObservationImportError: Error, LocalizedError, Sendable, Equatable {
 public enum ObservationCSVFormat: String, Codable, Sendable {
     case ebirdMyData, ebirdLifeList, inaturalist
     public var title: String {
-        switch self { case .ebirdMyData: "eBird MyEBirdData"; case .ebirdLifeList: "eBird / Life List 汇总"; case .inaturalist: "iNaturalist Observation" }
+        switch self { case .ebirdMyData: "eBird MyEBirdData"; case .ebirdLifeList: L("eBird / Life List 汇总"); case .inaturalist: "iNaturalist Observation" }
     }
     public var source: DataSource { self == .inaturalist ? .inaturalist : .ebird }
 }
@@ -65,9 +65,9 @@ public enum ObservationChangePolicy: String, CaseIterable, Codable, Sendable {
     case keepExisting, updateSource, reconcileChecklists
     public var title: String {
         switch self {
-        case .keepExisting: "保留已有记录"
-        case .updateSource: "更新已变化的来源字段"
-        case .reconcileChecklists: "按文件核对清单（更名沿用原记录，文件中没有的作废）"
+        case .keepExisting: L("保留已有记录")
+        case .updateSource: L("仅更新内容（不作废已有记录）")
+        case .reconcileChecklists: L("以文件为准（更名的沿用原记录，文件中没有的作废）")
         }
     }
     var writesChanges: Bool { self != .keepExisting }
@@ -76,7 +76,7 @@ public enum ObservationChangePolicy: String, CaseIterable, Codable, Sendable {
 public enum ObservationImportDisposition: String, Codable, Sendable {
     case new, duplicate, changed, conflict, invalid
     public var title: String {
-        switch self { case .new: "新增"; case .duplicate: "重复"; case .changed: "有变化"; case .conflict: "冲突，保留已有"; case .invalid: "需要修正" }
+        switch self { case .new: L("新增"); case .duplicate: L("已存在"); case .changed: L("有变更"); case .conflict: L("冲突，保留原记录"); case .invalid: L("需要修正") }
     }
 }
 
@@ -166,7 +166,7 @@ public struct ObservationImportPlan: Sendable {
     public var needsConfirmation: Bool { doubt != nil || withdrawalsApplied > 0 }
     public var renameCount: Int { reconciliations.filter { $0.kind == .renamed }.count }
     public var withdrawalCount: Int { reconciliations.filter { $0.kind == .withdrawn }.count }
-    public var missingChecklistCount: Int { Set(reconciliations.filter { $0.reason == "文件中已无此清单" }.map(\.submissionID)).count }
+    public var missingChecklistCount: Int { Set(reconciliations.filter { $0.reason == L("文件中已无此清单") }.map(\.submissionID)).count }
     public var newCount: Int { rows.filter { $0.disposition == .new }.count }
     public var duplicateCount: Int { rows.filter { $0.disposition == .duplicate }.count }
     public var changedCount: Int { rows.filter { $0.disposition == .changed }.count }

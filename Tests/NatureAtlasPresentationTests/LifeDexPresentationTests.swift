@@ -112,19 +112,6 @@ import NatureAtlasCore
         XCTAssertFalse(LifeDexCardIdentity.label(entries: sharedCard.entries).contains("\n"))
         XCTAssertTrue(sharedCard.entries.allSatisfy { $0.state.observed && !$0.state.photographed })
     }
-    func testFreshPreparationDoesNotSelectApproveOrNumberAnything() async throws {
-        let h = try XCTUnwrap(app.snapshot?.people.first), id = try await evidence(name: "Alcedo atthis", person: h, date: "2020-01-01")
-        let flow = LifeDexPreparationModel(); await flow.bootstrap(app)
-        XCTAssertTrue(flow.selected.isEmpty); XCTAssertFalse(flow.evidenceAcknowledged); XCTAssertFalse(flow.permanentAcknowledged)
-        flow.selected = ["observation." + id.uuidString]; flow.reason = "Explicit isolated review"
-        await flow.assess(.verified, app: app)
-        let untouched = try await app.workspace.library().lifeDexReviewRecords(personIDs: [h.id])
-        XCTAssertNil(untouched[0].assessment)
-        await flow.generatePreview(app)
-        XCTAssertEqual(flow.preview?.newEntryCount, 0); XCTAssertFalse(flow.canApply)
-        let page = try await app.workspace.library().personalLifeDex(personID: h.id)
-        XCTAssertFalse(page.isInitialized); XCTAssertEqual(page.total, 0)
-    }
     /// Automatic admission (2026-11-28): a refresh confirms a member's own evidence and numbers new species;
     /// a second refresh changes nothing; evidence with another question (no confirmed identification) stays out.
     func testRefreshAdmitsOwnEvidenceOnceAndLeavesQuestionsForReview() async throws {
@@ -142,9 +129,25 @@ import NatureAtlasCore
         XCTAssertEqual(record.assessment?.disposition, .verified)
         await app.refresh()
         page = try await store.personalLifeDex(personID: h.id)
-        XCTAssertEqual(page.total, 1); XCTAssertEqual(page.nextNumber, 2)
+        XCTAssertEqual(page.total, 1)
         let other = try await store.personalLifeDex(personID: people[1].id)
         XCTAssertFalse(other.isInitialized, "a member without evidence is not enrolled empty")
+        // The atlas asks this member, and only this one, about the record that was left.
+        let browser = app.personalLifeDex; await browser.load(store: store, root: root, people: people)
+        browser.personID = h.id
+        XCTAssertEqual(browser.openQuestions.map(\.taxon.id), [unsure.taxonID!]); XCTAssertEqual(browser.question(unsure.taxonID!)?.kind, .nameMismatch)
+        XCTAssertNil(browser.openQuestions.first?.number)
+        browser.personID = people[1].id; XCTAssertTrue(browser.openQuestions.isEmpty)
+    }
+    /// Each question leads to the page where it is settled.
+    func testAnsweringAQuestionGoesWhereItIsSettled() {
+        var settings: [AtlasSettingsCategory] = []
+        app.answer(.nameMismatch, photoID: nil) { settings.append($0) }
+        XCTAssertEqual(app.selection, .inbox); XCTAssertEqual(app.shownOrganizeSection, .mappings)
+        app.answer(.photoMissing, photoID: UUID()) { settings.append($0) }
+        XCTAssertEqual(app.shownOrganizeSection, .missingWorks); XCTAssertEqual(settings, [])
+        app.answer(.taxonomyChanged, photoID: nil) { settings.append($0) }
+        XCTAssertEqual(settings, [.taxonomy])
     }
     func testScopeFiltersSearchGroupsAndPaginationRemainIndependent() async throws {
         let people = try XCTUnwrap(app.snapshot?.people), store = try await app.workspace.library()
@@ -164,13 +167,13 @@ import NatureAtlasCore
         XCTAssertEqual(browser.filtered.first?.taxon.fields.scientificName, "Vulpes vulpes")
         XCTAssertEqual(browser.filtered.first?.entries.first?.formattedNumber, "No. 0001")
     }
-    func testPreparationBlocksLibrarySwitchAndNavigationCommands() async throws {
-        app.isLifeDexPreparationPresented = true
+    func testBackupSheetBlocksLibrarySwitchAndNavigationCommands() async throws {
+        app.isMaintenancePresented = true
         XCTAssertFalse(app.canActivateLibrary); XCTAssertFalse(app.canChooseLibrary); XCTAssertFalse(app.allowsWorkspaceCommands)
         let original = app.snapshot?.root
         await app.activateWithFamily(root.appendingPathComponent("Other"))
         XCTAssertEqual(app.snapshot?.root, original)
-        app.isLifeDexPreparationPresented = false
+        app.isMaintenancePresented = false
     }
     func testEvidenceLinkOpensTheOwnersOutingAndSwitchesToThem() async throws {
         let people = try XCTUnwrap(app.snapshot?.people)

@@ -18,7 +18,7 @@ struct PhotoTimelineMonth: Identifiable {
     let id: String              // "yyyy-MM"
     let days: [PhotoTimelineDay]
     var count: Int { days.reduce(0) { $0 + $1.photos.count } }
-    var outingCount: Int { days.reduce(0) { $0 + $1.places.count } }
+    var outingCount: Int { days.reduce(0) { $0 + ($1.outings.isEmpty ? $1.places.count : $1.outings.listCount) } }
 }
 
 /// A row of the wall's one flat list: a month's title or a day's section.
@@ -125,31 +125,28 @@ enum PhotoTimeline {
     static let indexDays = 3
 
     static func monthTitle(_ key: String) -> String {
-        guard key.count == 7, let month = Int(key.suffix(2)) else { return "日期不明" }
-        return "\(key.prefix(4))年\(month)月"
+        guard key.count == 7, let month = Int(key.suffix(2)) else { return L("日期不明") }
+        return L("\(key.prefix(4))年\(month)月")
     }
     /// "11月18日": a day without its weekday, for captions where room is short.
     static func shortDayTitle(_ key: String) -> String {
-        guard key.count == 10, let month = Int(key.dropFirst(5).prefix(2)), let day = Int(key.suffix(2)) else { return "日期不明" }
-        return "\(month)月\(day)日"
+        guard key.count == 10, let month = Int(key.dropFirst(5).prefix(2)), let day = Int(key.suffix(2)) else { return L("日期不明") }
+        return L("\(month)月\(day)日")
     }
     static func dayTitle(_ key: String) -> String {
-        guard key.count == 10, let month = Int(key.dropFirst(5).prefix(2)), let day = Int(key.suffix(2)) else { return "日期不明" }
-        return "\(month)月\(day)日" + weekday(key)
+        guard key.count == 10, let month = Int(key.dropFirst(5).prefix(2)), let day = Int(key.suffix(2)) else { return L("日期不明") }
+        return withWeekday(L("\(month)月\(day)日"), key)
     }
     /// "2024年10月3日 · 周四": with the year, for the index that spans years and the inspector. Built from the parts, not
     /// by spacing out 年 月 日 in the short title (which also split 周日 into 周 日).
     static func fullDayTitle(_ key: String) -> String {
         guard key.count == 10, let month = Int(key.dropFirst(5).prefix(2)), let day = Int(key.suffix(2)) else { return dayTitle(key) }
-        return "\(key.prefix(4))年\(month)月\(day)日" + weekday(key)
+        return withWeekday(L("\(key.prefix(4))年\(month)月\(day)日"), key)
     }
-    /// " · 周四", or nothing when the date cannot be read.
-    private static func weekday(_ key: String) -> String {
-        LifeMilestones.day.date(from: key).map { " · " + weekdayFormatter.string(from: $0) } ?? ""
+    private static func withWeekday(_ date: String, _ key: String) -> String {
+        let name = OutingText.weekday(key)
+        return name.isEmpty ? date : OutingText.dated(date, name)
     }
-    private static let weekdayFormatter: DateFormatter = {
-        let f = DateFormatter(); f.calendar = Calendar(identifier: .gregorian); f.locale = Locale(identifier: "zh_CN"); f.dateFormat = "EEE"; return f
-    }()
 }
 
 /// Species names for photos, read when a photo is first hovered and kept for the session.
@@ -161,7 +158,8 @@ enum PhotoTimeline {
         Task {
             guard let detail = try? await model.workspace.library().photoDetail(id: id) else { return }
             let preference = SpeciesNamePreference(rawValue: UserDefaults.standard.string(forKey: SpeciesNamePreference.key) ?? "") ?? .automatic
-            names[id] = detail.taxa.first.map { model.personalLifeDex.names($0.taxon, preference: preference).primary } ?? (detail.isNonBird ? "非鸟类" : "未标物种")
+            let birds = detail.taxa.map { model.personalLifeDex.names($0.taxon, preference: preference).primary }
+            names[id] = !birds.isEmpty ? birds.joined(separator: L("、")) : (detail.isNonBird ? L("非鸟类") : L("未鉴定"))
         }
     }
 }
@@ -170,14 +168,14 @@ enum PhotoTimeline {
 /// read it says only that it is a photo.
 enum PhotoSpokenName {
     static func text(_ photo: Photo, name: String?) -> String {
-        let name = name.flatMap { $0.isEmpty ? nil : $0 } ?? "照片"
-        guard let day = PhotoTimeline.captured(photo)?.prefix(10), day.count == 10 else { return name + "，日期不明" }
-        return name + "，" + OutingText.full(String(day))
+        let name = name.flatMap { $0.isEmpty ? nil : $0 } ?? L("照片")
+        guard let day = PhotoTimeline.captured(photo)?.prefix(10), day.count == 10 else { return name + L("，日期不明") }
+        return name + L("，") + OutingText.full(String(day))
     }
 }
 
 /// One square on the wall: the middle square of the photo as composed (no subject cropping here); under the pointer it lightens, takes a thin white edge and
-/// names the species at its foot; selected, a thick blue ring.
+/// names the species at its lower left, in the tag of every other photo (`AtlasPhotoTag`); selected, a thick blue ring.
 struct PhotoTimelineCell<Menu: View>: View {
     let photo: Photo
     let selected: Bool
@@ -185,12 +183,12 @@ struct PhotoTimelineCell<Menu: View>: View {
     let hover: (Bool) -> Void
     let select: () -> Void
     let open: () -> Void
-    /// A second line under the name on hover (the species page shows the date above and the place here).
-    var detail: String? = nil
     /// Chosen in place (the wall) or opened at a click (the species page): see `AtlasPhotoButtonStyle`.
     var press: AtlasPhotoButtonStyle.Kind = .choose
     /// The species VoiceOver says when the square does not show it (`name` is what it shows under the pointer).
     var spoken: String? = nil
+    /// The name its page keeps on the square, when that is not `name`: cut off, it is said whole as well.
+    var captioned: String? = nil
     @ViewBuilder let menu: () -> Menu
     @State private var hovered = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -206,23 +204,17 @@ struct PhotoTimelineCell<Menu: View>: View {
                     // the square's place, so when the wall relaid itself in the same moment, choosing a photo while the
                     // inspector showed its empty state, the squares under the pointer flew into place.) Each layer
                     // carries its own fade: a fade scoped around the square does not reach into its overlays.
-                    .animation(fade) { $0.brightness(hovered ? 0.05 : 0) }
+                    .animation(fade) { $0.brightness(hovered ? AtlasPhotoLight.brightness : 0) }
                     .overlay(alignment: .bottomLeading) {
                         // Always there, so a name that arrives while the pointer is already on the photo fades in too.
-                        ZStack(alignment: .bottomLeading) {
-                            LinearGradient(colors: [.clear, .black.opacity(0.5)], startPoint: .center, endPoint: .bottom)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(name ?? " ").font(AtlasStyle.Scale.supporting.weight(.semibold)).lineLimit(1)
-                                if let detail { Text(detail).font(AtlasStyle.Scale.supporting).opacity(0.85).lineLimit(1).truncationMode(.tail) }
-                            }
-                            .foregroundStyle(.white).padding(7)
-                        }
+                        AtlasPhotoTag(on: AtlasStyle.Radius.photo) { Text(name ?? " ") }
                         .animation(fade) { $0.opacity(hovered && name != nil ? 1 : 0) }
                         .allowsHitTesting(false)
                     }
+                    .overlay(alignment: .bottomLeading) { if hovered, let name = name ?? captioned { AtlasPhotoTagFullName(name: name) } }
                     .clipShape(.rect(cornerRadius: AtlasStyle.Radius.photo))
                     .overlay {
-                        RoundedRectangle(cornerRadius: AtlasStyle.Radius.photo).strokeBorder(.white.opacity(0.5), lineWidth: 1.5)
+                        RoundedRectangle(cornerRadius: AtlasStyle.Radius.photo).strokeBorder(.white.opacity(AtlasPhotoLight.edge), lineWidth: AtlasPhotoLight.width)
                             .animation(fade) { $0.opacity(hovered && !selected ? 1 : 0) }
                             .allowsHitTesting(false)
                     }
@@ -236,34 +228,31 @@ struct PhotoTimelineCell<Menu: View>: View {
         .aspectRatio(1, contentMode: .fit)
         .onHover { inside in hovered = inside; hover(inside) }
         .contextMenu { menu() }
-        .accessibilityAction(named: "查看大图", open)
+        .accessibilityAction(named: L("查看大图"), open)
         .accessibilityLabel(PhotoSpokenName.text(photo, name: spoken ?? name))
         .accessibilityIdentifier("photo." + photo.id.uuidString)
-        .accessibilityValue(selected ? "已选择" : "未选择")
+        .accessibilityValue(selected ? L("已选择") : L("未选择"))
     }
 }
 
 /// The wall's index on the left, like a chat's message index: one short line per day with photos, newest at the top.
 /// At rest the days on screen are bright. Under the pointer only the line pointed at is bright and clearly longest, three
 /// on each side step down in length, all easing as the pointer moves; a card beside it says the day, place and count,
-/// and a click goes there. With more days than fit, one line per month instead.
+/// and a click goes there. It covers every photo of the wall, read or not; with more days than fit, a line is a month, then a
+/// season (`PhotoIndexEntry`). Lines for years, their length the number of photos, took its place on a long wall for a day:
+/// nothing moved with the pointer, and the user asked for this one back (2026-12-25).
 struct PhotoTimelineTicks: View {
-    struct Entry: Identifiable {
-        let id: String          // the wall item to scroll to
-        let key: String         // day "yyyy-MM-dd" or month "yyyy-MM"
-        let title: String
-        let detail: String
-    }
-    let months: [PhotoTimelineMonth]
+    /// Every day of the wall, its photos read or not.
+    let days: [PhotoIndexDay]
     /// Days whose section is on screen.
     let visible: Set<String>
-    let go: (String) -> Void
+    let go: (PhotoIndexEntry) -> Void
     @State private var hovered: Int?
     /// Where the pointer is on the index, for the tapering swell around it.
     @State private var pointerY: CGFloat?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Proportions: rows about 7 points apart, the whole index at most two fifths of the wall's height (rows
-    /// close up to 4 points before it falls back to one line per month).
+    /// close up to 4 points before a line stands for more than a day).
     private static let row: CGFloat = 7, minimumRow: CGFloat = 4, share: CGFloat = 0.4
     /// Line lengths: all short at rest; pointing, the line under the pointer is clearly longest and
     /// three on each side step down to the rest.
@@ -274,24 +263,9 @@ struct PhotoTimelineTicks: View {
         return distance == 0 ? Self.pointed : distance <= Self.steps.count ? Self.steps[distance - 1] : Self.rest
     }
 
-    private func entries(fitting height: CGFloat) -> [Entry] {
-        let days = months.flatMap(\.days).filter { !$0.id.isEmpty }
-        if CGFloat(days.count) * Self.minimumRow <= height {
-            return days.map { day in
-                Entry(id: "day-" + day.id, key: day.id, title: PhotoTimeline.fullDayTitle(day.id) + (day.places.isEmpty ? "" : " · " + day.places.joined(separator: " · ")),
-                      detail: "\(day.photos.count) 张")
-            }
-        }
-        return months.filter { !$0.id.isEmpty }.map { month in
-            Entry(id: PhotoWallItem.monthID(month.id), key: month.id, title: PhotoTimeline.monthTitle(month.id),
-                  detail: "\(month.count) 张" + (month.outingCount > 0 ? " · \(month.outingCount) 次出行" : ""))
-        }
-    }
-    private func lit(_ entry: Entry) -> Bool { entry.key.count == 10 ? visible.contains(entry.key) : visible.contains { $0.hasPrefix(entry.key) } }
-
     var body: some View {
         GeometryReader { proxy in
-            let entries = entries(fitting: proxy.size.height * Self.share)
+            let entries = PhotoIndexEntry.fitting(days, room: Int(proxy.size.height * Self.share / Self.minimumRow))
             let row = min(Self.row, proxy.size.height * Self.share / CGFloat(max(1, entries.count)))
             let top = (proxy.size.height - row * CGFloat(entries.count)) / 2
             ZStack(alignment: .topLeading) {
@@ -300,7 +274,7 @@ struct PhotoTimelineTicks: View {
                         // At rest the days on screen are bright; pointing, only the line pointed at is, and its
                         // neighbours lengthen and lighten a little.
                         let near = hovered.map { abs(index - $0) <= Self.steps.count } ?? false
-                        let on = hovered.map { $0 == index } ?? lit(entry)
+                        let on = hovered.map { $0 == index } ?? entry.holds(visible)
                         Capsule().fill(AtlasStyle.Palette.ink.opacity(on ? 1 : near ? 0.45 : 0.28))
                             .frame(width: length(index), height: 2)
                             .frame(width: 24, height: row, alignment: .leading)
@@ -336,9 +310,9 @@ struct PhotoTimelineTicks: View {
                 hovered = entries.indices.contains(index) ? index : nil
                 pointerY = hovered == nil ? nil : location.y
             }
-            .onTapGesture { if let hovered, entries.indices.contains(hovered) { go(entries[hovered].id) } }
+            .onTapGesture { if let hovered, entries.indices.contains(hovered) { go(entries[hovered]) } }
         }
-        .accessibilityElement().accessibilityLabel("出行索引").accessibilityIdentifier("photos.index")
+        .accessibilityElement().accessibilityLabel(L("出行索引")).accessibilityIdentifier("photos.index")
     }
 }
 

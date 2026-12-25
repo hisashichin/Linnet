@@ -1,0 +1,15 @@
+name: An idea
+description: Something Linnet could do, or do better · 要望 · 建议
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What would you like to do?
+      description: The situation helps more than the solution. English, Japanese or Chinese. · 日本語でもどうぞ · 可以用中文
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: How do you do it now?

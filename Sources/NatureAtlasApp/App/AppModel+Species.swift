@@ -4,7 +4,11 @@ import SwiftUI
 struct PhotoEditorSelection: Identifiable {
     let id = UUID()
     let details: [PhotoDetail]
-    var initialObservations: [Observation] = []
+    /// Opened from 待核对 to settle when the photo was taken: that is all the window shows at first, and saving the time
+    /// already there confirms it.
+    var correctsCapture = false
+    /// The original each photo was made from, where it is known: its time is the one to put right, and the photo's follows.
+    var originals: [UUID: OriginalPhoto] = [:]
 }
 
 extension AppModel {
@@ -34,27 +38,55 @@ extension AppModel {
         activeSelectedPhotoID = activeSelectedPhotoIDs.contains(id) ? id : activePhotos.first(where: { activeSelectedPhotoIDs.contains($0.id) })?.id
     }
 
-    func editSelectedPhotos(ids: Set<UUID>? = nil) async {
+    func editSelectedPhotos(ids: Set<UUID>? = nil, correctsCapture: Bool = false) async {
         guard !isBusy, !activePhotoSelectionIsUpdating else { return }
         let targets = ids ?? activeSelectedPhotoIDs
-        guard !targets.isEmpty, targets.count <= 500 else { photoError = "每批请选择 1–500 张照片。"; return }
+        guard !targets.isEmpty, targets.count <= 500 else { photoError = L("每批请选择 1–500 张照片。"); return }
         isEditingArchive = true; defer { isEditingArchive = false }
         do {
             let store = try await workspace.library()
             var details: [PhotoDetail] = []
             for id in targets.sorted(by: { $0.uuidString < $1.uuidString }) { details.append(try await store.photoDetail(id: id)) }
-            mappingTaxa = try await store.taxa(limit: 10_000)
-            photoEditorSelection = PhotoEditorSelection(details: details)
+            var originals: [UUID: OriginalPhoto] = [:]
+            for (person, theirs) in Dictionary(grouping: details.map(\.photo), by: \.fields.photographerPersonID) {
+                guard let person else { continue }
+                originals.merge(try await store.originals(of: Set(theirs.map(\.id)), among: outingsModel.knownOriginals(person, in: self), personID: person)) { a, _ in a }
+            }
+            photoEditorSelection = PhotoEditorSelection(details: details, correctsCapture: correctsCapture, originals: originals)
         } catch { photoError = describe(error) }
     }
 
     func savePhotoEdit(_ selection: PhotoEditorSelection, edit: PhotoEdit) async throws {
         guard !isBusy else { throw AtlasDataError.operationInProgress }
         isEditingArchive = true
-        do { _ = try await workspace.library().editPhotos(selection.details.map(\.editToken), edit: edit) }
-        catch { isEditingArchive = false; throw error }
+        var retimed = Set<UUID>()
+        do {
+            let library = try await workspace.library()
+            // One time for a shot: said of the original, it is the finished photo's too. What the file says already is only
+            // confirmed, on the photo itself.
+            let time: String?? = if case .set(let value) = edit.correctedCaptureLocal { .some(value) } else { nil }
+            let onOriginals = selection.details.filter { detail in time.map { time in selection.originals[detail.photo.id] != nil && (time == nil || time != detail.photo.fields.captureLocal) } ?? false }
+            let moved = Set(onOriginals.map(\.photo.id)), others = selection.details.filter { !moved.contains($0.photo.id) }
+            var rest = edit
+            // Back to the file's time: one given to the photo alone goes as well.
+            if time != .some(nil) { rest.correctedCaptureLocal = .unchanged; rest.correctedOffsetMinutes = .unchanged }
+            if !onOriginals.isEmpty, !rest.isEmpty { _ = try await library.editPhotos(onOriginals.map(\.editToken), edit: rest) }
+            if !others.isEmpty { _ = try await library.editPhotos(others.map(\.editToken), edit: edit) }
+            let zone: Int64? = if case .set(let value) = edit.correctedOffsetMinutes { value } else { nil }
+            for (person, theirs) in Dictionary(grouping: onOriginals, by: \.photo.fields.photographerPersonID) {
+                guard let person, let time else { continue }
+                let said = try await library.originalPlaces(personID: person)
+                let undo = try await library.setOriginalPlaces(theirs.map { detail in
+                    let original = selection.originals[detail.photo.id]!
+                    return (original, OriginalPlaceNote(capturedAt: time, outing: said[OriginalNoteKey(original)]?.outing, offset: zone == detail.photo.fields.utcOffsetMinutes ? nil : zone))
+                }, personID: person)
+                if undo.changesTimes { retimed.insert(person) }
+            }
+        } catch { isEditingArchive = false; throw error }
         isEditingArchive = false; photoError = nil
-        await refresh()
+        for person in retimed where await outingsModel.writeCaptureTimes(person, in: self) { OutingsModel.tellLightroom() }
+        await refreshViewer()
+        if retimed.isEmpty { await refresh() } else { await outingsModel.placesChanged(self, works: true) }
     }
 
     func scheduleSpecies() {
@@ -126,7 +158,24 @@ extension AppModel {
             let store = try await workspace.library()
             let detail = try await store.speciesDetail(taxonID: taxonID, personID: selectedPersonID)
             try await setCover(detail, photoID: photoID)
+            // Said last, it stands over what was chosen in 封面和裁切 before; that window then starts with it.
+            if let person = selectedPersonID { try await store.setSpeciesCoverChoice(CoverChoice(picture: .work(photoID), crop: nil), personID: person, taxonID: taxonID) }
             if let snapshot { await personalLifeDex.load(store: store, root: snapshot.root, people: snapshot.people) }
+        } catch { photoError = describe(error) }
+    }
+
+    /// 封面和裁切 of a species, saved: the picture and its cut, or nil for the app's own choice.
+    func saveSpeciesCover(taxonID: UUID, personID: UUID, _ choice: CoverChoice?) async {
+        do {
+            let store = try await workspace.library()
+            // A finished photo is marked as the cover, as 设为物种封面 does. Going back takes the mark off this member's photo,
+            // not off another's.
+            var marks: UUID?? = nil
+            if case .work(let id)? = choice?.picture { marks = .some(id) }
+            else if choice == nil, let marked = try await store.markedSpeciesCover(taxonID: taxonID), personalLifeDex.cards.first(where: { $0.id == taxonID }).map({ personalLifeDex.holds(marked, $0, person: personID) }) == true { marks = .some(nil) }
+            if let marks { try await setCover(try await store.speciesDetail(taxonID: taxonID, personID: personID), photoID: marks) }
+            try await store.setSpeciesCoverChoice(choice, personID: personID, taxonID: taxonID)
+            await personalLifeDex.refreshOriginalCovers(store: store)
         } catch { photoError = describe(error) }
     }
 

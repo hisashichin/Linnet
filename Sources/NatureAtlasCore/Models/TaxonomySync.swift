@@ -13,14 +13,14 @@ public enum TaxonomySyncError: Error, LocalizedError, Sendable {
     case invalidResponse(String), offline, http(Int), throttled, stalePreview, unsupportedVersion, unsafeIdentity, backupRequired
     public var errorDescription: String? {
         switch self {
-        case .invalidResponse(let reason): "分类资料无效：" + reason
-        case .offline: "当前使用离线资料；缺少的资料将在联网后重试。"
-        case .http(let status): "分类服务暂不可用（HTTP \(status)），原始记录已保留。"
-        case .throttled: "分类服务请求较多，已停止本轮请求；请稍后重试。"
-        case .stalePreview: "分类、证据或名称偏好已变化，请重新检查更新。"
-        case .unsupportedVersion: "没有该分类版本的可靠参考资料；保留原分类并等待核对。"
-        case .unsafeIdentity: "物种身份存在冲突，不能自动更改。"
-        case .backupRequired: "完整备份未完成，分类资料没有应用。"
+        case .invalidResponse(let reason): L("返回的资料无法识别：") + reason
+        case .offline: L("已设为离线使用，缺少的资料未取得。")
+        case .http(let status): L("服务暂不可用（HTTP \(status)），请稍后重试。")
+        case .throttled: L("请求过于频繁，请稍后重试。")
+        case .stalePreview: L("资料库已有变更，请重新检查更新。")
+        case .unsupportedVersion: L("缺少相应版本的分类表，保留原分类。")
+        case .unsafeIdentity: L("与资料库中的物种不一致，未作更改。")
+        case .backupRequired: L("自动备份未完成，未作更新。")
         }
     }
 }
@@ -96,7 +96,7 @@ public struct TaxonomySyncCandidate: Codable, Equatable, Sendable {
 public enum TaxonomyDifferenceKind: String, Codable, Sendable {
     case names, lineage, unchanged, newSpecies, synonym, identityConflict, nonSpecies, auxiliary, unresolved
     public var title: String {
-        switch self { case .names: "名称补充"; case .lineage: "分类资料更新"; case .unchanged: "没有变化"; case .newSpecies: "可靠来源匹配"; case .synonym: "同义名／接受名待审核"; case .identityConflict: "物种概念冲突"; case .nonSpecies: "未明确到物种"; case .auxiliary: "辅助核对"; case .unresolved: "身份待核对" }
+        switch self { case .names: L("名称更新"); case .lineage: L("分类更新"); case .unchanged: L("没有变化"); case .newSpecies: L("新对应"); case .synonym: L("学名待核对"); case .identityConflict: L("分类有冲突"); case .nonSpecies: L("未确定到种"); case .auxiliary: L("仅供参考"); case .unresolved: L("待核对") }
     }
 }
 

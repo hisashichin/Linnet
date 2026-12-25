@@ -29,39 +29,6 @@ final class LifeDexReviewTests: XCTestCase, @unchecked Sendable {
         XCTAssertTrue(try db.query("SELECT * FROM lifedex_events").isEmpty)
     }
 
-    func testObserverCorrectionKeepsOriginalRecordAndNumberHistory() async throws {
-        let f = try await LifeDexReviewFixture(); defer { f.temp.remove() }
-        let original = try await f.observe()
-        var record = try await f.store.lifeDexReviewRecords(personIDs: f.people.map(\.id))[0]
-        _ = try await f.store.assessLifeDexEvidence([record.selection], disposition: .verified, reason: "Isolated initial proof")
-        let initial = try await f.store.previewPersonalLifeDex(personIDs: f.people.map(\.id))
-        _ = try await f.store.applyPersonalLifeDex(previewID: initial.id)
-        try await f.store.correctLifeDexOwnership(record.selection, personIDs: [f.people[1].id], expectedFingerprint: record.sourceFingerprint, reason: "Explicit owner correction")
-        let observations = try await f.store.observations(); XCTAssertEqual(observations, [original])
-        let first = try await f.store.personalLifeDex(personID: f.people[0].id)
-        XCTAssertEqual(first.entries[0].permanentNumber, 1); XCTAssertFalse(first.entries[0].state.observed)
-        let second = try await f.store.personalLifeDex(personID: f.people[1].id); XCTAssertEqual(second.total, 0)
-        record = try await f.store.lifeDexReviewRecords(personIDs: f.people.map(\.id))[0]
-        XCTAssertEqual(record.owners.map(\.id), [f.people[1].id]); XCTAssertTrue(record.issues.contains { $0.reason == "evidence_changed_since_review" })
-        _ = try await f.store.assessLifeDexEvidence([record.selection], disposition: .verified, reason: "Rechecked new owner", expectedFingerprints: [record.id: record.sourceFingerprint])
-        let next = try await f.store.previewPersonalLifeDex(personIDs: f.people.map(\.id)); _ = try await f.store.applyPersonalLifeDex(previewID: next.id)
-        let approved = try await f.store.personalLifeDex(personID: f.people[1].id)
-        XCTAssertEqual(approved.entries[0].permanentNumber, 1)
-        let db = try f.db(); defer { try? db.close() }
-        XCTAssertEqual(try db.query("SELECT * FROM observation_observers WHERE observation_id=?", [.text(original.id.uuidString)]).count, 2)
-        XCTAssertEqual(try db.query("SELECT * FROM lifedex_events WHERE json_extract(payload_json,'$.operation')='ownershipCorrection'").count, 1)
-    }
-
-    func testOwnershipCorrectionRejectsStaleTokensAndUnknownPeople() async throws {
-        let f = try await LifeDexReviewFixture(); defer { f.temp.remove() }
-        _ = try await f.observe(); let record = try await f.store.lifeDexReviewRecords(personIDs: f.people.map(\.id))[0]
-        do { try await f.store.correctLifeDexOwnership(record.selection, personIDs: [UUID()], expectedFingerprint: record.sourceFingerprint, reason: "Isolated invalid selection"); XCTFail() } catch LifeDexError.invalidScope { }
-        try await f.store.correctLifeDexOwnership(record.selection, personIDs: [f.people[1].id], expectedFingerprint: record.sourceFingerprint, reason: "Explicit owner")
-        do { try await f.store.correctLifeDexOwnership(record.selection, personIDs: [f.people[0].id], expectedFingerprint: record.sourceFingerprint, reason: "Stale correction"); XCTFail() } catch LifeDexError.stalePreview { }
-        let latest = try await f.store.lifeDexReviewRecords(personIDs: f.people.map(\.id))[0]
-        XCTAssertEqual(latest.owners.map(\.id), [f.people[1].id])
-    }
-
     func testDatesAndDemoIdentityAreVisibleBeforeProvenanceApproval() async throws {
         let f = try await LifeDexReviewFixture(); defer { f.temp.remove() }
         let account = try await f.store.createSourceAccount(SourceAccountFields(personID: f.people[0].id, source: .ebird, username: "isolated"))
@@ -76,39 +43,6 @@ final class LifeDexReviewTests: XCTestCase, @unchecked Sendable {
         let test = try await f.store.createObservation(o, observerIDs: [f.people[0].id])
         let all = try await f.store.lifeDexReviewRecords(personIDs: f.people.map(\.id))
         XCTAssertFalse(try XCTUnwrap(all.first { $0.selection.recordID == test.id }).canConfirmProvenance)
-    }
-
-    func testPhotoOwnershipCorrectionPreservesBytesLinksAndRequiresFreshApproval() async throws {
-        let f = try await LifeDexReviewFixture(); defer { f.temp.remove() }
-        let source = f.temp.url.appendingPathComponent("Source/photo.jpg")
-        try JPEGFixture.write(source, date: "2020:01:02 03:04:05")
-        var draft = JPEGImportDraft(source: try JPEGInspector.inspect(source)); draft.photographerID = f.people[0].id
-        _ = try await f.store.importJPEGs([draft])
-        let importedPhotos = try await f.store.readyPhotos()
-        let photo = try XCTUnwrap(importedPhotos.first)
-        _ = try await f.store.associatePhotoWithTaxon(PhotoTaxonFields(photoID: photo.id, taxonID: f.taxon.id, status: .confirmed))
-        var records = try await f.store.lifeDexReviewRecords(personIDs: f.people.map(\.id))
-        var record = try XCTUnwrap(records.first)
-        _ = try await f.store.assessLifeDexEvidence([record.selection], disposition: .verified, reason: "Isolated photographic evidence")
-        let initial = try await f.store.previewPersonalLifeDex(personIDs: f.people.map(\.id))
-        _ = try await f.store.applyPersonalLifeDex(previewID: initial.id)
-        try await f.store.correctLifeDexOwnership(record.selection, personIDs: [f.people[1].id], expectedFingerprint: record.sourceFingerprint, reason: "Isolated photographer correction")
-        let corrected = try await f.store.photoDetail(id: photo.id).photo
-        var expected = photo.fields; expected.photographerPersonID = f.people[1].id
-        // Association also confirms the photograph's identification; ownership changes only its person.
-        expected.identificationStatus = corrected.fields.identificationStatus
-        XCTAssertEqual(corrected.fields, expected)
-        XCTAssertEqual(try Data(contentsOf: source), try Data(contentsOf: f.temp.url.appendingPathComponent(photo.fields.relativePath)))
-        records = try await f.store.lifeDexReviewRecords(personIDs: f.people.map(\.id))
-        record = try XCTUnwrap(records.first)
-        XCTAssertTrue(record.issues.contains { $0.reason == "evidence_changed_since_review" })
-        _ = try await f.store.assessLifeDexEvidence([record.selection], disposition: .verified, reason: "Explicit new photographer proof", expectedFingerprints: [record.id: record.sourceFingerprint])
-        let preview = try await f.store.previewPersonalLifeDex(personIDs: f.people.map(\.id)); _ = try await f.store.applyPersonalLifeDex(previewID: preview.id)
-        let second = try await f.store.personalLifeDex(personID: f.people[1].id)
-        XCTAssertEqual(second.entries.first?.formattedNumber, "No. 0001"); XCTAssertTrue(second.entries[0].state.photographed); XCTAssertFalse(second.entries[0].state.observed)
-        let db = try f.db(); defer { try? db.close() }
-        XCTAssertEqual(try db.query("SELECT * FROM photo_taxa").count, 1)
-        XCTAssertTrue(try db.query("SELECT * FROM observations").isEmpty); XCTAssertTrue(try db.query("SELECT * FROM checklists").isEmpty)
     }
 
     func testConceptFreezeIsVisibleToReviewAndCannotBeApprovedAway() async throws {

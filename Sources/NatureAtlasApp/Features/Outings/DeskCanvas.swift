@@ -9,6 +9,8 @@ import SwiftUI
     @Published private(set) var mode = Mode.bird
     private var region: CGRect?
     private var shownPhoto: String?
+    /// A click on the photo: the desk takes the keyboard back from the search field.
+    var pressed: (() -> Void)?
     /// A view belongs to the photo that is on screen, not to one still loading.
     func isShowing(_ photo: String) -> Bool { shownPhoto == photo }
     var hasRegion: Bool { region != nil }
@@ -118,7 +120,7 @@ struct DeskCanvasView: NSViewRepresentable {
             if event.hasPreciseScrollingDeltas, !event.modifierFlags.contains(.command) { canvas.pan(by: CGSize(width: event.scrollingDeltaX, height: event.scrollingDeltaY)) }
             else if event.scrollingDeltaY != 0 { canvas.zoom(by: exp(max(-4, min(4, event.scrollingDeltaY)) * (event.hasPreciseScrollingDeltas ? 0.02 : 0.12)), at: point(event)) }
         }
-        override func mouseDown(with event: NSEvent) { if event.clickCount == 2 { jump(event) } }
+        override func mouseDown(with event: NSEvent) { canvas.pressed?(); if event.clickCount == 2 { jump(event) } }
         override func mouseDragged(with event: NSEvent) {
             if !dragged { dragged = true; NSCursor.closedHand.push() }
             canvas.pan(by: CGSize(width: event.deltaX, height: event.deltaY))

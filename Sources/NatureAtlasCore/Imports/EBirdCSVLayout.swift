@@ -21,9 +21,9 @@ enum EBirdCSVLayout {
 
     /// The first thing in a row that is not MyEBirdData's, or nil when the row fits.
     private static func misfit(_ values: [String]) -> String? {
-        if values.count < shortest || values.count > headers.count { return "列数" }
+        if values.count < shortest || values.count > headers.count { return L("列数") }
         for shape in shapes where shape.column < values.count {
-            if values[shape.column].trimmingCharacters(in: .whitespaces).range(of: shape.pattern, options: .regularExpression) == nil { return "“" + shape.title + "”" }
+            if values[shape.column].trimmingCharacters(in: .whitespaces).range(of: shape.pattern, options: .regularExpression) == nil { return L("“\(L(text: shape.title))”") }
         }
         return nil
     }
@@ -43,7 +43,7 @@ enum EBirdCSVLayout {
                 return checklists * 2 > rows.count ? .failure(.unfamiliarLayout(line: row.line, reason)) : nil
             }
         }
-        if !headless, named(table.headers) > headers.count { return .failure(.unfamiliarLayout(line: table.headerLine, "列数")) }
+        if !headless, named(table.headers) > headers.count { return .failure(.unfamiliarLayout(line: table.headerLine, L("列数"))) }
         return .success(CSVTable(headers: headers, rows: rows, encoding: table.encoding, headerLine: table.headerLine))
     }
 }

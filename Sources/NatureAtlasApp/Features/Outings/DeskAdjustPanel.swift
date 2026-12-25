@@ -1,3 +1,4 @@
+import NatureAtlasCore
 import SwiftUI
 
 /// Lightroom's basic panel, reduced to what helps see a bird: exposure, highlights for a white one and shadows for a dark
@@ -10,23 +11,23 @@ struct DeskAdjustPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                Text("调整画面").font(AtlasStyle.Scale.body.weight(.semibold)).foregroundStyle(AtlasStyle.Palette.ink)
+                Text(L("调整画面")).font(AtlasStyle.Scale.body.weight(.semibold)).foregroundStyle(AtlasStyle.Palette.ink)
                 Spacer(minLength: 8)
-                Button("自动", action: automatic)
-                    .buttonStyle(AtlasTintedButtonStyle(tint: AtlasStyle.Palette.ink, symbol: "wand.and.stars", height: 24)).accessibilityIdentifier("desk.adjust.auto")
-                Button("还原") { adjustment = DeskAdjustment() }
-                    .buttonStyle(AtlasTintedButtonStyle(tint: AtlasStyle.Palette.ink, symbol: "arrow.uturn.backward", height: 24))
+                Button(L("自动"), action: automatic)
+                    .buttonStyle(AtlasTintedButtonStyle(symbol: "wand.and.stars", height: 24)).accessibilityIdentifier("desk.adjust.auto")
+                Button(L("还原")) { adjustment = DeskAdjustment() }
+                    .buttonStyle(AtlasTintedButtonStyle(symbol: "arrow.counterclockwise", height: 24))
                     .disabled(adjustment.isNeutral).accessibilityIdentifier("desk.adjust.reset")
             }
             .padding(.bottom, 10)
-            DeskSlider(title: "曝光", value: $adjustment.exposure, range: 5, step: 0.05) { $0 == 0 ? "0" : String(format: "%+.2f", $0) }
-            DeskSlider(title: "高光", value: $adjustment.highlights)
-            DeskSlider(title: "阴影", value: $adjustment.shadows)
+            DeskSlider(title: L("曝光"), value: $adjustment.exposure, range: 5, step: 0.05) { $0 == 0 ? "0" : String(format: "%+.2f", $0) }
+            DeskSlider(title: L("高光"), value: $adjustment.highlights)
+            DeskSlider(title: L("阴影"), value: $adjustment.shadows)
             if burstCount > 1 {
-                Button("用于整组", action: applyToBurst)
-                    .buttonStyle(AtlasTintedButtonStyle(tint: AtlasStyle.Palette.ink, symbol: "square.stack", height: 22))
+                Button(L("用于整组"), action: applyToBurst)
+                    .buttonStyle(AtlasTintedButtonStyle(symbol: "square.stack", height: 22))
                     .frame(maxWidth: .infinity, alignment: .trailing).padding(.top, 8)
-                    .atlasTooltip("将此照片的调整应用到本组 \(burstCount) 张").accessibilityIdentifier("desk.adjust.burst")
+                    .accessibilityIdentifier("desk.adjust.burst")
             }
         }
         .padding(16).frame(width: 320)

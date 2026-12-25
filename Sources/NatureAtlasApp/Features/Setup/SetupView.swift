@@ -48,9 +48,9 @@ struct SetupView: View {
             SetupWelcomePage(opening: model.opening) { icon in
                 icon.onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { iconCenter = CGPoint(x: $0.midX, y: $0.midY) }
             }
-        case .members: SetupPage(title: "名字和照片文件夹", subtitle: "资料只保存在这台 Mac 上，无需注册账号") { SetupMembersPage(setup: setup) }
-        case .display: SetupPage(title: "外观和物种名称", subtitle: "以后可在设置中更改") { SetupDisplayPage() }
-        case .ebird: SetupPage(title: "导入 eBird 清单", subtitle: "出行和图鉴以 eBird 观鸟记录为基础") { SetupEBirdPage(setup: setup) }
+        case .members: SetupPage(title: L("名字和照片文件夹"), subtitle: L("资料仅保存在此 Mac 上，无需注册账号")) { SetupMembersPage(setup: setup) }
+        case .display: SetupPage(title: L("外观和物种名称"), subtitle: L("以后可在设置中更改")) { SetupDisplayPage() }
+        case .ebird: SetupPage(title: L("导入 eBird 清单"), subtitle: L("出行和图鉴以 eBird 观鸟记录为基础")) { SetupEBirdPage(setup: setup) }
         }
     }
 }
@@ -123,12 +123,12 @@ private struct SetupFooter: View {
                         Circle().fill(index == setup.step.rawValue ? AtlasStyle.Palette.blue : AtlasStyle.Palette.ink.opacity(0.18)).frame(width: 6, height: 6)
                     }
                 }
-                .accessibilityElement().accessibilityLabel("第 \(setup.step.rawValue) 步，共 \(SetupModel.Step.allCases.count - 1) 步")
+                .accessibilityElement().accessibilityLabel(L("第 \(setup.step.rawValue) 步，共 \(SetupModel.Step.allCases.count - 1) 步"))
             }
             HStack(spacing: 8) {
                 // Once the members are written the earlier pages have nothing more to change.
                 if setup.step == .welcome { SetupLanguageMenu() }
-                else if !setup.membersSaved { button("上一步", primary: false) { setup.back() }.accessibilityIdentifier("setup.back") }
+                else if !setup.membersSaved { button(L("上一步"), primary: false) { setup.back() }.accessibilityIdentifier("setup.back") }
                 Spacer(minLength: 0)
                 trailing
             }
@@ -138,55 +138,53 @@ private struct SetupFooter: View {
         switch setup.step {
         case .welcome:
             Button { Task { await model.chooseExistingLibrary() } } label: {
-                Text("打开已有资料库…").font(AtlasStyle.Scale.body.weight(.medium)).foregroundStyle(AtlasStyle.Palette.soft).frame(height: 20)
+                Text(L("打开已有资料库…")).font(AtlasStyle.Scale.body.weight(.medium)).foregroundStyle(AtlasStyle.Palette.soft).frame(height: 20)
             }
             .buttonStyle(AtlasButtonStyle(kind: .row, horizontalInset: 10)).disabled(!model.canChooseLibrary).accessibilityIdentifier("setup.open")
-            button("开始设置") { setup.advance() }.keyboardShortcut(.defaultAction).accessibilityIdentifier("setup.start")
+            button(L("开始设置")) { setup.advance() }.keyboardShortcut(.defaultAction).accessibilityIdentifier("setup.start")
         case .members, .display:
-            button("继续") { setup.advance() }.keyboardShortcut(.defaultAction).accessibilityIdentifier("setup.next")
+            button(L("继续")) { setup.advance() }.keyboardShortcut(.defaultAction).accessibilityIdentifier("setup.next")
         case .ebird:
             if setup.hasDownload {
                 // After an import that failed, leaving it for later is the other way on.
-                if setup.failure != nil { button("稍后导入", primary: false) { Task { await setup.finish(model, importing: false) } } }
-                button(setup.working ? importing : setup.failure != nil ? "重试" : "导入并完成") { Task { await setup.finish(model, importing: true) } }
+                if setup.failure != nil { button(L("稍后导入"), primary: false) { Task { await setup.finish(model, importing: false) } } }
+                button(setup.working ? importing : setup.failure != nil ? L("重试") : L("导入并完成")) { Task { await setup.finish(model, importing: true) } }
                     .keyboardShortcut(.defaultAction).accessibilityIdentifier("setup.import")
             } else {
-                button(setup.working ? "正在完成…" : "稍后导入", primary: false) { Task { await setup.finish(model, importing: false) } }.accessibilityIdentifier("setup.later")
+                button(setup.working ? L("正在完成…") : L("稍后导入"), primary: false) { Task { await setup.finish(model, importing: false) } }.accessibilityIdentifier("setup.later")
             }
         }
     }
-    private var importing: String { setup.progress.map { "正在导入 \($0.completed.formatted(.number.grouping(.never))) / \($0.total.formatted(.number.grouping(.never)))" } ?? "正在导入…" }
+    private var importing: String { setup.progress.map { L("正在导入 \($0.completed.grouped) / \($0.total.grouped)") } ?? L("正在导入…") }
     private func button(_ title: String, primary: Bool = true, action: @escaping () -> Void) -> some View {
         Button(action: action) { Text(title).font(AtlasStyle.Scale.body.weight(.semibold)).monospacedDigit().frame(minWidth: 64) }
             .buttonStyle(AtlasButtonStyle(kind: primary ? .primary : .secondary, horizontalInset: 12))
     }
 }
 
-/// The interface's language: 简体中文 for now, the other two listed as coming, as 设置 lists them.
+/// The interface's language, opening in the Mac's own.
 private struct SetupLanguageMenu: View {
+    @EnvironmentObject private var model: AppModel
     @State private var open = false
     var body: some View {
         Button { open.toggle() } label: {
             HStack(spacing: 6) {
-                AtlasIcon(symbol: "globe", size: 14)
-                Text("简体中文").font(AtlasStyle.Scale.body.weight(.medium))
+                AtlasIcon(symbol: "globe", size: 15)
+                Text(model.language.title).font(AtlasStyle.Scale.body.weight(.medium))
                 AtlasIcon(symbol: "chevron.down", size: 10).opacity(0.5)
             }
         }
         .buttonStyle(AtlasButtonStyle(kind: .secondary, horizontalInset: 12))
         .atlasFloatingMenu(isPresented: $open, width: 200) {
             VStack(spacing: 0) {
-                AtlasMenuRow(title: "简体中文", selected: true, action: { open = false }, leading: { EmptyView() }, trailing: { EmptyView() })
-                ForEach(["日本語", "English"], id: \.self) { language in
-                    AtlasMenuRow(title: language, secondary: true, action: {}, leading: { EmptyView() }, trailing: {
-                        Text("尚在准备").font(AtlasStyle.Scale.label).foregroundStyle(AtlasStyle.Palette.faint)
-                    })
-                    .disabled(true)
+                ForEach(InterfaceLanguage.allCases, id: \.self) { language in
+                    AtlasMenuRow(title: language.title, selected: language == model.language, action: { open = false; model.language = language }, leading: { EmptyView() }, trailing: { EmptyView() })
+                        .accessibilityIdentifier("setup.language." + language.rawValue)
                 }
             }
             .padding(AtlasPopoverStyle.inset)
         }
-        .accessibilityLabel("界面语言，简体中文").accessibilityIdentifier("setup.language")
+        .accessibilityLabel(L("界面语言，\(model.language.title)")).accessibilityIdentifier("setup.language")
     }
 }
 
@@ -202,17 +200,17 @@ private struct SetupWelcomePage<Icon: View>: View {
             placed(OpeningIcon(opening: opening))
             VStack(spacing: 0) {
                 Text("Linnet").font(AtlasStyle.Scale.pageTitle).padding(.top, 16).accessibilityAddTraits(.isHeader)
-                Text("按每次出行，整理观鸟记录和照片").font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.soft).padding(.top, 8)
+                Text(L("按每次出行，整理观鸟记录和照片")).font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.soft).padding(.top, 8)
             }
             .openingPart(after: 0)
             HStack(alignment: .top, spacing: 14) {
-                part("eBird 清单", "每份清单是一次出行", after: 0.08) {
+                part(L("eBird 清单"), L("每份清单是一次出行"), after: 0.08) {
                     ChecklistPicture(place: Text(sample.place), day: sample.day, birds: zip(sample.birds, SampleChecklist.counts).map { (Text($0), String($1)) })
                 }
                 arrow.openingPart(after: 0.16, rise: 0)
-                part("原片", "归入当次出行，识别鸟种、挑选照片", after: 0.18) { HeronPicture(kind: .original, marked: true) }
+                part(L("原片"), L("归入当次出行，识别鸟种、挑选照片"), after: 0.18) { HeronPicture(kind: .original, marked: true) }
                 arrow.openingPart(after: 0.26, rise: 0)
-                part("成片", "后期导出的照片，归入作品和图鉴", after: 0.28) { HeronPicture(kind: .work) }
+                part(L("成片"), L("后期导出的照片，归入照片页和图鉴"), after: 0.28) { HeronPicture(kind: .work) }
             }
             .frame(width: 700).padding(.top, 32)
         }
@@ -220,7 +218,7 @@ private struct SetupWelcomePage<Icon: View>: View {
     }
     private var pictureHeight: CGFloat { 128 }
     private var arrow: some View {
-        AtlasIcon(symbol: "arrow.right", size: 16).foregroundStyle(AtlasStyle.Palette.faint).frame(height: pictureHeight)
+        AtlasIcon(symbol: "arrow.right", size: 15).foregroundStyle(AtlasStyle.Palette.faint).frame(height: pictureHeight)
     }
     private func part(_ title: String, _ line: String, after delay: Double, @ViewBuilder picture: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -246,9 +244,9 @@ private struct SetupMembersPage: View {
                 ForEach(setup.members) { card($0) }
             }
             HStack(spacing: 10) {
-                Button { setup.add(); focus = setup.members.last.map { .name($0.id) } } label: { SettingsIconLabel(title: "添加成员", symbol: "plus") }
+                Button { setup.add(); focus = setup.members.last.map { .name($0.id) } } label: { SettingsIconLabel(title: L("添加成员"), symbol: "plus") }
                     .buttonStyle(SettingsButtonStyle()).accessibilityIdentifier("setup.member.add")
-                Text("家人共用时，记录和照片各自分开").font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
+                Text(L("家人共用时，记录和照片各自分开")).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
             }
             .padding(.top, 12)
         }
@@ -264,17 +262,18 @@ private struct SetupMembersPage: View {
     private struct Picking: Identifiable { let id: UUID; let name: String; let code: String }
 
     /// Every member's card is the same: who they are, then the two folders, each with its picture and what goes into it.
+    private func problem(_ member: SetupModel.Member) -> String? { setup.problem?.member == member.id ? setup.problem?.text : nil }
     private func card(_ member: SetupModel.Member) -> some View {
         SetupCard {
             HStack(spacing: 12) {
                 SetupAvatar(id: member.id, code: setup.codes[member.id] ?? "", picture: member.picture, size: 34)
-                TextField("名字", text: Binding(get: { member.name }, set: { value in if value != member.name { setup.update(member.id) { $0.name = value }; setup.problem = nil } }))
+                TextField(L("名字"), text: Binding(get: { member.name }, set: { value in if value != member.name { setup.update(member.id) { $0.name = value }; setup.problem = nil } }))
                     .textFieldStyle(.plain).font(AtlasStyle.Scale.body).focused($focus, equals: .name(member.id)).onSubmit { setup.advance() }
                     .padding(.horizontal, 10).frame(width: 200, height: 28)
                     .background(AtlasStyle.Palette.ink.opacity(0.06), in: .rect(cornerRadius: AtlasStyle.Radius.control))
                     .accessibilityIdentifier("setup.name")
                 HStack(spacing: 8) {
-                    Text("代码").font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
+                    Text(L("代码")).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
                     TextField(setup.codes[member.id] ?? "", text: Binding(get: { member.code ?? setup.codes[member.id] ?? "" }, set: { value in
                         let code = PersonCode.typed(value)
                         // The field writes its text back when it takes the cursor: neither a code of one's own nor a correction.
@@ -284,37 +283,41 @@ private struct SetupMembersPage: View {
                     .textFieldStyle(.plain).font(AtlasStyle.Scale.body).monospacedDigit().focused($focus, equals: .code(member.id)).onSubmit { setup.advance() }
                     .padding(.horizontal, 10).frame(width: 76, height: 28)
                     .background(AtlasStyle.Palette.ink.opacity(0.06), in: .rect(cornerRadius: AtlasStyle.Radius.control))
-                    .atlasTooltip("显示在头像上，最多 6 位英文字母或数字")
-                    .accessibilityLabel("代码").accessibilityIdentifier("setup.code")
+                    .atlasTooltip(L("显示在头像上，最多 6 位英文字母或数字"))
+                    .accessibilityLabel(L("代码")).accessibilityIdentifier("setup.code")
                 }
                 .fixedSize()
-                Text(setup.problem?.member == member.id ? setup.problem?.text ?? "" : "").font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.red)
-                    .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier("setup.problem")
-                Button { picking = member.id } label: { SettingsIconLabel(title: member.picture == nil ? "选择头像…" : "更换头像…", symbol: "photo") }
-                    .buttonStyle(SettingsButtonStyle()).accessibilityIdentifier("setup.avatar")
+                Spacer(minLength: 0)
+                Button { picking = member.id } label: { SettingsIconLabel(title: member.picture == nil ? L("选择头像…") : L("更换头像…"), symbol: "person.crop.circle") }
+                    .buttonStyle(SettingsButtonStyle()).fixedSize().accessibilityIdentifier("setup.avatar")
                 // On every card or on none, so the avatar buttons stand in one line.
                 if setup.members.count > 1 {
-                    Button { setup.remove(member.id) } label: { AtlasIcon(symbol: "xmark", size: 14).foregroundStyle(AtlasStyle.Palette.soft).frame(width: 20, height: 26).contentShape(.rect) }
-                        .buttonStyle(.plain).atlasTooltip("移除此成员").accessibilityLabel("移除成员" + member.trimmed)
+                    AtlasCloseButton(title: L("移除成员 \(member.trimmed)")) { setup.remove(member.id) }.atlasTooltip(L("移除此成员"))
                 }
             }
-            .padding(.horizontal, SettingsMetrics.rowInset).padding(.vertical, 8)
-            folder(.originals, member, what: "相机拍下的 RAW 或 JPEG") { HeronPicture(kind: .original, crop: HeronPicture.small, radius: AtlasStyle.Radius.thumbnail) }
-            folder(.works, member, what: "后期修好、导出的照片") { HeronPicture(kind: .work, radius: AtlasStyle.Radius.thumbnail) }
+            .padding(.horizontal, SettingsMetrics.rowInset).padding(.top, 8).padding(.bottom, problem(member) == nil ? 8 : 0)
+            // On a line of its own under the name: beside it, with a second member's button in the row, there was room for a word.
+            if let problem = problem(member) {
+                Text(problem).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.red).fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.leading, SettingsMetrics.rowInset + 46).padding(.trailing, SettingsMetrics.rowInset).padding(.top, 5).padding(.bottom, 8)
+                    .accessibilityIdentifier("setup.problem")
+            }
+            folder(.originals, member, what: L("相机拍摄的 RAW 或 JPEG")) { HeronPicture(kind: .original, crop: HeronPicture.small, radius: AtlasStyle.Radius.thumbnail) }
+            folder(.works, member, what: L("后期处理并导出的照片")) { HeronPicture(kind: .work, radius: AtlasStyle.Radius.thumbnail) }
         }
     }
     private func folder(_ kind: MemberFolders.Kind, _ member: SetupModel.Member, what: String, @ViewBuilder picture: () -> some View) -> some View {
         let chosen = (kind == .originals ? member.originals : member.works) != nil
         // Until there is a name the standard place says where it will stand.
         let named = chosen || !member.trimmed.isEmpty
-        let place = named ? member.folder(kind) : MemberFolders.standard(kind, name: "名字")
+        let place = named ? member.folder(kind) : MemberFolders.standard(kind, name: L("名字"))
         return VStack(alignment: .leading, spacing: 0) {
             SettingsDivider()
             HStack(spacing: 12) {
                 picture().frame(width: 60, height: 40)
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(kind.rawValue).font(AtlasStyle.Scale.body)
+                        Text(kind.title).font(AtlasStyle.Scale.body)
                         Text(what).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
                     }
                     HStack(alignment: .firstTextBaseline, spacing: 0) {
@@ -325,19 +328,19 @@ private struct SetupMembersPage: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if chosen {
-                    Button("恢复默认") { setup.update(member.id) { $0.setFolder(kind, nil) }; setup.problem = nil }.buttonStyle(SettingsButtonStyle())
+                    Button(L("恢复默认")) { setup.update(member.id) { $0.setFolder(kind, nil) }; setup.problem = nil }.buttonStyle(SettingsButtonStyle())
                 }
-                Button("更改…") { Task { await choose(kind, member) } }.buttonStyle(SettingsButtonStyle())
-                    .accessibilityLabel("更改" + member.trimmed + "的" + kind.rawValue + "文件夹").accessibilityIdentifier("setup.folder." + (kind == .originals ? "originals" : "works"))
+                Button(L("更改…")) { Task { await choose(kind, member) } }.buttonStyle(SettingsButtonStyle())
+                    .accessibilityLabel(L("更改 \(member.trimmed) 的\(kind.title)文件夹")).accessibilityIdentifier("setup.folder." + (kind == .originals ? "originals" : "works"))
             }
             .padding(.horizontal, SettingsMetrics.rowInset).padding(.vertical, 7)
         }
     }
     private func choose(_ kind: MemberFolders.Kind, _ member: SetupModel.Member) async {
         let panel = NSOpenPanel()
-        panel.title = "选择\(kind.rawValue)文件夹"
-        panel.message = kind == .originals ? "原片按拍摄时间和 GPS 归入出行。" : "其中的照片会出现在“待鉴定成片”。"
-        panel.prompt = "使用此文件夹"
+        panel.title = L("选择\(kind.title)文件夹")
+        panel.message = kind == .originals ? L("原片按拍摄时间和 GPS 归入出行。") : L("其中的照片将列入“待鉴定成片”。")
+        panel.prompt = L("使用此文件夹")
         panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = false; panel.canCreateDirectories = true
         guard await panel.begin() == .OK, let url = panel.url else { return }
         setup.update(member.id) { $0.setFolder(kind, url) }; setup.problem = nil
@@ -385,7 +388,7 @@ private struct SetupDisplayPage: View {
                     .padding(.horizontal, 28).padding(.top, 16).frame(height: 119, alignment: .top)
                 }
                 SetupCard {
-                    SettingsRow(title: "第一物种名称") {
+                    SettingsRow(title: L("首选语言")) {
                         SettingsMenu(value: first.title, width: 200, identifier: "setup.name.first") { close in
                             ForEach(SpeciesNamePreference.allCases) { option in
                                 AtlasMenuRow(title: option.title, selected: option == first, action: { first = option; close() }, leading: { EmptyView() }, trailing: { EmptyView() })
@@ -393,7 +396,7 @@ private struct SetupDisplayPage: View {
                         }
                     }
                     SettingsDivider()
-                    SettingsRow(title: "第二物种名称") {
+                    SettingsRow(title: L("第二语言")) {
                         SettingsMenu(value: second.title, width: 200, identifier: "setup.name.second") { close in
                             ForEach(SpeciesSecondNamePreference.allCases) { option in
                                 AtlasMenuRow(title: option.title, selected: option == second, action: { second = option; close() }, leading: { EmptyView() }, trailing: { EmptyView() })
@@ -401,13 +404,13 @@ private struct SetupDisplayPage: View {
                         }
                     }
                     SettingsDivider()
-                    SettingsRow(title: "显示学名") { Toggle("显示学名", isOn: $showScientific).toggleStyle(SettingsSwitchStyle()).labelsHidden() }
+                    SettingsRow(title: L("显示学名")) { Toggle(L("显示学名"), isOn: $showScientific).toggleStyle(SettingsSwitchStyle()).labelsHidden() }
                 }
             }
             VStack(alignment: .leading, spacing: 0) {
                 HeronPicture(kind: .work, crop: HeronPicture.square).frame(width: 224, height: 224)
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(Self.name(first.language())).font(AtlasStyle.Scale.cardTitle).lineLimit(1)
+                    Text(Self.name(first.language())).font(AtlasStyle.Scale.cardTitle).lineLimit(1).minimumScaleFactor(0.8)
                     if let language = second.language, language != first.language() {
                         Text(Self.name(language)).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).lineLimit(1)
                     }
@@ -420,7 +423,7 @@ private struct SetupDisplayPage: View {
         }
     }
     private static func name(_ language: NameLanguage) -> String {
-        switch language { case .japanese: "ゴイサギ"; case .english: "Black-crowned Night Heron"; default: "夜鹭" }
+        switch language { case .japanese: "ゴイサギ"; case .english: "Black-crowned Night Heron"; default: L("夜鹭") }
     }
     private func appearance(_ look: AtlasAppearance) -> some View {
         let chosen = model.appearance == look
@@ -430,7 +433,7 @@ private struct SetupDisplayPage: View {
                     SetupWindowPicture(dark: look == .dark)
                     if look == .system { SetupWindowPicture(dark: true).mask(alignment: .trailing) { Rectangle().frame(width: 48) } }
                 }
-                .frame(width: 96, height: 62).clipShape(.rect(cornerRadius: 8))
+                .frame(width: 96, height: 62).clipShape(.rect(cornerRadius: 8)).atlasHover(enabled: !chosen)
                 .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(AtlasStyle.Palette.ink.opacity(0.1), lineWidth: 1) }
                 .background { RoundedRectangle(cornerRadius: 13).strokeBorder(AtlasStyle.Palette.blue, lineWidth: 2).padding(-5).opacity(chosen ? 1 : 0) }
                 Text(look.title).font(AtlasStyle.Scale.supporting.weight(chosen ? .semibold : .regular)).foregroundStyle(chosen ? AtlasStyle.Palette.ink : AtlasStyle.Palette.soft)
@@ -471,19 +474,19 @@ private struct SetupEBirdPage: View {
         VStack(spacing: 12) {
             if alone, let member = setup.members.first, let summary = member.summary { chosen(member, summary) } else { steps }
             SetupCard {
-                Button { withAnimation(AtlasStyle.Motion.curve(AtlasStyle.Motion.change, reduceMotion: reduceMotion)) { showsKey.toggle() } } label: {
+                Button { withAnimation(AtlasStyle.Motion.curve(AtlasStyle.Motion.unfold, reduceMotion: reduceMotion)) { showsKey.toggle() } } label: {
                     HStack(spacing: 12) {
                         AtlasIcon(symbol: "chevron.right", size: 12).foregroundStyle(AtlasStyle.Palette.soft).rotationEffect(.degrees(showsKey ? 90 : 0))
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text("识别时优先列出当地物种").font(AtlasStyle.Scale.body)
-                            Text("可选").font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
+                            Text(L("识别时按省级名录筛选物种")).font(AtlasStyle.Scale.body)
+                            Text(L("可选")).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
                         }
                         Spacer(minLength: 0)
                     }
-                    .padding(.horizontal, SettingsMetrics.rowInset).frame(minHeight: SettingsMetrics.rowMinHeight).contentShape(.rect)
+                    .padding(.horizontal, SettingsMetrics.rowInset).frame(minHeight: SettingsMetrics.rowMinHeight).atlasHover(radius: AtlasStyle.Radius.card).contentShape(.rect)
                 }
                 .buttonStyle(.plain).accessibilityIdentifier("setup.key")
-                if showsKey { SettingsDivider(); EBirdKeySettings(title: "eBird API 密钥") }
+                AtlasDrawer(open: showsKey) { VStack(spacing: 0) { SettingsDivider(); EBirdKeySettings(title: L("eBird API 密钥")) } }
             }
         }
     }
@@ -499,7 +502,7 @@ private struct SetupEBirdPage: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Text(member.file?.filename ?? "").font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).lineLimit(1).truncationMode(.middle).frame(maxWidth: 180, alignment: .trailing)
-                Button("更换…") { Task { await choose(member) } }.buttonStyle(SettingsButtonStyle()).disabled(member.reading)
+                Button(L("更换…")) { Task { await choose(member) } }.buttonStyle(SettingsButtonStyle()).disabled(member.reading)
             }
             .padding(.horizontal, SettingsMetrics.rowInset).frame(minHeight: 64)
             .accessibilityElement(children: .contain).accessibilityIdentifier("setup.download")
@@ -507,14 +510,14 @@ private struct SetupEBirdPage: View {
     }
     private var steps: some View {
         SetupCard {
-            step(1, "在 eBird 申请下载自己的记录", "需要登录 eBird 账号", current: !setup.hasDownload) {
-                Button { NSWorkspace.shared.open(AppModel.ebirdDownloadPage) } label: { HStack(spacing: 5) { Text("打开 eBird"); AtlasIcon(symbol: "arrow.up.right", size: 11) } }
+            step(1, L("在 eBird 申请下载自己的记录"), L("需要登录 eBird 账号"), current: !setup.hasDownload) {
+                Button { NSWorkspace.shared.open(AppModel.ebirdDownloadPage) } label: { HStack(spacing: 5) { Text(L("打开 eBird")); AtlasIcon(symbol: "arrow.up.right", size: 12) } }
                     .buttonStyle(SettingsButtonStyle(prominent: true)).accessibilityIdentifier("setup.ebird.open")
             }
             SettingsDivider()
-            step(2, "等待 eBird 的邮件", "收到后按链接下载，之后可在首页继续") { EmptyView() }
+            step(2, L("等待 eBird 的邮件"), L("收到后按链接下载，之后可在首页继续")) { EmptyView() }
             SettingsDivider()
-            step(3, "选择下载的文件", alone ? setup.members.first?.fileProblem ?? "ZIP 或 CSV" : "ZIP 或 CSV", current: setup.hasDownload, problem: alone && setup.members.first?.fileProblem != nil) {
+            step(3, L("选择下载的文件"), alone ? setup.members.first?.fileProblem ?? L("ZIP 或 CSV") : L("ZIP 或 CSV"), current: setup.hasDownload, problem: alone && setup.members.first?.fileProblem != nil) {
                 if alone, let member = setup.members.first { chooser(member) }
             }
             if !alone { ForEach(setup.members) { member in row(member) } }
@@ -525,7 +528,7 @@ private struct SetupEBirdPage: View {
             StepNumber(number: number, current: current)
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(AtlasStyle.Scale.body)
-                Text(detail).font(AtlasStyle.Scale.supporting).foregroundStyle(problem ? AtlasStyle.Palette.red : AtlasStyle.Palette.soft).lineLimit(1)
+                Text(detail).font(AtlasStyle.Scale.supporting).foregroundStyle(problem ? AtlasStyle.Palette.red : AtlasStyle.Palette.soft).lineLimit(problem ? 2 : 1).fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             trailing()
@@ -540,18 +543,18 @@ private struct SetupEBirdPage: View {
                 SetupAvatar(id: member.id, code: setup.codes[member.id] ?? "", picture: member.picture, size: 26)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(member.trimmed).font(AtlasStyle.Scale.body).lineLimit(1)
-                    if let problem = member.fileProblem { Text(problem).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.red).lineLimit(1) }
+                    if let problem = member.fileProblem { Text(problem).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.red).lineLimit(2) }
                     else if let summary = member.summary { Text(summary.title).font(AtlasStyle.Scale.supporting).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                if member.summary != nil { AtlasIcon(symbol: "checkmark.circle", size: 16).foregroundStyle(AtlasStyle.Palette.blue) }
+                if member.summary != nil { AtlasIcon(symbol: "checkmark.circle", size: 15).foregroundStyle(AtlasStyle.Palette.blue) }
                 chooser(member)
             }
             .padding(.leading, 48).padding(.trailing, SettingsMetrics.rowInset).padding(.vertical, 9).frame(minHeight: SettingsMetrics.rowMinHeight)
         }
     }
     private func chooser(_ member: SetupModel.Member) -> some View {
-        Button(member.reading ? "正在读取…" : member.file == nil ? "选择文件…" : "更换…") { Task { await choose(member) } }
+        Button(member.reading ? L("正在读取…") : member.file == nil ? L("选择文件…") : L("更换…")) { Task { await choose(member) } }
             .buttonStyle(SettingsButtonStyle(prominent: !alone && member.file == nil)).disabled(member.reading).accessibilityIdentifier("setup.file")
     }
     private func choose(_ member: SetupModel.Member) async {
@@ -568,7 +571,7 @@ struct StepNumber: View {
     var body: some View {
         Text("\(number)").font(AtlasStyle.Scale.supporting.weight(.semibold)).monospacedDigit().foregroundStyle(current ? Color.white : AtlasStyle.Palette.ink)
             .frame(width: 22, height: 22).background(current ? AtlasStyle.Palette.blue : AtlasStyle.Palette.ink.opacity(0.1), in: .circle)
-            .accessibilityLabel("第 \(number) 步")
+            .accessibilityLabel(L("第 \(number) 步"))
     }
 }
 

@@ -1,3 +1,4 @@
+import NatureAtlasCore
 import SwiftUI
 
 /// The app's one empty state, in two sizes on the type scale (the system's empty state set its own, larger type).
@@ -42,12 +43,27 @@ struct BrowseEmptyState<Actions: View>: View {
     var body: some View { AtlasEmptyState(size: .page, icon: symbol, title: title, message: message) { actions } }
 }
 
+/// A search or filter that finds nothing, the same on every page: what was not found, and the ways back to everything.
+struct NothingFound: View {
+    var size = AtlasEmptyState<EmptyView>.Size.page
+    let title: String
+    var message: String? = nil
+    var clearSearch: (() -> Void)? = nil
+    var clearFilters: (() -> Void)? = nil
+    var body: some View {
+        AtlasEmptyState(size: size == .page ? .page : .panel, icon: "magnifyingglass", title: title, message: message) {
+            if let clearSearch { Button(L("清除搜索"), action: clearSearch).buttonStyle(AtlasTintedButtonStyle()) }
+            if let clearFilters { Button(L("清除筛选"), action: clearFilters).buttonStyle(AtlasTintedButtonStyle()) }
+        }
+    }
+}
+
 /// In place of "nothing here yet" while the first import's names are being fetched and matched.
 struct NamesArrivingView: View {
     var body: some View {
         VStack(spacing: 12) {
             ProgressView().controlSize(.small)
-            Text("正在取得物种名称与分类…").font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.soft)
+            Text(L("正在取得物种名称与分类…")).font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.soft)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity).accessibilityElement(children: .combine).accessibilityIdentifier("names.arriving")
     }
@@ -88,17 +104,16 @@ struct WorkspaceErrorBanner: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            AtlasIcon(symbol: "exclamationmark.triangle").foregroundStyle(AtlasStyle.Palette.amberText)
+            AtlasIcon(symbol: "exclamationmark.triangle").foregroundStyle(AtlasStyle.Palette.red)
             VStack(alignment: .leading, spacing: 4) {
-                Text(L10n.text("experience.operationFailed")).font(.callout.weight(.semibold))
-                Text(message).font(.callout).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                Text(L10n.text("experience.operationFailed")).font(AtlasStyle.Scale.body.weight(.semibold))
+                Text(message).font(AtlasStyle.Scale.body).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
-            Button(action: dismiss) { AtlasIcon(symbol: "xmark", size: 14) }
-                .buttonStyle(AtlasButtonStyle(kind: .toolbar)).accessibilityLabel(L10n.text("experience.dismissMessage"))
+            AtlasCloseButton(title: L10n.text("experience.dismissMessage"), action: dismiss)
         }
         .padding(14)
-        .background(.quaternary)
+        .background(AtlasStyle.Palette.card)
     }
 }
 
@@ -123,18 +138,18 @@ struct AtlasRefineNote: View {
                     .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
                 line.font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).monospacedDigit().lineLimit(1)
             }
-            Button("清除", action: clear)
-                .buttonStyle(AtlasTintedButtonStyle(tint: AtlasStyle.Palette.blue, symbol: "xmark")).fixedSize()
-                .accessibilityLabel(words.isEmpty ? "清除筛选" : "清除搜索和筛选")
+            Button(L("清除"), action: clear)
+                .buttonStyle(AtlasTintedButtonStyle(symbol: "xmark")).fixedSize()
+                .accessibilityLabel(words.isEmpty ? L("清除筛选") : L("清除搜索和筛选"))
         }
     }
     private var line: Text {
         var parts: [Text] = []
         if let only {
-            parts.append(Text.run([Text("只看"), AtlasTypesetting.text(only).foregroundStyle(AtlasStyle.Palette.ink).fontWeight(.semibold)]))
+            parts.append(Text.run([Text(L("只看")), AtlasTypesetting.text(only).foregroundStyle(AtlasStyle.Palette.ink).fontWeight(.semibold)]))
         } else if !words.isEmpty {
             let query = words.map { AtlasTypesetting.text($0).foregroundStyle(AtlasStyle.Palette.ink).fontWeight(.semibold) }
-            parts.append(Text.run([Text("搜索“"), Text.run(query, separator: " · "), Text("”的结果")]))
+            parts.append(Text.run([Text(L("搜索“")), Text.run(query, separator: " · "), Text(L("”的结果"))]))
         }
         parts += filters.map { Text($0).foregroundColor(AtlasStyle.Palette.ink).fontWeight(.semibold) }
         if let found { parts.append(Text(found)) }

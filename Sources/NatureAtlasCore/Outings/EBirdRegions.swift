@@ -8,13 +8,17 @@ public struct BirdRegion: Equatable, Sendable {
     /// A species known elsewhere in the country stays possible but needs a much clearer picture.
     public static let nationalWeight = 0.1
 
-    public init(code: String, local: Set<String>, national: Set<String>) { self.code = code; self.local = local; self.national = national }
+    /// How likely a species is that the list does not have, for a list known to leave some out; with eBird's own, not at all.
+    private let elsewhere: Double?
 
-    public func weight(_ species: String) -> Double? { local.contains(species) ? 1 : national.contains(species) ? Self.nationalWeight : nil }
+    public init(code: String, local: Set<String>, national: Set<String>, elsewhere: Double? = nil) { self.code = code; self.local = local; self.national = national; self.elsewhere = elsewhere }
+
+    public func weight(_ species: String) -> Double? { local.contains(species) ? 1 : national.contains(species) ? Self.nationalWeight : elsewhere }
 
     /// Model classes from an older release whose code no longer names a species cannot be judged by the list, so they stay in.
     public func including(labels: [BirdSpeciesLabel], currentSpecies: Set<String>) -> BirdRegion {
-        guard !currentSpecies.isEmpty else { return self }
+        // A list that leaves some out judges no species away, so none has to be let back in.
+        guard !currentSpecies.isEmpty, elsewhere == nil else { return self }
         return BirdRegion(code: code, local: local.union(labels.map(\.ebirdCode).filter { !currentSpecies.contains($0) }), national: national)
     }
 }
@@ -23,11 +27,11 @@ public enum EBirdRegionError: Error, LocalizedError, Equatable, Sendable {
     case noKey, rejectedKey, unknownRegion(String), unavailable(Int), invalidResponse
     public var errorDescription: String? {
         switch self {
-        case .noKey: "尚未填写 eBird API 密钥。"
-        case .rejectedKey: "eBird 未接受此密钥，请核对后重新填写。"
-        case .unknownRegion(let code): "eBird 没有地区 \(code) 的名录。"
-        case .unavailable(let status): "eBird 暂时无法访问（\(status)）。"
-        case .invalidResponse: "eBird 返回的名录无法识别。"
+        case .noKey: L("尚未填写 eBird API 密钥。")
+        case .rejectedKey: L("eBird 未接受此密钥，请核对后重新填写。")
+        case .unknownRegion(let code): L("eBird 没有地区 \(code) 的名录。")
+        case .unavailable(let status): L("eBird 暂时无法访问（\(status)）。")
+        case .invalidResponse: L("eBird 返回的名录无法识别。")
         }
     }
 }
@@ -66,12 +70,14 @@ public actor EBirdRegionStore {
     private let directory: URL
     private let transport: any EBirdRegionTransport
     private let now: @Sendable () -> Date
+    /// The app's own lists by country, for a place eBird has not been asked about.
+    private let builtIn: CountrySpecies?
     private var memory: [String: Saved] = [:]
     static let lifetime: TimeInterval = 30 * 86_400
 
-    public init(directory: URL? = nil, transport: any EBirdRegionTransport = URLSessionEBirdTransport(), now: @escaping @Sendable () -> Date = { Date() }) {
+    public init(directory: URL? = nil, transport: any EBirdRegionTransport = URLSessionEBirdTransport(), builtIn: CountrySpecies? = nil, now: @escaping @Sendable () -> Date = { Date() }) {
         self.directory = directory ?? AtlasCaches.root.appendingPathComponent("NatureAtlasStudio/Regions", isDirectory: true)
-        self.transport = transport; self.now = now
+        self.transport = transport; self.builtIn = builtIn; self.now = now
     }
 
     /// "JP-12" stays, "SG-" becomes "SG". Anything else is not sent anywhere.
@@ -87,9 +93,11 @@ public actor EBirdRegionStore {
         memory[code] = saved; return saved
     }
 
-    /// The list as far as it is known without the network.
+    /// The list as far as it is known without the network: eBird's for the province once it was asked, else the app's own for
+    /// the country.
     public func cached(_ text: String) -> BirdRegion? {
-        guard let code = Self.normalized(text), let local = stored(code) else { return nil }
+        guard let code = Self.normalized(text) else { return nil }
+        guard let local = stored(code) else { return builtIn?.region(code) }
         let country = String(code.prefix(2)), national = country == code ? local : stored(country)
         return BirdRegion(code: code, local: Set(local.species), national: Set(national?.species ?? []))
     }

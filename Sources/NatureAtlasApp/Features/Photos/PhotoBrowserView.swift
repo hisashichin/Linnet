@@ -2,8 +2,8 @@ import AppKit
 import NatureAtlasCore
 import SwiftUI
 
-/// The photo viewer, over the page in the content panel: the photo on a dark stage, as large as it fits; arrows at its
-/// sides while the pointer is there; the day's other photos along the foot. The toolbar holds the way back, the day and
+/// The photo viewer, over the page in the content panel: the photo on a dark stage, in the same frame as the identification
+/// desk's whether fitted or closer; arrows at its sides while the pointer is there; the day's other photos along the foot. The toolbar holds the way back, the day and
 /// where in it; the inspector beside it is the wall's own. Stars and picks are not here: they belong to Lightroom and the
 /// outing's selection desk.
 struct PhotoViewer: View {
@@ -15,24 +15,25 @@ struct PhotoViewer: View {
     @State private var stageHovered = false
     @FocusState private var focused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// Near black whatever the app's appearance, so the photo's own colours are what is seen.
-    static let stage = Color(white: 0.055)
+    /// Room around the photo's frame, and between it and the strip.
+    static let inset: CGFloat = 12
 
     var body: some View {
         VStack(spacing: 0) {
             if let id = model.photoBrowserID {
-                ZoomablePhoto(id: id, photo: model.viewerPhoto, scale: $scale, offset: $offset, zoomRequest: zoomRequest)
+                ZoomablePhoto(id: id, photo: model.viewerPhoto, scale: $scale, offset: $offset, zoomRequest: zoomRequest, enlarges: stageHovered)
                     .id(id)
                     .overlay(alignment: .leading) { arrow(-1) }
                     .overlay(alignment: .trailing) { arrow(1) }
                     // An AppKit tracking area: SwiftUI's hover on the stage reported the pointer gone as soon as it reached
                     // an arrow, and the arrow vanished under it.
                     .atlasTrackingHover { stageHovered = $0 }
+                    .padding(Self.inset)
                 PhotoViewerStrip()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Self.stage)
+        .background(AtlasStyle.Palette.viewer)
         .environment(\.colorScheme, .dark)
         .focusable().focused($focused).focusEffectDisabled()
         .onKeyPress { press in
@@ -52,13 +53,15 @@ struct PhotoViewer: View {
         }
         .onAppear { focused = true }
         .onChange(of: model.photoBrowserID) { _, _ in scale = 1; offset = .zero; focused = true }
+        // Back from the whole screen the keys are the viewer's again.
+        .onChange(of: model.isPhotoImmersive) { _, whole in if !whole { focused = true } }
         .accessibilityIdentifier("photo.browser")
     }
 
-    /// A round arrow in the margin beside the photo, shown while the pointer is on the stage and there is a photo that way.
+    /// A round arrow at the side of the photo, shown while the pointer is on the stage and there is a photo that way.
     @ViewBuilder private func arrow(_ step: Int) -> some View {
         let possible = model.viewerCanMove(step) && scale <= 1
-        ViewerArrow(symbol: step < 0 ? "chevron.left" : "chevron.right", label: step < 0 ? "上一张" : "下一张") { model.moveViewer(step) }
+        ViewerArrow(symbol: step < 0 ? "chevron.left" : "chevron.right", label: step < 0 ? L("上一张") : L("下一张")) { model.moveViewer(step) }
             .padding(.horizontal, 16)
             .opacity(stageHovered && possible ? 1 : 0)
             // Clickable even before it shows, so a quick click at the side is never lost.
@@ -71,30 +74,33 @@ struct PhotoViewer: View {
 /// of the screen) with the point clicked kept under the pointer, and a click goes back; closer, it is dragged about. A
 /// pinch zooms around the fingers. Over the photo the pointer is a magnifier when fitted and a hand when closer. Close up
 /// it shows the stored photo itself rather than the 2400-pixel preview.
-private struct ZoomablePhoto: View {
+struct ZoomablePhoto: View {
     @EnvironmentObject private var model: AppModel
     let id: UUID
     let photo: Photo?
     @Binding var scale: CGFloat
     @Binding var offset: CGSize
     let zoomRequest: Int
+    /// Over the whole screen (`PhotoFullScreen`): to its edges, and as sharp as the screen is where that is more than the preview.
+    var wholeScreen = false
+    /// Shows the way to the whole screen in the photo's upper right corner, where every photo has its button.
+    var enlarges = false
     @State private var full: NSImage?
+    @State private var sharp: NSImage?
+    private var radius: CGFloat { wholeScreen ? 0 : AtlasStyle.Radius.photo }
     @State private var dragBase: CGSize?
     @State private var pinchBase: (scale: CGFloat, offset: CGSize)?
     @State private var pointer: CGPoint?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// Room left around the fitted photo: the arrows sit in the side margins.
-    private static let top: CGFloat = 24, bottom: CGFloat = 14, side: CGFloat = 76
-
     private var aspect: CGFloat {
         guard let w = photo?.fields.pixelWidth, let h = photo?.fields.pixelHeight, w > 0, h > 0 else { return 1.5 }
         return CGFloat(w) / CGFloat(h)
     }
     private func fitted(_ box: CGSize) -> CGSize {
-        let room = CGSize(width: max(1, box.width - Self.side * 2), height: max(1, box.height - Self.top - Self.bottom))
+        let room = CGSize(width: max(1, box.width), height: max(1, box.height))
         return room.width / room.height > aspect ? CGSize(width: room.height * aspect, height: room.height) : CGSize(width: room.width, height: room.width / aspect)
     }
-    private func center(_ box: CGSize) -> CGPoint { CGPoint(x: box.width / 2, y: Self.top + (box.height - Self.top - Self.bottom) / 2) }
+    private func center(_ box: CGSize) -> CGPoint { CGPoint(x: box.width / 2, y: box.height / 2) }
     /// The scale at which one pixel of the photo is one pixel of the screen.
     private func actualSize(_ fit: CGSize) -> CGFloat {
         guard let w = photo?.fields.pixelWidth, w > 0 else { return 2.5 }
@@ -134,25 +140,34 @@ private struct ZoomablePhoto: View {
             ZStack(alignment: .topLeading) {
                 Group {
                     if scale > 1, let full { Image(nsImage: full).resizable().interpolation(.high) }
+                    else if let sharp { Image(nsImage: sharp).resizable().interpolation(.high) }
                     else {
                         StoredPhotoImage(photoID: id, large: true,
                                          targetPixelSize: Int(max(fit.width, fit.height) * (NSScreen.main?.backingScaleFactor ?? 2)))
                     }
                 }
                 .frame(width: fit.width * scale, height: fit.height * scale)
+                .clipShape(.rect(cornerRadius: radius))
                 // The pointer belongs to the photo itself, held by the system for as long as it rests there: a
                 // magnifier when fitted, a hand when closer (closed while dragging). Set by hand on each move, it fell back
                 // to the arrow whenever the pointer stopped.
                 .modifier(ViewerPointer(kind: scale > 1 ? (dragBase != nil ? .grabbing : .grab) : .zoom))
                 .position(x: c.x + offset.width, y: c.y + offset.height)
+                if !wholeScreen {
+                    let corner = photoFrame(box), shown = enlarges && scale <= 1
+                    AtlasPhotoPill(symbol: "arrow.up.left.and.arrow.down.right") { model.isPhotoImmersive = true }
+                        .atlasTooltip(L("全屏")).accessibilityLabel(L("全屏")).accessibilityIdentifier("photo.fullScreen.open")
+                        .position(x: corner.maxX - 24, y: corner.minY + 24).opacity(shown ? 1 : 0).allowsHitTesting(scale <= 1)
+                        .animation(AtlasStyle.Motion.curve(AtlasStyle.Motion.highlight, reduceMotion: reduceMotion), value: shown)
+                }
                 if scale > 1 {
                     // How close, as Lightroom shows it.
                     Text("\(Int((scale / actualSize(fit) * 100).rounded()))%").font(.system(size: 11.5, weight: .semibold)).monospacedDigit()
                         .foregroundStyle(.white).padding(.horizontal, 9).frame(height: 24).atlasPhotoGlass(.capsule)
-                        .padding(12).frame(maxWidth: .infinity, alignment: .trailing).allowsHitTesting(false)
+                        .padding(wholeScreen ? 24 : 12).frame(maxWidth: .infinity, alignment: .trailing).allowsHitTesting(false)
                 }
             }
-            .frame(width: box.width, height: box.height).clipped()
+            .frame(width: box.width, height: box.height).clipShape(.rect(cornerRadius: radius))
             .contentShape(.rect)
             .onTapGesture(coordinateSpace: .local) { point in
                 if scale > 1 || photoFrame(box).contains(point) { toggle(at: point, box: box) }
@@ -179,6 +194,14 @@ private struct ZoomablePhoto: View {
                 let point = pointer.flatMap { photoFrame(box).contains($0) ? $0 : nil } ?? c
                 toggle(at: point, box: box)
             }
+            .task {
+                let pixels = Int(max(fit.width, fit.height) * (NSScreen.main?.backingScaleFactor ?? 2))
+                guard wholeScreen, pixels > PhotoThumbnailResolution.tiers.last! else { return }
+                // Photos gone past with the arrow keys are not read whole.
+                guard (try? await Task.sleep(for: .milliseconds(200))) != nil else { return }
+                let read = await Self.stored(id, model: model, side: pixels)
+                if !Task.isCancelled { sharp = read }
+            }
         }
         .task(id: scale > 1) {
             guard scale > 1, full == nil else { return }
@@ -187,12 +210,12 @@ private struct ZoomablePhoto: View {
     }
 
     /// The library's stored photo, decoded (upright) at its own size up to 8192 pixels on its long side.
-    static func stored(_ id: UUID, model: AppModel) async -> NSImage? {
+    static func stored(_ id: UUID, model: AppModel, side: Int = 8192) async -> NSImage? {
         guard let url = try? await model.workspace.library().originalPhotoURL(id: id) else { return nil }
         let image = await Task.detached(priority: .userInitiated) { () -> CGImage? in
             guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
             return CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
-                                                                   kCGImageSourceThumbnailMaxPixelSize: 8192, kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
+                                                                   kCGImageSourceThumbnailMaxPixelSize: side, kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
         }.value
         return image.map { NSImage(cgImage: $0, size: NSSize(width: $0.width, height: $0.height)) }
     }
@@ -230,7 +253,7 @@ private struct PhotoViewerStrip: View {
     @State private var wheel: Any?
     /// The species of the day's photos, read only for VoiceOver.
     @StateObject private var names = PhotoNameCache()
-    static let side: CGFloat = 52, gap: CGFloat = 4, inset: CGFloat = 16
+    static let side: CGFloat = 52, gap: CGFloat = 4, inset = PhotoViewer.inset
     var body: some View {
         let photos = model.viewerDayPhotos
         if photos.count > 1 {
@@ -278,16 +301,15 @@ private struct StripSquare: View {
     let photo: Photo
     let current: Bool
     let show: () -> Void
-    @State private var hovered = false
     var body: some View {
         Button(action: show) {
             StoredPhotoImage(photoID: photo.id, fill: true, targetPixelSize: 140)
                 .frame(width: PhotoViewerStrip.side, height: PhotoViewerStrip.side).clipShape(.rect(cornerRadius: AtlasStyle.Radius.photo))
-                .opacity(current ? 1 : hovered ? 0.9 : 0.55)
                 .overlay { if current { RoundedRectangle(cornerRadius: AtlasStyle.Radius.photo).strokeBorder(AtlasStyle.Palette.blue, lineWidth: 3) } }
+                .atlasPhotoHover(radius: AtlasStyle.Radius.photo)
                 .contentShape(.rect)
         }
-        .buttonStyle(AtlasPhotoButtonStyle(kind: .choose)).onHover { hovered = $0 }
+        .buttonStyle(AtlasPhotoButtonStyle(kind: .choose))
         .onChange(of: voiceOver, initial: true) { _, on in if on { names.request(photo.id, model: model) } }
         .accessibilityLabel(PhotoSpokenName.text(photo, name: names.names[photo.id])).accessibilityAddTraits(current ? .isSelected : [])
     }
@@ -329,7 +351,15 @@ extension AppModel {
     }
 }
 
+/// 更改物种, 添加物种 and 指定物种 of the photo page: what 整理's inspector offers, in a panel — the model's suggestions for a single
+/// photo, a search over every species, and the checklist of the day. One click names the photos and closes; ⌘Z takes it back.
+/// `keepsOthers` is 添加物种: the photo has more than one bird in it.
 struct PhotoAssociationPicker: View {
+    var title = L("指定物种")
+    /// The photo looked at large; nil for the photos chosen on the wall. The two part as soon as ← → moves on, and a viewer
+    /// opened from another page has nothing to do with the wall: taking the wall's named a photo nobody was looking at.
+    var viewed: Photo? = nil
+    var keepsOthers = false
     var onClose: (() -> Void)? = nil
     var inheritedUndoManager: UndoManager? = nil
     @EnvironmentObject private var model: AppModel
@@ -338,48 +368,190 @@ struct PhotoAssociationPicker: View {
     @State private var targets = Set<UUID>()
     @State private var search = ""
     @State private var taxa: [Taxon] = []
-    @State private var selectedID: UUID?
-    @State private var confirmed = false
+    @State private var day: [OrganizeDaySpecies] = []
+    @State private var hasOuting = false
+    @State private var reading: OrganizeReading = .reading
+    @State private var current: Set<UUID> = []
+    @State private var working = false
     @State private var error: String?
+    /// eBird's table is being fetched before the first species can be named.
+    @State private var fetching = false
+    @FocusState private var searching: Bool
+    @AppStorage(SpeciesNamePreference.key) private var namePreference = SpeciesNamePreference.automatic.rawValue
+    /// eBird's species and their names, read as the picker opens: 出行 and 整理, which use them too, may not have been opened yet.
+    @State private var labels: [BirdSpeciesLabel] = []
+    @State private var common: [String: String] = [:]
+    private var names: OutingNames { OutingNames(preference: SpeciesNamePreference(rawValue: namePreference) ?? .automatic, common: common) }
+    private static let listHeight: CGFloat = 236
+
+    /// A species to choose: one the library has, or any other of eBird's, which joins the library when it is chosen.
+    enum Choice: Identifiable, Equatable {
+        case taxon(Taxon), label(BirdSpeciesLabel)
+        var id: String { switch self { case .taxon(let taxon): taxon.id.uuidString; case .label(let label): label.ebirdCode } }
+        var scientificName: String { switch self { case .taxon(let taxon): taxon.fields.scientificName; case .label(let label): label.scientificName } }
+    }
+    /// The species any of whose names the search finds, the library's own where it has them, then the rest of eBird's list —
+    /// a bird seen on no checklist yet is found here as in 整理 and at the desk.
+    static func choices(_ taxa: [Taxon], labels: [BirdSpeciesLabel], names: OutingNames, search: String) -> [Choice] {
+        guard !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
+        let known = Dictionary(taxa.map { ($0.fields.scientificName.lowercased(), $0) }, uniquingKeysWith: { a, _ in a })
+        let found = names.search(search, labels: labels).map { label in known[label.scientificName.lowercased()].map(Choice.taxon) ?? .label(label) }
+        return found + TaxonSearch.matches(taxa, search).map(Choice.taxon).filter { !found.contains($0) }
+    }
+    private func name(_ choice: Choice) -> String {
+        switch choice {
+        case .taxon(let taxon):
+            let name = names.taxon(taxon.fields)
+            // One the library has only in English, as it was confirmed off every checklist: eBird's own name, as elsewhere.
+            guard name == taxon.fields.englishName, let label = labels.first(where: { $0.scientificName == taxon.fields.scientificName }) else { return name }
+            return names.taxon(taxon.fields, code: label.ebirdCode)
+        case .label(let label): return names.label(label)
+        }
+    }
+    /// A class of the model as a species to choose, with the library's or the checklist's own identity where it has one.
+    private func choice(_ label: BirdSpeciesLabel) -> Choice {
+        let id = day.first { $0.ebirdCode == label.ebirdCode }?.taxonID
+        return taxa.first { $0.id == id || $0.fields.scientificName.caseInsensitiveCompare(label.scientificName) == .orderedSame }.map(Choice.taxon) ?? .label(label)
+    }
+    private func isCurrent(_ choice: Choice) -> Bool { if case .taxon(let taxon) = choice { current.contains(taxon.id) } else { false } }
+    private var suggestions: [BirdCandidate] {
+        guard targets.count == 1, case .done(let value) = reading, !OrganizeIdentifyInspector.doubtsBird(value) else { return [] }
+        return Array(value.candidates.prefix(3))
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("关联物种 · \(targets.count) 张").font(.headline)
-            TextField("搜索名称或学名", text: $search).textFieldStyle(.roundedBorder).accessibilityIdentifier("association.search")
-            List(selection: $selectedID) {
-                ForEach(taxa.filter { search.isEmpty || ($0.fields.displayName(preferredLanguages: [.chinese, .japanese, .english]) + " " + $0.fields.scientificName).localizedCaseInsensitiveContains(search) }) { taxon in
-                    Button { selectedID = taxon.id } label: {
-                        HStack {
-                            VStack(alignment: .leading, spacing: AtlasStyle.Spacing.xxs) {
-                                Text(taxon.fields.displayName(preferredLanguages: [.chinese, .japanese, .english]))
-                                Text(taxon.fields.scientificName).italic().font(.caption).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            if selectedID == taxon.id { AtlasIcon(symbol: "checkmark") }
-                        }.padding(AtlasStyle.Spacing.xs).contentShape(Rectangle())
-                    }.buttonStyle(AtlasButtonStyle(selected: selectedID == taxon.id, kind: .row)).accessibilityAddTraits(selectedID == taxon.id ? .isSelected : [])
-                        .accessibilityIdentifier("association.taxon." + taxon.id.uuidString)
-                }
-            }.frame(height: 190)
-            Toggle("我已核对照片，确认鉴定", isOn: $confirmed)
-            Text("已有此物种的标注保持原样。候选不计入确认拍摄物种。").font(.caption).foregroundStyle(.secondary)
-            if let error { Text(error).font(.caption).foregroundStyle(AtlasStyle.Palette.amberText) }
-            HStack {
-                Button("取消") { close() }.keyboardShortcut(.cancelAction)
-                Spacer()
-                Button(confirmed ? "确认关联" : "添加候选") {
-                    guard let selectedID else { return }
-                    Task {
-                        do { try await model.associateSelectedPhotos(taxonID: selectedID, status: confirmed ? .confirmed : .candidate, undoManager: inheritedUndoManager ?? undoManager, ids: targets); close() }
-                        catch { self.error = model.describe(error) }
-                    }
-                }.keyboardShortcut(.defaultAction).disabled(selectedID == nil || model.isBusy)
-                    .accessibilityIdentifier("association.save")
+            HStack(spacing: 8) {
+                Text(targets.count > 1 ? title + L(" · \(targets.count) 张") : title).font(AtlasStyle.Scale.cardTitle).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                AtlasCloseButton(title: L("关闭")) { close() }
             }
-        }.padding(AtlasPopoverStyle.contentInset).frame(maxWidth: .infinity)
-        .task {
-            targets = model.activeSelectedPhotoIDs
-            do { taxa = try await model.workspace.library().taxa(limit: 10_000) }
-            catch { self.error = model.describe(error) }
+            .padding(.trailing, -6)
+            if targets.count == 1 {
+                VStack(alignment: .leading, spacing: 6) {
+                    SpeciesSectionTitle(text: L("识别建议"))
+                    suggestionRows
+                }
+                Rectangle().fill(AtlasStyle.Palette.ink.opacity(0.08)).frame(height: 1)
+            }
+            SpeciesSearchField(text: $search) { if let first = found.first { choose(first) } }
+                .focused($searching).accessibilityIdentifier("association.search")
+            if fetching { Text(L("正在取得 eBird 分类表…")).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft) }
+            if let error { Text(error).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.red).fixedSize(horizontal: false, vertical: true) }
+            if search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { checklist } else { results }
+        }
+        .padding(AtlasPopoverStyle.contentInset).frame(maxWidth: .infinity, alignment: .leading).foregroundStyle(AtlasStyle.Palette.ink)
+        .disabled(working || model.isBusy)
+        .background(SpeciesDigitKeys(whileSearching: true) { digit in
+            guard digit > 0, digit <= suggestions.count else { return false }
+            choose(choice(suggestions[digit - 1].label)); return true
+        })
+        .onAppear { searching = true }
+        .task { await load() }
+    }
+
+    @ViewBuilder private var suggestionRows: some View {
+        switch reading {
+        case .reading:
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text(L("正在识别…")).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
+            }
+            .frame(height: 36)
+        case .noModel: note(L("未安装识鸟模型，请搜索物种或从当天清单中选择。"))
+        case .failed: note(L("无法读取此照片，请搜索物种或从当天清单中选择。"))
+        case .done(let value):
+            if suggestions.isEmpty {
+                note(OrganizeIdentifyInspector.doubtsBird(value) ? L("画面中可能没有鸟，可搜索物种。") : L("无可用的建议，请搜索物种或从当天清单中选择。"))
+            } else {
+                VStack(spacing: 2) {
+                    ForEach(Array(suggestions.enumerated()), id: \.element.id) { index, candidate in
+                        let choice = choice(candidate.label)
+                        SpeciesSuggestionRow(number: index + 1, candidate: candidate, title: name(choice), current: isCurrent(choice)) { choose(choice) }
+                            .accessibilityIdentifier("association.suggestion.\(index + 1)")
+                    }
+                }
+                .padding(.horizontal, -8)
+            }
+        }
+    }
+
+    private var found: [Choice] { Self.choices(taxa, labels: labels, names: names, search: search) }
+    @ViewBuilder private var results: some View {
+        let choices = found
+        if choices.isEmpty { note(L("无匹配的物种。")).frame(height: Self.listHeight, alignment: .top) }
+        else {
+            list(choices.count, height: Self.listHeight) {
+                ForEach(choices) { choice in
+                    SpeciesChoiceRow(title: name(choice), subtitle: choice.scientificName, current: isCurrent(choice)) { choose(choice) }
+                        .accessibilityIdentifier("association.taxon." + choice.id)
+                }
+            }
+        }
+    }
+    @ViewBuilder private var checklist: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            SpeciesSectionTitle(text: L("当天清单"), count: day.isEmpty ? nil : L("\(day.count) 种"))
+            if day.isEmpty { note(hasOuting ? L("当天清单无物种记录，请搜索物种。") : L("当天无出行记录，请搜索物种。")) }
+            else {
+                list(day.count, height: min(Self.listHeight - 22, CGFloat(day.count) * 34)) {
+                    ForEach(day) { item in
+                        let label = item.ebirdCode.flatMap { code in labels.first { $0.ebirdCode == code } }
+                        let choice = item.taxonID.flatMap { id in taxa.first { $0.id == id } }.map(Choice.taxon) ?? label.map(Choice.label)
+                        SpeciesChoiceRow(title: item.name, current: choice.map(isCurrent) ?? false) { if let choice { choose(choice) } }
+                            .disabled(choice == nil).opacity(choice == nil ? 0.45 : 1)
+                            .atlasTooltip(choice == nil ? L("此名称尚未对照到物种，请先在“名称待对照”中确认") : "")
+                            .accessibilityIdentifier("association.day." + item.id)
+                    }
+                }
+            }
+        }
+    }
+    private func list(_ count: Int, height: CGFloat, @ViewBuilder _ rows: @escaping () -> some View) -> some View {
+        AtlasScrollingList(count: count, unit: L("种")) { VStack(spacing: 2) { rows() } }.frame(height: height).padding(.horizontal, -8)
+    }
+    private func note(_ text: String) -> some View {
+        Text(text).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).fixedSize(horizontal: false, vertical: true)
+    }
+
+    static func targets(viewed: Photo?, chosen: Set<UUID>) -> Set<UUID> { viewed.map { [$0.id] } ?? chosen }
+    private func load() async {
+        targets = Self.targets(viewed: viewed, chosen: model.activeSelectedPhotoIDs)
+        let outings = model.outingsModel, photos = viewed.map { [$0] } ?? model.activePhotos.filter { targets.contains($0.id) }
+        _ = outings.installedModel(); labels = outings.labels; common = outings.commonNames
+        var seen = Set<OutingKey>()
+        let days = photos.flatMap { outings.outing(of: $0).candidates }.filter { seen.insert($0.id).inserted }
+        hasOuting = !days.isEmpty; day = OrganizeDaySpecies.merge(days) { names.species($0) }
+        do { taxa = try await model.workspace.library().taxa(limit: 10_000) } catch { self.error = model.describe(error) }
+        async let read: Void = recognise(photos)
+        await outings.loadNames(names.preference.language()); common = outings.commonNames
+        day = OrganizeDaySpecies.merge(days) { names.species($0) }
+        await read
+    }
+    /// What the model sees in a single photo, and which species it has now.
+    private func recognise(_ photos: [Photo]) async {
+        guard targets.count == 1, let photo = photos.first, let library = try? await model.workspace.library() else { return }
+        current = Set(((try? await library.photoDetail(id: photo.id))?.taxa ?? []).filter { $0.link.fields.status == .confirmed }.map(\.taxon.id))
+        guard let url = try? await library.originalPhotoURL(id: photo.id) else { reading = .failed; return }
+        let belongs = model.outingsModel.outing(of: photo)
+        let result = await model.outingsModel.identifyWork(url, outing: belongs.outing ?? belongs.candidates.first, recorded: Set(day.compactMap(\.ebirdCode)))
+        guard !Task.isCancelled else { return }
+        reading = result.map { .done($0) } ?? (model.outingsModel.canIdentify ? .failed : .noModel)
+    }
+
+    private func choose(_ choice: Choice) {
+        guard !working, !targets.isEmpty else { return }
+        working = true; error = nil
+        Task {
+            defer { working = false; fetching = false }
+            do {
+                let taxonID: UUID
+                switch choice {
+                case .taxon(let taxon): taxonID = taxon.id
+                case .label(let label): taxonID = try await model.withEBirdReference(fetching: { fetching = true }) { try await model.workspace.library().birdTaxon(for: label) }
+                }
+                try await model.associateSelectedPhotos(taxonID: taxonID, status: .confirmed, keepingOthers: keepsOthers, undoManager: inheritedUndoManager ?? undoManager, ids: targets); close()
+            } catch { self.error = model.describe(error) }
         }
     }
     private func close() { if let onClose { onClose() } else { dismiss() } }
@@ -400,16 +572,15 @@ struct PhotoObservationPicker: View {
     @State private var loading = false
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("关联观察 · \(targets.count) 张").font(.headline)
-            TextField("搜索物种、地点或来源编号", text: $search).textFieldStyle(.roundedBorder).accessibilityIdentifier("observationAssociation.search")
-            Text("请核对拍摄日期与地点。此操作建立关联，不会补写照片 GPS。").font(.caption).foregroundStyle(.secondary)
+            Text(L("关联观察记录 · \(targets.count) 张")).font(AtlasStyle.Scale.section)
+            TextField(L("搜索物种或地点"), text: $search).textFieldStyle(.roundedBorder).accessibilityIdentifier("observationAssociation.search")
             List(selection: $selectedID) {
                 ForEach(entries) { entry in
                     Button { selectedID = entry.id } label: {
                         HStack {
                             VStack(alignment: .leading, spacing: AtlasStyle.Spacing.xxs) {
-                                Text(entry.observation.fields.observedOn + " · " + (entry.observation.fields.originalCommonName ?? entry.observation.fields.originalScientificName ?? "未鉴定"))
-                                Text(entry.location?.fields.name ?? "地点未记录").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                Text(entry.observation.fields.observedOn + " · " + (entry.observation.fields.originalCommonName ?? entry.observation.fields.originalScientificName ?? L("未鉴定")))
+                                Text(entry.location?.fields.name ?? L("地点未记录")).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).lineLimit(1)
                             }
                             Spacer()
                             if selectedID == entry.id { AtlasIcon(symbol: "checkmark") }
@@ -417,14 +588,14 @@ struct PhotoObservationPicker: View {
                     }.buttonStyle(AtlasButtonStyle(selected: selectedID == entry.id, kind: .row)).accessibilityAddTraits(selectedID == entry.id ? .isSelected : [])
                         .accessibilityIdentifier("observationAssociation.record." + entry.id.uuidString)
                 }
-                if entries.count < total { Button("载入更多观察") { Task { await load(more: true) } }.disabled(loading) }
+                if entries.count < total { Button(L("载入更多")) { Task { await load(more: true) } }.disabled(loading) }
             }.frame(height: 240)
             if loading { ProgressView().controlSize(.small) }
-            if let error { Text(error).font(.caption).foregroundStyle(AtlasStyle.Palette.amberText) }
+            if let error { Text(error).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.red) }
             HStack {
-                Button("取消") { close() }.keyboardShortcut(.cancelAction)
+                Button(L("取消")) { close() }.keyboardShortcut(.cancelAction)
                 Spacer()
-                Button("关联所选照片") {
+                Button(L("关联")) {
                     guard let selectedID else { return }
                     Task {
                         do { try await model.associateSelectedPhotos(observationID: selectedID, undoManager: inheritedUndoManager ?? undoManager, ids: targets); close() }

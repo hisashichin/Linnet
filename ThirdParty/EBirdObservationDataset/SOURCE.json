@@ -1,0 +1,18 @@
+{
+  "name": "EOD – eBird Observation Dataset",
+  "publisher": "Cornell Lab of Ornithology, via GBIF.org",
+  "published": "2026-10-01",
+  "page": "https://www.gbif.org/dataset/4fa7b334-ce0d-4e88-aaae-2e0c138d049e",
+  "doi": "https://doi.org/10.15468/aomfnb",
+  "citation": "Imani J, Audette C, Auer T, Barker S, Barry J, Charnoky M, Crowley C, Curtis J, Davies I, Davis C, Diaz R, Feinberg S, Fink D, Ganger J, Garrett J, Hanks C, Hayes M, Hochachka W, Iliff M, Jordan A, Ligocki S, Long T, Morris W, Morrow S, Oldham L, Padilla Obregon F, Robinson O, Rodewald A, Schloss M, Sims B, Smith A, Smith J, Smith M, Stillman A, Stokowski M, Strimas-Mackey M, Sullivan B, Tedeschi A, Weber D, Wolf H, Wood C (2026). EOD – eBird Observation Dataset. Cornell Lab of Ornithology. Sampling event dataset https://doi.org/10.15468/aomfnb accessed via GBIF.org on 2026-12-24.",
+  "license": "CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)",
+  "downloaded": "2026-12-24",
+  "changes": "Only which species are recorded in which country, and whether with more than a few records; names replaced by eBird species codes.",
+  "note": "Scripts/generate_region_species.py asks GBIF for the names recorded in each country (about 5 MB, not kept in the repository) and writes Sources/NatureAtlasApp/Resources/region-species.json. eBird withholds the records of sensitive species.",
+  "files": [
+    {
+      "path": "../../Sources/NatureAtlasApp/Resources/region-species.json",
+      "sha256": "cbe834d3f80659eae75b358fd56a6caa378d662fb47ce760a9b8a16b856ecf30"
+    }
+  ]
+}

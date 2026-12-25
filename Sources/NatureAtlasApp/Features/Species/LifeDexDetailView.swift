@@ -1,25 +1,44 @@
 import NatureAtlasCore
 import SwiftUI
 
-/// One species' page, opened from a card: a title card with its names and the chosen cover, the numbers, then the
-/// sightings beside the classification and IUCN status at the same height, and the works as their own wall below.
-/// Nothing is said twice: the names are only in the title card, the counts only in the numbers.
+/// The measures of a species' page with a photo (the user's choice of several drawings, 2026-12-25): the photo and, under
+/// it, the sightings; beside them one unbroken column that says at each height what stands at its left: what bird it is
+/// beside the photo, what was seen of it beside the sightings, on the same lines.
+struct SpeciesPageLayout: Equatable {
+    let width: CGFloat
+    static let gap: CGFloat = 22, inset: CGFloat = 24, label: CGFloat = 56
+    /// From the photo to the headings under it; the column's hairline runs through the middle.
+    static let between: CGFloat = 34, heading: CGFloat = 24, underHeading: CGFloat = 10
+    /// A sighting's height, which the column's rows share, and how many are shown.
+    static let row: CGFloat = 60, rows = 4, listInset: CGFloat = 6
+    static var listHeight: CGFloat { row * CGFloat(rows) + listInset * 2 }
+    var side: CGFloat { min(380, max(340, (width * 0.35).rounded())) }
+    var photoWidth: CGFloat { max(0, width - Self.gap - side) }
+    /// The camera's 3:2, but never so tall that a wide window shows only the photo.
+    var photoHeight: CGFloat { min(500, (photoWidth * 2 / 3).rounded()) }
+    /// The height of the photo beside an introduction this tall (its half of the gap included): a long name makes both taller.
+    func photoHeight(beside introduction: CGFloat) -> CGFloat { max(photoHeight, introduction - Self.between / 2) }
+}
+
 /// What a species page last showed, by species and member, so opening it again shows that at once and reads afresh
 /// behind it (the page used to open empty, with a spinner, and then fill in and push everything down).
 @MainActor enum LifeDexDetailCache {
     struct Content {
         var history: [ObservationJournalEntry]; var sightings: Int; var works: [Photo]; var workTotal: Int
-        var firstLocations: [UUID: Location]; var carryOver: LifeDexReidentification?; var iucn: IUCNLookup?
+        var firstLocations: [UUID: Location]; var iucn: IUCNLookup?
         /// What tells two readings apart, for setting only what changed.
         var signature: String {
             ([history.map { $0.id.uuidString }.joined(separator: ","), String(sightings), works.map { "\($0.id)\($0.metadata.revision)" }.joined(separator: ","),
-              String(workTotal), firstLocations.map { "\($0.key)\($0.value.id)" }.sorted().joined(separator: ","), carryOver.map { "\($0.id)" } ?? ""]).joined(separator: "|")
+              String(workTotal), firstLocations.map { "\($0.key)\($0.value.id)" }.sorted().joined(separator: ",")]).joined(separator: "|")
         }
     }
     static var content: [String: Content] = [:]
     static func key(_ taxonID: UUID, _ personID: UUID?) -> String { taxonID.uuidString + "|" + (personID?.uuidString ?? "") }
 }
 
+/// One species' page, opened from a card: its photo beside what bird it is, the sightings beside what they come to, and
+/// the works as their own wall below. A species without a photo has a title card at full width instead, with the sightings
+/// beside the classification. Nothing is said twice.
 struct LifeDexDetailView: View {
     let taxonID: UUID
     @ObservedObject var browser: LifeDexBrowserModel
@@ -28,7 +47,7 @@ struct LifeDexDetailView: View {
         if let kept = LifeDexDetailCache.content[LifeDexDetailCache.key(taxonID, browser.personID)] {
             _history = State(initialValue: kept.history); _sightings = State(initialValue: kept.sightings)
             _works = State(initialValue: kept.works); _workTotal = State(initialValue: kept.workTotal)
-            _firstLocations = State(initialValue: kept.firstLocations); _carryOver = State(initialValue: kept.carryOver)
+            _firstLocations = State(initialValue: kept.firstLocations)
             _loaded = State(initialValue: true); _loading = State(initialValue: false)
             if let iucn = kept.iucn { _iucn = State(initialValue: iucn) }
         }
@@ -53,14 +72,14 @@ struct LifeDexDetailView: View {
     @AppStorage(SpeciesSecondNamePreference.scientificKey) private var showScientific = true
     /// The facts table's height, which the sightings card takes; and one sighting row's, to know how many fit.
     @State private var factsHeight: CGFloat = 0
+    /// How tall the names and the classification beside the photo are.
+    @State private var introHeight: CGFloat = 0
     @State private var rowHeight: CGFloat = 52
     @State private var allSightings = false
     /// Whether this species' sightings and works have been read once, so the numbers never show a passing 0.
     @State private var loaded = false
-    /// A sighting eBird re-identified, when this species is on either side of it: the new species may take the old one's number.
-    @State private var carryOver: LifeDexReidentification?
-    @State private var confirmsCarryOver = false
-    @State private var carrying = false
+    /// 封面和裁切 for this species, while it is open.
+    @State private var coverSubject: CoverEditor.Subject?
     private var record: LifeDexCardRecord? { browser.cards.first { $0.id == taxonID } }
     /// One store for the app's life: statuses are kept on disk and in memory between pages.
     @ObservedObject private var iucnSync = IUCNSync.shared
@@ -71,10 +90,12 @@ struct LifeDexDetailView: View {
                 ScrollView {
                     // The way back is in the toolbar, where the viewer's is.
                     VStack(alignment: .leading, spacing: 0) {
-                        hero(record)
-                        if let carryOver { carryOverNotice(carryOver).padding(.top, 16) }
-                        if let error { Text(error).font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.red).textSelection(.enabled).padding(.top, 12) }
-                        dataArea(record).padding(.top, 26)
+                        let picture = browser.picture(record) != nil || !works.isEmpty, question = browser.question(taxonID)
+                        if !picture { titleCard(record).fixedSize(horizontal: false, vertical: true) }
+                        // Above the photo, whose column runs on beside the sightings with nothing between.
+                        if let question { LifeDexQuestionNotice(question: question).padding(picture ? .bottom : .top, 16) }
+                        if let error { Text(error).font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.red).textSelection(.enabled).padding(picture ? .bottom : .top, 12) }
+                        if picture { opening(record) } else { dataArea(record).padding(.top, 26) }
                         // Without works the numbers already say 0; an empty wall would say it again.
                         if !works.isEmpty { worksSection.padding(.top, 30) }
                     }
@@ -84,26 +105,19 @@ struct LifeDexDetailView: View {
                 // Holding focus lets Escape (and ⌘[) lead back to the grid.
                 .focusable().focused($focused).focusEffectDisabled()
                 .onAppear { focused = true }
-                .onKeyPress(.escape) { browser.update { $0.path = [] }; return .handled }
+                .onKeyPress(.escape) { model.leaveSpeciesPage(); return .handled }
             } else if browser.loading || browser.records.isEmpty {
                 // Opened straight from a saved page: the atlas is still being read, which is not a missing record.
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 VStack(alignment: .leading, spacing: AtlasStyle.Spacing.section) {
-                    AtlasUnavailable(title: "暂时无法读取此收录", icon: "questionmark.folder", description: "返回图鉴并刷新资料。永久编号不会因此删除。")
+                    AtlasUnavailable(title: L("无法读取此物种"), icon: "exclamationmark.triangle", description: L("请返回图鉴后重试。"))
                 }.atlasPagePadding()
             }
         }
         .atlasRemembersScroll(page: "species", context: taxonID.uuidString)
+        .sheet(item: $coverSubject) { CoverEditor(subject: $0).environmentObject(model) }
         .accessibilityIdentifier("lifedex.detail")
-        .confirmationDialog(carryOver.map { "让\(speciesName($0.toTaxonID))沿用 No. \(String(format: "%04d", $0.keptNumber))？" } ?? "", isPresented: $confirmsCarryOver, titleVisibility: .visible) {
-            Button("沿用编号") { if let carryOver { Task { await applyCarryOver(carryOver) } } }
-            Button("取消", role: .cancel) {}
-        } message: {
-            if let item = carryOver {
-                Text("将先自动保存资料库快照。\(speciesName(item.fromTaxonID))的收录撤下，\(speciesName(item.toTaxonID))改为 No. \(String(format: "%04d", item.keptNumber))，No. \(String(format: "%04d", item.releasedNumber)) 留给下一个新物种。本次更正将记入图鉴的审计记录。")
-            }
-        }
         // Opened straight from a saved page, the atlas may still be loading; read again once its record is there.
         .task(id: "\(taxonID)-\(browser.personID?.uuidString ?? "")-\(model.archiveDisplayRevision)-\(record != nil)") { await loadContext() }
         .task(id: "\(record?.taxon.fields.scientificName ?? "")-\(iucnSync.revision)-\(iucnSync.running)") { await loadIUCN() }
@@ -118,73 +132,169 @@ struct LifeDexDetailView: View {
     /// in its own language.
     private func firstSeen(_ record: LifeDexCardRecord) -> Text? {
         guard let entry = entry(record), let date = entry.state.discovery?.firstKnownOn else { return nil }
-        let line = Text("首见 " + OutingText.full(String(date.prefix(10))))
+        let line = Text(L("首见 ") + OutingText.full(String(date.prefix(10))))
         guard let location = firstLocations[entry.owner.id] else { return line }
         return Text.run([line, AtlasTypesetting.place(locationNameParts(location.fields.name).primary, location: location)], separator: " · ")
     }
-    private func speciesName(_ id: UUID) -> String {
-        browser.records.first { $0.taxon.id == id }.map { browser.names($0.taxon, preference: namePreference).primary } ?? "新物种"
-    }
-    /// Shown on both species' pages: eBird moved the sighting, so the new species may keep the number it was first given.
-    private func carryOverNotice(_ item: LifeDexReidentification) -> some View {
-        let kept = String(format: "%04d", item.keptNumber), released = String(format: "%04d", item.releasedNumber)
-        return HStack(alignment: .center, spacing: 14) {
-            AtlasIcon(symbol: "arrow.clockwise", size: 15).foregroundStyle(AtlasStyle.Palette.amberText)
-            VStack(alignment: .leading, spacing: 3) {
-                Text("eBird 中此记录已改为\(speciesName(item.toTaxonID))").font(AtlasStyle.Scale.body.weight(.medium))
-                Text("\(speciesName(item.toTaxonID))可沿用\(speciesName(item.fromTaxonID))的 No. \(kept)，当前的 No. \(released) 将留给下一个新物种。")
-                    .font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
-            }
-            Spacer(minLength: 8)
-            if carrying { ProgressView().controlSize(.small) }
-            Button("沿用 No. \(kept)") { confirmsCarryOver = true }
-                .buttonStyle(AtlasTintedButtonStyle(tint: AtlasStyle.Palette.amber)).disabled(carrying).accessibilityIdentifier("lifedex.detail.carryOver")
-        }
-        .padding(.horizontal, 18).padding(.vertical, 14)
-        .background(AtlasStyle.Palette.amber.opacity(0.10), in: .rect(cornerRadius: AtlasStyle.Radius.card))
-    }
-    private func applyCarryOver(_ item: LifeDexReidentification) async {
-        carrying = true; defer { carrying = false }
-        do {
-            let store = try await model.workspace.library()
-            try await store.applyLifeDexReidentification(item, reason: "eBird 中改鉴定，新物种沿用原编号")
-            carryOver = nil
-            await model.refresh()
-            // The old species' entry is gone; its page leads on to the new species, now under the old number.
-            browser.update { $0.path = [item.toTaxonID] }
-        } catch { self.error = model.describe(error) }
+    /// The first sighting's day and place on their own.
+    private func first(_ record: LifeDexCardRecord) -> (day: String, place: Text?)? {
+        guard let entry = entry(record), let date = entry.state.discovery?.firstKnownOn else { return nil }
+        return (OutingText.full(String(date.prefix(10))), firstLocations[entry.owner.id].map { AtlasTypesetting.place(locationNameParts($0.fields.name).primary, location: $0) })
     }
     private func backTitle() -> String? { record.map { browser.names($0.taxon, preference: namePreference).primary } }
 
-    /// The title card and, beside it, the species' chosen work as its own card, as wide as the column below it, so the
-    /// page stands in two columns. The card holds the number, the name, the second name when one is chosen in 设置, the
-    /// italic scientific name unless turned off, the IUCN status and the first sighting, the months it was recorded in at
-    /// its top right, and at its foot the numbers.
-    /// Without a work it shows the confirmed original the atlas uses (film mark), else the card is alone at full width.
-    private func hero(_ record: LifeDexCardRecord) -> some View {
-        let photo = record.representativePhoto?.id ?? works.first?.id
-        let coverWidth: CGFloat = width >= 760 ? 340 : min(340, max(200, (width * 0.38).rounded()))
-        return HStack(alignment: .top, spacing: 22) {
-            // The card is as tall as its text; the cover takes that height, so no gap opens above the numbers.
-            titleCard(record)
-            if let photo {
-                Button { if works.contains(where: { $0.id == photo }) { model.openPhotoBrowser(photo, photos: works, backTitle: backTitle()) } } label: {
-                    Color.clear.overlay { StoredPhotoImage(photoID: photo, fill: true, targetPixelSize: 1400, focus: .card).allowsHitTesting(false) }
-                        .clipShape(.rect(cornerRadius: AtlasStyle.Radius.card)).contentShape(.rect(cornerRadius: AtlasStyle.Radius.card))
+    // MARK: With a photo
+
+    private func opening(_ record: LifeDexCardRecord) -> some View {
+        typealias Page = SpeciesPageLayout
+        let page = Page(width: width), photo = page.photoHeight(beside: introHeight)
+        return HStack(alignment: .top, spacing: Page.gap) {
+            VStack(alignment: .leading, spacing: 0) {
+                cover(record, width: page.photoWidth).frame(height: photo)
+                sightingsSection(record, height: Page.listHeight, row: Page.row).padding(.top, Page.between)
+            }
+            .frame(width: page.photoWidth)
+            VStack(alignment: .leading, spacing: 0) {
+                introduction(record).frame(minHeight: page.photoHeight + Page.between / 2, alignment: .top)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if abs($0 - introHeight) > 0.5 { introHeight = $0 } }
+                    .overlay(alignment: .bottom) { hairline }
+                summary(record).padding(.top, Page.between / 2).padding(.horizontal, Page.inset)
+            }
+            .frame(width: page.side)
+            .background(AtlasStyle.Palette.card, in: .rect(cornerRadius: AtlasStyle.Radius.card))
+        }
+        .foregroundStyle(AtlasStyle.Palette.ink)
+    }
+    private var hairline: some View { Rectangle().fill(AtlasStyle.Palette.ink.opacity(0.07)).frame(height: 1).allowsHitTesting(false) }
+
+    /// The chosen work, or without a finished photo the confirmed original the atlas uses (marked 原片).
+    @ViewBuilder private func cover(_ record: LifeDexCardRecord, width: CGFloat) -> some View {
+        let picture = browser.picture(record), photo: UUID? = switch picture { case .work(let shown, _): shown; case .original: nil; case nil: works.first?.id }
+        let crop: CoverCrop? = if case .work(_, let crop)? = picture { crop } else { nil }, pixels = max(1400, Int(width * 2))
+        if let photo {
+            Button { if works.contains(where: { $0.id == photo }) { model.openPhotoBrowser(photo, photos: works, backTitle: backTitle()) } } label: {
+                Color.clear.overlay { StoredPhotoImage(photoID: photo, fill: true, targetPixelSize: pixels, focus: .whole, crop: crop).allowsHitTesting(false) }
+                    .clipShape(.rect(cornerRadius: AtlasStyle.Radius.card)).contentShape(.rect(cornerRadius: AtlasStyle.Radius.card))
+            }
+            .buttonStyle(AtlasPhotoButtonStyle(kind: .open)).coverButton(lights: true) { chooseCover(record) }.contextMenu { Button(L("封面和裁切…")) { chooseCover(record) } }
+        } else if let original = browser.originalCover(record) {
+            OriginalCoverImage(cover: original, pixels: pixels).clipShape(.rect(cornerRadius: AtlasStyle.Radius.card))
+                .coverButton { chooseCover(record) }.contextMenu { Button(L("封面和裁切…")) { chooseCover(record) } }
+        }
+    }
+
+    /// What bird it is. The number has the corner to itself and the names sit on the classification; what room is left
+    /// lies between the two, where a long name grows into it. (With the room under the names, they stood apart from the
+    /// classification and crowded the number.)
+    private func introduction(_ record: LifeDexCardRecord) -> some View {
+        let f = record.taxon.fields, names = browser.names(record.taxon, preference: namePreference)
+        let second = secondName.name(f, primary: names.primary) { browser.localName(record.id, language: $0) }
+        return VStack(alignment: .leading, spacing: 0) {
+            Text(entry(record).map { String(format: "No. %04d", $0.number) } ?? " ").font(AtlasStyle.Scale.section).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft)
+            Spacer(minLength: 20)
+            AtlasTypesetting.text(names.primary).font(AtlasStyle.Scale.speciesTitle).italic(names.primaryIsScientific).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+            if let second { AtlasTypesetting.text(second).font(AtlasStyle.Scale.cardTitle.weight(.regular)).padding(.top, 2) }
+            if showScientific, !names.primaryIsScientific {
+                AtlasTypesetting.text(f.scientificName).italic().font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.soft).lineLimit(1).padding(.top, 4)
+            }
+            VStack(spacing: 0) {
+                ForEach(Array(factRows(record.taxon).enumerated()), id: \.offset) { _, row in
+                    let scale = isScale(row.value)
+                    HStack(alignment: scale ? .center : .firstTextBaseline, spacing: 0) {
+                        sideLabel(row.name)
+                        factView(row.value, taxon: record.taxon, scale: SpeciesPageLayout(width: width).side - SpeciesPageLayout.inset * 2 - SpeciesPageLayout.label).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .font(AtlasStyle.Scale.body).padding(.vertical, 9).frame(minHeight: 36)
+                    .overlay(alignment: .top) { hairline }
                 }
-                .buttonStyle(.plain).frame(width: coverWidth).frame(maxHeight: .infinity)
-            } else if let original = browser.originalCover(record) {
-                // No finished photo yet: the confirmed original the atlas shows, marked as one.
-                OriginalCoverImage(cover: original, pixels: 1536).clipShape(.rect(cornerRadius: AtlasStyle.Radius.card))
-                    .frame(width: coverWidth).frame(maxHeight: .infinity)
+            }
+            .padding(.top, 22)
+        }
+        .textSelection(.enabled)
+        .padding(.top, 22).padding(.horizontal, SpeciesPageLayout.inset).padding(.bottom, 13)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+    private func sideLabel(_ text: String) -> some View {
+        Text(text).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).lineLimit(1).frame(width: SpeciesPageLayout.label, alignment: .leading)
+    }
+
+    /// What was seen of it, on the lines of the sightings at its left: the numbers take the first row, the first sighting
+    /// the second, the months the last two, each in the middle of its own.
+    private func summary(_ record: LifeDexCardRecord) -> some View {
+        typealias Page = SpeciesPageLayout
+        let months = SpeciesMonths.seen(browser.sightings(of: record)?.months ?? [], first: entry(record)?.state.discovery?.firstKnownOn)
+        let places = Set(history.compactMap { $0.location?.id }).count
+        return VStack(alignment: .leading, spacing: Page.underHeading) {
+            sectionTitle(L("观察概况"), "").frame(height: Page.heading)
+            VStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    if loaded {
+                        count(sightings, L("次观察", as: sightings == 1 ? "one" : nil)); count(places, L("个地点", as: places == 1 ? "one" : nil)); count(workTotal, L("张成片", as: workTotal == 1 ? "one" : nil))
+                    } else { ProgressView().controlSize(.small).frame(maxWidth: .infinity, alignment: .leading) }
+                }
+                .frame(height: Page.row).overlay(alignment: .bottom) { hairline }
+                HStack(alignment: .firstTextBaseline, spacing: 0) {
+                    sideLabel(L("首见"))
+                    VStack(alignment: .leading, spacing: 2) {
+                        let first = first(record)
+                        Text(first?.day ?? "—").monospacedDigit()
+                        if let place = first?.place { place.foregroundStyle(AtlasStyle.Palette.soft).lineLimit(1) }
+                        // Its line is kept while the place is read, so the day does not move up when it comes.
+                        else if !loaded { Text(verbatim: " ").accessibilityHidden(true) }
+                    }
+                    .font(AtlasStyle.Scale.body).frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(height: Page.row).overlay(alignment: .bottom) { hairline }
+                HStack(alignment: .firstTextBaseline, spacing: 0) { sideLabel(L("月份")); SpeciesMonths(months: months, wide: true) }
+                    .frame(height: Page.row * CGFloat(Page.rows - 2))
+            }
+            .padding(.vertical, Page.listInset)
+        }
+    }
+    /// The number over its unit, a third of the column each, so four figures and a longer language fit.
+    private func count(_ value: Int, _ unit: String) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(value.grouped).font(AtlasStyle.Scale.metric)
+            Text(unit).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
+        }
+        .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading).accessibilityElement(children: .combine)
+    }
+
+    /// Every finished photo of the species and every original confirmed as it, whose file is here.
+    private func chooseCover(_ record: LifeDexCardRecord) {
+        guard let person = (entry(record)?.owner.id) else { return }
+        Task {
+            guard let store = try? await model.workspace.library() else { return }
+            let confirmed = ((try? await store.confirmedOriginals(personIDs: [person])) ?? []).filter { $0.taxonID == taxonID }, root = browser.originalsRoot(person)
+            let originals = await Task.detached(priority: .userInitiated) {
+                var seen = Set<String>()
+                return confirmed.compactMap { original -> CoverEditor.Original? in
+                    let key = OriginalNoteKey(path: original.path, capturedAt: original.capturedAt, fileSize: 0).text
+                    return seen.insert(key).inserted ? OriginalCover.file(original.path, root: root).map { CoverEditor.Original(key: key, url: $0.url) } : nil
+                }
+            }.value
+            let choice = browser.coverChoices[person]?[taxonID], marked = (try? await store.markedSpeciesCover(taxonID: taxonID)) ?? nil
+            // As the library ranks them without a cover chosen: 精选, then the stars.
+            let own = works.min { a, b in
+                (a.fields.isFeatured ? 0 : 1, -(a.fields.rating ?? 0), a.id.uuidString) < (b.fields.isFeatured ? 0 : 1, -(b.fields.rating ?? 0), b.id.uuidString)
+            }?.id
+            coverSubject = CoverEditor.Subject(title: L("\(browser.names(record.taxon, preference: namePreference).primary)的封面"), subtitle: L("用于图鉴、物种页和首页"),
+                                               previews: [CGSize(width: 112, height: 112), CGSize(width: 168, height: 112)], works: works.map(\.id), originals: originals,
+                                               current: browser.shownCover(record, originals: originals), isChosen: choice != nil || marked.map { browser.holds($0, record, person: person) } == true,
+                                               automatic: own.map { .work($0) } ?? browser.originalCovers[person]?[taxonID].flatMap { cover in originals.first { $0.url == cover.url } }.map { .original($0.key) },
+                                               ownCut: { key in browser.originalCovers[person]?[taxonID].flatMap { cover in originals.contains { $0.key == key && $0.url == cover.url } ? cover.ownCut(aspect: 1) : nil } }) { choice in
+                await model.saveSpeciesCover(taxonID: taxonID, personID: person, choice)
             }
         }
-        .fixedSize(horizontal: false, vertical: true)
     }
+    // MARK: Without a photo
+
+    /// The title card of a species known from lists alone, at full width: the number, the names, the IUCN status and the
+    /// first sighting, the months it was recorded in at its top right, and at its foot the numbers.
     private func titleCard(_ record: LifeDexCardRecord) -> some View {
         let f = record.taxon.fields, names = browser.names(record.taxon, preference: namePreference)
         let second = secondName.name(f, primary: names.primary) { browser.localName(record.id, language: $0) }
-        let number = entry(record).map { String(format: "No. %04d", $0.permanentNumber) }, seen = firstSeen(record)
+        let number = entry(record).map { String(format: "No. %04d", $0.number) }, seen = firstSeen(record)
         let assessed: IUCNStatus? = { if case .found(let status) = iucn, status.isAssessed { return status }; return nil }()
         let months = SpeciesMonths.seen(browser.sightings(of: record)?.months ?? [], first: entry(record)?.state.discovery?.firstKnownOn)
         return VStack(alignment: .leading, spacing: 0) {
@@ -199,12 +309,7 @@ struct LifeDexDetailView: View {
                     if showScientific, !names.primaryIsScientific {
                         AtlasTypesetting.text(f.scientificName).italic().font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.soft).lineLimit(1).textSelection(.enabled).padding(.top, 4)
                     }
-                    if assessed != nil || record.needsReview {
-                        HStack(spacing: 10) {
-                            if let assessed { IUCNBadge(status: assessed) }
-                            if record.needsReview { AtlasStatusChip("证据待审核 · 编号保留", tone: .attention) }
-                        }.padding(.top, 18)
-                    }
+                    if let assessed { IUCNBadge(status: assessed).padding(.top, 18) }
                     if let seen { seen.font(AtlasStyle.Scale.supporting).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft).lineLimit(1).padding(.top, 10) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -227,19 +332,16 @@ struct LifeDexDetailView: View {
         return HStack(alignment: .center, spacing: 10) {
             if loaded {
                 HStack(alignment: .firstTextBaseline, spacing: 26) {
-                    metric(sightings, "次观察")
-                    metric(places, "个地点")
-                    metric(workTotal, "张成片")
+                    metric(sightings, L("次观察", as: sightings == 1 ? "one" : nil))
+                    metric(places, L("个地点", as: places == 1 ? "one" : nil))
+                    metric(workTotal, L("张成片", as: workTotal == 1 ? "one" : nil))
                 }
             } else {
                 ProgressView().controlSize(.small).frame(height: 30)
             }
             Spacer(minLength: 8)
-            if record.needsReview || record.needsReconciliation {
-                Button("审核与更新") { model.isLifeDexPreparationPresented = true }.buttonStyle(AtlasTintedButtonStyle(tint: AtlasStyle.Palette.amber))
-            }
             if sightings > 0 {
-                Button("在出行中查看") { model.showSpeciesOutings(taxonID) }.buttonStyle(AtlasTintedButtonStyle(tint: AtlasStyle.Palette.blue))
+                Button(L("在出行中查看")) { model.showSpeciesOutings(taxonID) }.buttonStyle(AtlasTintedButtonStyle(symbol: "arrow.right"))
                     .accessibilityIdentifier("lifedex.detail.outings")
             }
         }
@@ -247,7 +349,7 @@ struct LifeDexDetailView: View {
     }
     private func metric(_ value: Int, _ unit: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
-            Text(value.formatted(.number.grouping(.never))).font(AtlasStyle.Scale.metric)
+            Text(value.grouped).font(AtlasStyle.Scale.metric)
             Text(unit).font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.soft)
         }.accessibilityElement(children: .combine)
     }
@@ -279,35 +381,41 @@ struct LifeDexDetailView: View {
     /// wall's medium size; two rows until the pill shows the rest. A click opens the viewer.
     private var workColumns: Int { PhotoTimeline.columns(size: 1, width: width) }
     private var worksSection: some View {
-        let limit = workColumns * 2, shown = allWorks ? works : Array(works.prefix(limit))
+        let limit = workColumns * 2
         return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
-                sectionTitle("成片", "")
+                sectionTitle(L("成片"), "")
                 Spacer(minLength: 8)
                 if works.count > limit {
                     // The page reads up to 200; past that it opens what it read and 照片 has them all.
-                    Button(allWorks ? "收起" : workTotal > works.count ? "展开前 \(works.count) 张" : "全部 \(works.count) 张") {
-                        withAnimation(AtlasStyle.Motion.curve(AtlasStyle.Motion.progress, reduceMotion: reduceMotion)) { allWorks.toggle() }
-                    }.buttonStyle(AtlasTintedButtonStyle(tint: AtlasStyle.Palette.blue, symbol: allWorks ? "chevron.up" : "chevron.down"))
+                    Button(allWorks ? L("收起") : workTotal > works.count ? L("展开前 \(works.count) 张") : L("全部 \(works.count) 张")) {
+                        allWorks.toggle()
+                    }.buttonStyle(AtlasTintedButtonStyle(symbol: allWorks ? "chevron.up" : "chevron.down"))
                 }
                 if workTotal > works.count {
-                    Button("在照片中查看全部 \(workTotal) 张") { Task { await model.showSpeciesActivityPhotos(taxonID) } }.buttonStyle(AtlasTintedButtonStyle(tint: AtlasStyle.Palette.blue))
+                    Button(L("在照片中查看全部 \(workTotal) 张")) { Task { await model.showSpeciesActivityPhotos(taxonID) } }.buttonStyle(AtlasTintedButtonStyle(symbol: "arrow.right"))
                 }
             }
             if works.isEmpty {
-                Text(loading ? "正在读取…" : "尚无成片。").font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.soft)
+                Text(loading ? L("正在读取…") : L("尚无成片。")).font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.soft)
                     .padding(22).frame(maxWidth: .infinity, alignment: .leading)
                     .background(AtlasStyle.Palette.card, in: .rect(cornerRadius: AtlasStyle.Radius.card))
             }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: workColumns), spacing: 4) {
-                ForEach(shown) { photo in
-                    // No caption on hover: the squares stay plain; brighter with a light edge is enough.
-                    PhotoTimelineCell(photo: photo, selected: false, name: nil,
-                                      hover: { _ in }, select: { model.openPhotoBrowser(photo.id, photos: works, backTitle: backTitle()) },
-                                      open: { model.openPhotoBrowser(photo.id, photos: works, backTitle: backTitle()) }, press: .open, spoken: backTitle()) {
-                        Button("查看大图") { model.openPhotoBrowser(photo.id, photos: works, backTitle: backTitle()) }
-                        Button("在 Finder 中显示") { Task { await model.revealPhoto(photo.id) } }
-                    }
+            VStack(spacing: 0) {
+                workGrid(works.prefix(limit))
+                AtlasDrawer(open: allWorks, gap: 4) { workGrid(works.dropFirst(limit)) }
+            }
+        }
+    }
+    private func workGrid(_ part: ArraySlice<Photo>) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: workColumns), spacing: 4) {
+            ForEach(part) { photo in
+                // No caption on hover: the squares stay plain; brighter with a light edge is enough.
+                PhotoTimelineCell(photo: photo, selected: false, name: nil,
+                                  hover: { _ in }, select: { model.openPhotoBrowser(photo.id, photos: works, backTitle: backTitle()) },
+                                  open: { model.openPhotoBrowser(photo.id, photos: works, backTitle: backTitle()) }, press: .open, spoken: backTitle()) {
+                    Button(L("查看大图")) { model.openPhotoBrowser(photo.id, photos: works, backTitle: backTitle()) }
+                    Button(L("在 Finder 中显示")) { Task { await model.revealPhoto(photo.id) } }
                 }
             }
         }
@@ -316,24 +424,29 @@ struct LifeDexDetailView: View {
     // MARK: Sightings
 
     private func countText(_ observation: Observation) -> String {
-        switch observation.fields.count { case .exact(let n): "\(n) 只"; case .unknown: "未计数"; case .notRecorded: "" }
+        switch observation.fields.count { case .exact(let n): L("\(n) 只"); case .unknown: L("未计数"); case .notRecorded: "" }
     }
     /// How many rows fit the card: all of them in a stack only up to five.
     private func foldedCount(_ height: CGFloat?) -> Int {
         guard let height else { return 5 }
         return max(3, Int(((height - 12) / max(rowHeight, 30)).rounded(.down)))
     }
-    private func sightingsSection(_ record: LifeDexCardRecord, height: CGFloat?) -> some View {
-        let fit = foldedCount(height), folded = Array(history.prefix(fit)), more = history.count > fit
+    /// Beside the summary (`row` given) each sighting has the height of its rows, few or many, and the way to the outings is here.
+    private func sightingsSection(_ record: LifeDexCardRecord, height: CGFloat?, row: CGFloat? = nil) -> some View {
+        let fit = row == nil ? foldedCount(height) : SpeciesPageLayout.rows, folded = Array(history.prefix(fit)), more = history.count > fit
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
-                sectionTitle("观察记录", "")
+                sectionTitle(L("观察记录"), "")
                 Spacer(minLength: 8)
                 if more || allSightings {
-                    Button(allSightings ? "收起" : "全部 \(sightings) 次") {
-                        withAnimation(AtlasStyle.Motion.curve(AtlasStyle.Motion.progress, reduceMotion: reduceMotion)) { allSightings.toggle() }
-                    }.buttonStyle(AtlasTintedButtonStyle(tint: AtlasStyle.Palette.blue, symbol: allSightings ? "chevron.up" : "chevron.down"))
+                    Button(allSightings ? L("收起") : L("全部 \(sightings) 次")) {
+                        allSightings.toggle()
+                    }.buttonStyle(AtlasTintedButtonStyle(symbol: allSightings ? "chevron.up" : "chevron.down"))
                     .accessibilityIdentifier("lifedex.detail.allSightings")
+                }
+                if row != nil, sightings > 0 {
+                    Button(L("在出行中查看")) { model.showSpeciesOutings(taxonID) }.buttonStyle(AtlasTintedButtonStyle(symbol: "arrow.right"))
+                        .accessibilityIdentifier("lifedex.detail.outings")
                 }
             }
             .frame(height: 24)
@@ -341,21 +454,25 @@ struct LifeDexDetailView: View {
                 if loading && history.isEmpty {
                     ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if history.isEmpty {
-                    Text(record.photographed ? "此收录来自已确认的照片，尚无观察记录。" : "证据待核对，原编号保留。")
+                    Text(record.photographed ? L("由已确认的照片计入，尚无观察记录。") : browser.question(taxonID) != nil ? L("记录暂不计入，处理后恢复显示。") : L("尚无观察记录。"))
                         .font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.soft)
                         .padding(14).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 } else if allSightings, height != nil {
-                    StatisticsScrollingList(rowHeight: rowHeight, unit: "次") {
-                        ForEach(history) { item in sightingRow(item, last: item.id == history.last?.id) }
+                    AtlasScrollingList(rowHeight: row ?? rowHeight, unit: L("次")) {
+                        ForEach(history) { item in sightingRow(item, last: item.id == history.last?.id, fill: row) }
                         if sightings > history.count { listedOnly }
                     }
                 } else {
-                    let rows = allSightings ? history : folded
                     // A full fold shares the card's height out among its rows, so the bottom gap matches the top.
-                    let fill: CGFloat? = !allSightings && rows.count == fit ? height.map { ($0 - 12) / CGFloat(fit) } : nil
+                    let fill: CGFloat? = row ?? (folded.count == fit ? height.map { ($0 - 12) / CGFloat(fit) } : nil), last = (allSightings ? history : folded).last?.id
                     VStack(spacing: 0) {
-                        ForEach(rows) { item in sightingRow(item, last: item.id == rows.last?.id, fill: fill) }
-                        if allSightings, sightings > history.count { listedOnly }
+                        ForEach(folded) { item in sightingRow(item, last: item.id == last, fill: fill) }
+                        AtlasDrawer(open: allSightings) {
+                            VStack(spacing: 0) {
+                                ForEach(history.dropFirst(fit)) { item in sightingRow(item, last: item.id == history.last?.id) }
+                                if sightings > history.count { listedOnly }
+                            }
+                        }
                     }
                     .frame(maxHeight: .infinity, alignment: .top)
                 }
@@ -368,7 +485,7 @@ struct LifeDexDetailView: View {
         }
     }
     private var listedOnly: some View {
-        Text("仅列出最近 \(history.count) 次，完整记录请在出行中查看。").font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
+        Text(L("仅列出最近 \(history.count) 次，完整记录请在出行中查看。")).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
             .padding(.horizontal, 8).padding(.vertical, 10).frame(maxWidth: .infinity, alignment: .leading)
     }
     /// Date and weekday, the place in its own words with the English below, the count; a click opens that outing.
@@ -382,7 +499,7 @@ struct LifeDexDetailView: View {
                         .font(AtlasStyle.Scale.supporting).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft)
                 }.frame(width: 112, alignment: .leading)
                 VStack(alignment: .leading, spacing: 1) {
-                    (place.map { AtlasTypesetting.place($0.primary, location: item.location) } ?? Text("地点未记录")).font(AtlasStyle.Scale.body).lineLimit(1)
+                    (place.map { AtlasTypesetting.place($0.primary, location: item.location) } ?? Text(L("地点未记录"))).font(AtlasStyle.Scale.body).lineLimit(1)
                     if let english = place?.secondary { AtlasTypesetting.text(english).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).lineLimit(1) }
                 }
                 Spacer(minLength: 8)
@@ -395,7 +512,7 @@ struct LifeDexDetailView: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if $0 > 30, abs($0 - rowHeight) > 0.5 { rowHeight = $0 } }
             .frame(height: fill).contentShape(.rect)
         }
-        .buttonStyle(.plain).atlasHover(radius: 6)
+        .buttonStyle(.plain).atlasHover(radius: AtlasStyle.Radius.thumbnail)
         // Hairlines run the row's width, as the table's beside it do.
         .overlay(alignment: .bottom) { if !last { Rectangle().fill(AtlasStyle.Palette.ink.opacity(0.06)).frame(height: 1).padding(.horizontal, 8).allowsHitTesting(false) } }
         .accessibilityIdentifier("lifedex.evidence." + item.id.uuidString)
@@ -403,30 +520,32 @@ struct LifeDexDetailView: View {
 
     // MARK: Species facts
 
-    /// The classification, the Latin first with the order's and family's name after it when the first species name is
-    /// Chinese (the fixed lists are Chinese only; there is no reliable Chinese for genera), and the IUCN status on its
+    /// The classification, the Latin first with the order's and family's name after it when the species names are in the
+    /// interface's language (those lists are in it; there are no reliable names for genera), and the IUCN status on its
     /// scale, and where they come from. The names are in the title card.
-    private func facts(_ taxon: Taxon) -> some View {
-        let l = taxon.fields.lineage, chinese = namePreference.language() == .chinese
+    private func factRows(_ taxon: Taxon) -> [(name: String, value: FactValue)] {
+        let l = taxon.fields.lineage, sameLanguage = namePreference.language().rawValue == InterfaceLanguage.current.rawValue
         func clean(_ value: String?) -> String? { value.flatMap { let v = $0.trimmingCharacters(in: .whitespaces); return v.isEmpty ? nil : v } }
         func ranked(_ latin: String?, _ local: (String) -> String) -> FactValue? {
-            clean(latin).map { latin in let name = local(latin); return .rank(local: name == latin || !chinese ? nil : name, latin: latin) }
+            clean(latin).map { latin in let name = local(latin); return .rank(local: name == latin || !sameLanguage ? nil : name, latin: latin) }
         }
-        let rows: [(String, FactValue)] = [
-            ranked(l.orderName, browser.orderName).map { ("目", $0) },
-            ranked(l.family, browser.familyName).map { ("科", $0) },
-            clean(l.genus).map { ("属", .italic($0)) },
+        return [
+            ranked(l.orderName, browser.orderName).map { (L("目"), $0) },
+            ranked(l.family, browser.familyName).map { (L("科"), $0) },
+            clean(l.genus).map { (L("属"), .italic($0)) },
             ("IUCN", .iucn),
-            sources(taxon).isEmpty ? nil : ("来源", .sources(sources(taxon))),
+            sources(taxon).isEmpty ? nil : (L("来源"), .sources(sources(taxon))),
         ].compactMap { $0 }
-        return VStack(alignment: .leading, spacing: 10) {
-            sectionTitle("分类与保护", "").frame(height: 24)
+    }
+    private func isScale(_ value: FactValue) -> Bool { if case .iucn = value, case .found = iucn { return true }; return false }
+    private func facts(_ taxon: Taxon) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionTitle(L("分类与保护"), "").frame(height: 24)
             VStack(spacing: 0) {
-                ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
-                    let scale: Bool = { if case .iucn = row.1, case .found = iucn { return true }; return false }()
-                    HStack(alignment: scale ? .center : .firstTextBaseline, spacing: 10) {
-                        Text(row.0).foregroundStyle(AtlasStyle.Palette.soft).frame(width: 64, alignment: .leading)
-                        factView(row.1, taxon: taxon).frame(maxWidth: .infinity, alignment: .leading)
+                ForEach(Array(factRows(taxon).enumerated()), id: \.offset) { index, row in
+                    HStack(alignment: isScale(row.value) ? .center : .firstTextBaseline, spacing: 10) {
+                        Text(row.name).foregroundStyle(AtlasStyle.Palette.soft).frame(width: 64, alignment: .leading)
+                        factView(row.value, taxon: taxon).frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .font(AtlasStyle.Scale.body).padding(.horizontal, 14).padding(.vertical, 9)
                     .overlay(alignment: .top) { if index > 0 { Rectangle().fill(AtlasStyle.Palette.ink.opacity(0.06)).frame(height: 1).padding(.horizontal, 14) } }
@@ -440,7 +559,7 @@ struct LifeDexDetailView: View {
     }
     private enum FactValue { case text(String), japanese(String), italic(String), quiet(String), rank(local: String?, latin: String), iucn, sources([FactSource]) }
     private struct FactSource: Identifiable { let name: String; let url: URL; var id: String { name } }
-    @ViewBuilder private func factView(_ value: FactValue, taxon: Taxon) -> some View {
+    @ViewBuilder private func factView(_ value: FactValue, taxon: Taxon, scale: CGFloat? = nil) -> some View {
         switch value {
         case .text(let text): Text(text)
         case .japanese(let text): Text(text).typesettingLanguage(Locale.Language(identifier: "ja"))
@@ -449,12 +568,12 @@ struct LifeDexDetailView: View {
         case .rank(let local, let latin):
             // Orders and families are upright (only genera and species are italic); the Latin first, the name after.
             if let local { Text.run([Text(latin), Text(" · ").foregroundStyle(AtlasStyle.Palette.faint), Text(local).foregroundStyle(AtlasStyle.Palette.soft)]) } else { Text(latin) }
-        case .iucn: iucnFact(taxon)
+        case .iucn: iucnFact(taxon, width: scale)
         case .sources(let sources):
             HStack(spacing: 5) {
                 ForEach(sources) { source in
                     if source.id != sources.first?.id { Text("·").foregroundStyle(AtlasStyle.Palette.faint) }
-                    Link(destination: source.url) { HStack(spacing: 3) { Text(source.name); AtlasIcon(symbol: "arrow.up.right", size: 9) }.contentShape(.rect) }
+                    Link(destination: source.url) { HStack(spacing: 3) { Text(source.name); AtlasIcon(symbol: "arrow.up.right", size: 10) }.atlasTextHover() }
                         .buttonStyle(.plain).foregroundStyle(AtlasStyle.Palette.blue)
                 }
             }
@@ -467,24 +586,24 @@ struct LifeDexDetailView: View {
         var sources: [FactSource] = []
         if let page = browser.eBirdPage(taxon) { sources.append(FactSource(name: "eBird", url: page)) }
         if case .found(let status) = iucn, status.isAssessed, let url = status.url ?? IUCNLookup.search(status.listedName ?? taxon.fields.scientificName) {
-            sources.append(FactSource(name: "IUCN 红色名录", url: url))
+            sources.append(FactSource(name: L("IUCN 红色名录"), url: url))
         }
         return sources
     }
     /// The scale with the species' place on it; or why there is none.
-    @ViewBuilder private func iucnFact(_ taxon: Taxon) -> some View {
+    @ViewBuilder private func iucnFact(_ taxon: Taxon, width: CGFloat?) -> some View {
         switch iucn {
         case .loading:
-            HStack(spacing: 6) { ProgressView().controlSize(.mini); Text("正在取得…") }.font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
-        case .noKey: Text("AviList 中没有与此物种对应的评估（eBird 与 BirdLife 的物种划分不同）。可在设置 › 物种资料中填写 IUCN 令牌补全。").font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
+            HStack(spacing: 6) { ProgressView().controlSize(.mini); Text(L("正在取得…")) }.font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
+        case .noKey: Text(L("AviList 中没有与此物种对应的评估（eBird 与 BirdLife 的物种划分不同）。可在“设置 › 物种资料”中填写 IUCN API 密钥补全。")).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
                 .fixedSize(horizontal: false, vertical: true)
         case .unavailable(let reason): Text(reason).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
         case .found(let status) where !status.isAssessed:
-            Text("IUCN 红色名录中未找到此学名。").font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
+            Text(L("IUCN 红色名录中未找到此学名。")).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
         case .found(let status):
             VStack(alignment: .leading, spacing: 0) {
-                IUCNScale(category: status.category)
-                // The category is in the title card; the Red List is named in the row below, AviList on 设置's 关于.
+                IUCNScale(category: status.category, width: width)
+                // The category is on the scale (and in the title card of a species without a photo); the Red List is named in the row below, AviList on 设置's 关于.
                 if let note = iucnNote(status) {
                     Text(note).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).padding(.top, 8)
                 }
@@ -494,7 +613,7 @@ struct LifeDexDetailView: View {
 
     /// DD and NE, which are not on the scale, by name; a species found under the Red List's own name says that name.
     private func iucnNote(_ status: IUCNStatus) -> String? {
-        let parts = [IUCNScale.codes.contains(status.category) ? nil : status.name, status.listedName.map { "IUCN 学名 " + $0 }].compactMap { $0 }
+        let parts = [IUCNScale.codes.contains(status.category) ? nil : status.name, status.listedName.map { L("IUCN 学名 ") + $0 }].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
@@ -509,8 +628,8 @@ struct LifeDexDetailView: View {
         guard !Task.isCancelled else { return }
         if !IUCNKeychain.hasKey { iucn = .noKey }
         else if iucnSync.running { iucn = .loading }
-        else if IUCNStatusStore.canLookUp(scientific) { iucn = .unavailable(iucnSync.problem ?? "尚未取得，下次打开图鉴时将重试。") }
-        else { iucn = .unavailable("此学名无法在 IUCN 查询。") }
+        else if IUCNStatusStore.canLookUp(scientific) { iucn = .unavailable(iucnSync.problem ?? L("尚未取得，下次打开图鉴时将重试。")) }
+        else { iucn = .unavailable(L("此学名无法在 IUCN 查询。")) }
     }
 
     private func loadContext() async {
@@ -528,17 +647,15 @@ struct LifeDexDetailView: View {
             photos.mediaRole = .personal; photos.lifeDexEvidenceOnly = true
             let page = try await store.browsePhotos(photos, limit: 200)
             let locations = try await lifeDexFirstLocations(store: store, record: record)
-            let owners = Set(record.entries.map(\.owner.id))
-            let reidentification = try await store.lifeDexReidentifications().first { owners.contains($0.personID) && ($0.fromTaxonID == taxonID || $0.toTaxonID == taxonID) }
             guard !Task.isCancelled else { return }
             let key = LifeDexDetailCache.key(taxonID, browser.personID)
             var fresh = LifeDexDetailCache.Content(history: journal.entries, sightings: journal.total, works: page.photos, workTotal: page.total,
-                                                   firstLocations: locations, carryOver: reidentification, iucn: LifeDexDetailCache.content[key]?.iucn)
+                                                   firstLocations: locations, iucn: LifeDexDetailCache.content[key]?.iucn)
             // Set only when something changed, so a page shown from what was kept does not redraw for the same content.
             if !loaded || fresh.signature != LifeDexDetailCache.content[key]?.signature {
                 history = journal.entries; sightings = journal.total; loaded = true
                 works = page.photos; workTotal = page.total
-                firstLocations = locations; carryOver = reidentification
+                firstLocations = locations
             }
             fresh.iucn = LifeDexDetailCache.content[key]?.iucn
             LifeDexDetailCache.content[key] = fresh
@@ -547,9 +664,11 @@ struct LifeDexDetailView: View {
 }
 
 /// The months of the year a species was ever recorded in, all years together: twelve numbered squares in order,
-/// three a row, the recorded ones blue, so when it is around shows at a glance.
+/// three a row (or six), the recorded ones blue, so when it is around shows at a glance.
 struct SpeciesMonths: View {
     let months: Set<Int>
+    /// Two rows of six over the whole width, their name standing beside them.
+    var wide = false
     /// From the "yyyy-MM" of every outing it was on, and its first date (a first sighting may come from a photo alone).
     nonisolated static func seen(_ months: Set<String>, first: String?) -> Set<Int> {
         Set(months.union(first.map { [$0] } ?? []).compactMap { value in
@@ -558,13 +677,17 @@ struct SpeciesMonths: View {
         })
     }
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Text("见到的月份").font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
-            VStack(spacing: 4) { row(1...3); row(4...6); row(7...9); row(10...12) }
+        Group {
+            if wide { VStack(spacing: 4) { row(1...6); row(7...12) } } else {
+                VStack(alignment: .leading, spacing: 7) {
+                    Text(L("观察到的月份")).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
+                    VStack(spacing: 4) { row(1...3); row(4...6); row(7...9); row(10...12) }
+                }
+                .fixedSize()
+            }
         }
-        .fixedSize()
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("见到的月份：" + months.sorted().map { "\($0) 月" }.joined(separator: "、"))
+        .accessibilityLabel(L("观察到的月份：") + months.sorted().map { L("\($0) 月") }.joined(separator: L("、")))
     }
     private func row(_ range: ClosedRange<Int>) -> some View {
         HStack(spacing: 4) {
@@ -572,7 +695,7 @@ struct SpeciesMonths: View {
                 let on = months.contains(month)
                 Text(verbatim: "\(month)").font(AtlasStyle.Scale.label).monospacedDigit()
                     .foregroundStyle(on ? AtlasStyle.Palette.blue : AtlasStyle.Palette.faint)
-                    .frame(width: 26, height: 22)
+                    .frame(minWidth: 26, maxWidth: wide ? .infinity : 26, minHeight: wide ? 29 : 22)
                     .background(on ? AtlasStyle.Palette.selectedFill : AtlasStyle.Palette.ink.opacity(0.04), in: .rect(cornerRadius: AtlasStyle.Radius.tag))
             }
         }
@@ -611,8 +734,9 @@ enum IUCNLookup {
 }
 
 extension IUCNStatus {
-    static let names = ["EX": "绝灭", "EW": "野外绝灭", "CR": "极危", "EN": "濒危", "VU": "易危", "NT": "近危", "LC": "无危", "DD": "数据缺乏", "NE": "未收录"]
-    var name: String { Self.names[category] ?? category }
+    private static let names = ["EX": "绝灭", "EW": "野外绝灭", "CR": "极危", "EN": "濒危", "VU": "易危", "NT": "近危", "LC": "无危", "DD": "数据缺乏", "NE": "未予评估"]
+    static func name(of category: String) -> String { names[category].map { L(text: $0) } ?? category }
+    var name: String { Self.name(of: category) }
     /// "无危": the population trend and the year of assessment are not shown (AviList gives neither).
     var summary: String { name }
     /// The Red List's own colours, so the categories read as they do everywhere else.
@@ -659,7 +783,7 @@ struct IUCNCodeChip: View {
             .background { if graded { Capsule().fill(colors.fill) } }
             .overlay { if !graded { Capsule().strokeBorder(AtlasStyle.Palette.ink.opacity(0.22), lineWidth: 1) } }
             .fixedSize()
-            .accessibilityLabel(graded ? "IUCN " + (IUCNStatus.names[category ?? ""] ?? "") : "IUCN 等级未取得")
+            .accessibilityLabel(graded ? "IUCN " + IUCNStatus.name(of: category ?? "") : L("IUCN 等级未取得"))
     }
 }
 
@@ -669,10 +793,12 @@ struct IUCNCodeChip: View {
 struct IUCNScale: View {
     let category: String
     static let codes = ["EX", "EW", "CR", "EN", "VU", "NT", "LC"]
-    private static let size: CGFloat = 26, gap: CGFloat = 6
-    private static let circlesTop: CGFloat = 30, height: CGFloat = 86
-    private static var width: CGFloat { size * 7 + gap * 6 }
-    private static func centre(_ index: Int) -> CGFloat { CGFloat(index) * (size + gap) + size / 2 }
+    /// How wide it is to be, its first and last circles at the ends; as narrow as it reads well when not given.
+    var width: CGFloat? = nil
+    private static let size: CGFloat = 26, circlesTop: CGFloat = 30, height: CGFloat = 86
+    private var gap: CGFloat { width.map { max(4, ($0 - Self.size * 7) / 6) } ?? 6 }
+    private var full: CGFloat { Self.size * 7 + gap * 6 }
+    private func centre(_ index: Int) -> CGFloat { CGFloat(index) * (Self.size + gap) + Self.size / 2 }
 
     var body: some View {
         let line = AtlasStyle.Palette.ink.opacity(0.3)
@@ -680,11 +806,11 @@ struct IUCNScale: View {
             Canvas { context, _ in
                 var path = Path()
                 // Ticks above 绝灭 and 无危, below 野外绝灭 and 近危.
-                for index in [0, 6] { path.move(to: CGPoint(x: Self.centre(index), y: 18)); path.addLine(to: CGPoint(x: Self.centre(index), y: 25)) }
+                for index in [0, 6] { path.move(to: CGPoint(x: centre(index), y: 18)); path.addLine(to: CGPoint(x: centre(index), y: 25)) }
                 let below = Self.circlesTop + Self.size
-                for index in [1, 5] { path.move(to: CGPoint(x: Self.centre(index), y: below + 4)); path.addLine(to: CGPoint(x: Self.centre(index), y: below + 11)) }
+                for index in [1, 5] { path.move(to: CGPoint(x: centre(index), y: below + 4)); path.addLine(to: CGPoint(x: centre(index), y: below + 11)) }
                 // The brace over CR, EN and VU.
-                let left = Self.centre(2) - Self.size / 2 + 2, right = Self.centre(4) + Self.size / 2 - 2, middle = (left + right) / 2
+                let left = centre(2) - Self.size / 2 + 2, right = centre(4) + Self.size / 2 - 2, middle = (left + right) / 2
                 path.move(to: CGPoint(x: left, y: 27))
                 path.addQuadCurve(to: CGPoint(x: left + 5, y: 22), control: CGPoint(x: left, y: 22))
                 path.addLine(to: CGPoint(x: middle - 4, y: 22))
@@ -694,12 +820,13 @@ struct IUCNScale: View {
                 path.addQuadCurve(to: CGPoint(x: right, y: 27), control: CGPoint(x: right, y: 22))
                 context.stroke(path, with: .color(line), lineWidth: 1)
             }
-            label("绝灭", x: Self.centre(0), y: 7)
-            label("受威胁", x: Self.centre(3), y: 7)
-            label("无危", x: Self.centre(6), y: 7)
-            label("野外绝灭", x: Self.centre(1), y: Self.height - 7)
-            label("近危", x: Self.centre(5), y: Self.height - 7)
-            HStack(spacing: Self.gap) {
+            label(L("绝灭"), x: centre(0), y: 7)
+            label(L("受威胁"), x: centre(3), y: 7)
+            // "Least Concern" centred on its circle would reach over the edge.
+            label(L("无危"), x: centre(6) - (InterfaceLanguage.current == .english ? width == nil ? 10 : 26 : 0), y: 7)
+            label(L("野外绝灭"), x: centre(1), y: Self.height - 7)
+            label(L("近危"), x: centre(5), y: Self.height - 7)
+            HStack(spacing: gap) {
                 ForEach(Self.codes, id: \.self) { code in
                     let on = code == category, colors = IUCNStatus.colors(code)
                     Text(code).font(AtlasStyle.Scale.badge).foregroundStyle(on ? colors.text : AtlasStyle.Palette.soft)
@@ -710,8 +837,8 @@ struct IUCNScale: View {
             }
             .offset(y: Self.circlesTop)
         }
-        .frame(width: Self.width, height: Self.height, alignment: .topLeading)
-        .accessibilityElement(children: .ignore).accessibilityLabel("IUCN 等级 " + (IUCNStatus.names[category] ?? category))
+        .frame(width: full, height: Self.height, alignment: .topLeading)
+        .accessibilityElement(children: .ignore).accessibilityLabel(L("IUCN 等级 ") + IUCNStatus.name(of: category))
     }
     private func label(_ text: String, x: CGFloat, y: CGFloat) -> some View {
         Text(text).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).lineLimit(1).fixedSize().position(x: x, y: y)

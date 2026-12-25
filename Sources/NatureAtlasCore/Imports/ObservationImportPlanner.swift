@@ -47,18 +47,18 @@ enum ObservationImportPlanner {
             var taxonID: UUID?
             if message != nil || row.observation == nil { disposition = .invalid }
             else if let fields = row.observation {
-                if identities[identity(fields)]!.count > 1 { disposition = .invalid; message = "同一文件出现多条相同来源行身份，无法确定条目对应；请核对来源文件。" }
+                if identities[identity(fields)]!.count > 1 { disposition = .invalid; message = L("文件中有重复记录，无法确定对应的条目。") }
                 if let login = row.sourceUsername, login.caseInsensitiveCompare(account.fields.username) != .orderedSame {
-                    disposition = .invalid; message = "该行 user_login 与选中的来源账号不符。"
+                    disposition = .invalid; message = L("此行的用户与所选账号不符。")
                 }
                 if let id = row.sourceUserID, let expected = account.fields.externalUserID, id != expected {
-                    disposition = .invalid; message = "该行 user_id 与选中的来源账号不符。"
+                    disposition = .invalid; message = L("此行的用户与所选账号不符。")
                 }
                 if fields.source == .inaturalist && row.sourceUsername == nil && row.sourceUserID == nil {
-                    disposition = .invalid; message = "iNaturalist 缺少 user_login / user_id，无法核对记录归属。"
+                    disposition = .invalid; message = L("缺少用户信息，无法核对记录归属。")
                 }
                 if let id = row.sourceUserID, row.sourceUsername == nil, account.fields.externalUserID != id {
-                    disposition = .invalid; message = "该行只有 user_id，请先使用具有相同外部用户 ID 的账号。"
+                    disposition = .invalid; message = L("此行缺少用户名，无法核对记录归属。")
                 }
                 if let found = try db.query("SELECT * FROM observations WHERE source_account_id=? AND source=? AND source_record_id=? AND source_item_key=? AND deleted_at IS NULL",
                                            [.text(accountID.uuidString), .text(fields.source.rawValue), .optional(fields.sourceRecordID), .text(fields.sourceItemKey)]).first {
@@ -67,8 +67,8 @@ enum ObservationImportPlanner {
                 // A withdrawn record keeps its UUID. The file can only bring back what a file withdrew.
                 var revivedID: UUID?
                 if existing == nil, disposition != .invalid, let gone = try withdrawn(fields, accountID: accountID, database: db) {
-                    if gone.bySource { revivedID = gone.id; message = "曾随来源文件作废，现重新出现；将恢复原记录。" }
-                    else { disposition = .conflict; message = "此记录已手动作废，导入不会自动恢复；可在“设置 → 已作废与已移除”中恢复。" }
+                    if gone.bySource { revivedID = gone.id; message = L("此前已作废，现重新出现，将恢复原记录。") }
+                    else { disposition = .conflict; message = L("此记录已手动作废，可在“设置 › 资料库”中恢复。") }
                 }
                 var renamedFrom: String?
                 if existing == nil, revivedID == nil, disposition != .invalid, disposition != .conflict,
@@ -79,16 +79,16 @@ enum ObservationImportPlanner {
                 if fields.source == .ebird, let found = try db.query("SELECT * FROM checklists WHERE source_account_id=? AND submission_id=?",
                                                                      [.text(accountID.uuidString), .optional(fields.sourceRecordID)]).first {
                     checklist = try ArchiveRepository.decode(ChecklistFields.self, found)
-                    if disposition != .invalid && checklist?.metadata.deletedAt != nil { disposition = .conflict; message = "该 Checklist 已标记删除，不能自动恢复或覆盖。" }
+                    if disposition != .invalid && checklist?.metadata.deletedAt != nil { disposition = .conflict; message = L("此清单已作废，导入时不恢复。") }
                     else if disposition != .invalid && checklist!.fields.rawPayload != row.checklist!.rawPayload {
                         let stored = try db.query("SELECT id,source_item_key FROM observations WHERE checklist_id=? AND deleted_at IS NULL", [.text(checklist!.id.uuidString)])
                         let storedKeys = try Set(stored.filter { try policy != .reconcileChecklists || !explainedIDs.contains($0.uuid("id")) }.map { try $0.string("source_item_key") })
                         if policy == .keepExisting {
-                            disposition = .conflict; message = "Checklist 字段有变化；本次保留已有 Checklist 及其条目。"
+                            disposition = .conflict; message = L("清单信息有变更，本次保留已有清单。")
                         } else if !storedKeys.isSubset(of: incomingKeys[fields.sourceRecordID!] ?? []) {
-                            disposition = .conflict; message = "Checklist 字段有变化，但文件未包含全部既有条目；保留整个 Checklist。"
+                            disposition = .conflict; message = L("清单信息有变更，但文件中的条目不完整，保留已有清单。")
                         } else if try db.query("SELECT i.id FROM observation_import_items i JOIN observations o ON o.id=i.observation_id WHERE o.checklist_id=? AND i.status IN ('inserted','updated') LIMIT 1", [.text(checklist!.id.uuidString)]).isEmpty {
-                            disposition = .conflict; message = "既有 Checklist 没有本导入器的来源快照，保留原记录。"
+                            disposition = .conflict; message = L("无法比对已有清单，保留原记录。")
                         }
                     }
                 }
@@ -102,16 +102,16 @@ enum ObservationImportPlanner {
                 }
                 if disposition != .invalid && disposition != .conflict, let existing {
                     let oldObservers = try Set(db.query("SELECT person_id FROM observation_observers WHERE observation_id=? AND deleted_at IS NULL", [.text(existing.id.uuidString)]).map { try $0.uuid("person_id") })
-                    if oldObservers != Set(observers) { disposition = .conflict; message = "既有实际观察者与本次选择不同，保留原归属。" }
+                    if oldObservers != Set(observers) { disposition = .conflict; message = L("已有记录属于其他成员，保留原记录。") }
                     else if ImportCanonical.sameSourceContent(existing.fields.rawPayload, fields.rawPayload) && (checklist == nil || checklist!.fields.rawPayload == row.checklist!.rawPayload) {
                         disposition = .duplicate
                     } else if try db.query("SELECT id FROM observation_import_items WHERE observation_id=? AND status IN ('inserted','updated') LIMIT 1", [.text(existing.id.uuidString)]).isEmpty {
-                        disposition = .conflict; message = "既有记录没有本导入器的来源快照，保留原记录。"
+                        disposition = .conflict; message = L("无法比对已有记录，保留原记录。")
                     } else if let renamedFrom {
-                        disposition = .changed; message = "来源名称由 \(renamedFrom) 变为 \(fields.originalScientificName ?? "未鉴定")；沿用原记录，照片、活动和观察者关联保留，按新名称重新对应物种。"
+                        disposition = .changed; message = L("名称由 \(renamedFrom) 改为 \(fields.originalScientificName ?? L("未鉴定"))，沿用原记录并重新对应物种。")
                     } else if identityChanged(existing.fields, fields) {
-                        disposition = .changed; message = policy.writesChanges ? "来源鉴定已改为 \(fields.originalScientificName ?? "未鉴定")；将按新名称重新对应物种。" : "来源鉴定有变化；本次保留已有记录。"
-                    } else { disposition = .changed; message = policy.writesChanges ? "将更新来源字段；内部分类、活动和观察者关联保留。" : "来源字段有变化；本次保留已有记录。" }
+                        disposition = .changed; message = policy.writesChanges ? L("鉴定已改为 \(fields.originalScientificName ?? L("未鉴定"))，将重新对应物种。") : L("鉴定有变更，本次保留已有记录。")
+                    } else { disposition = .changed; message = policy.writesChanges ? L("将更新有变更的内容。") : L("内容有变更，本次保留已有记录。") }
                 }
                 if let revivedID, disposition == .new {
                     previews.append(ObservationImportPreviewRow(id: row.id, disposition: .new, message: message, existingObservationID: revivedID,
@@ -125,7 +125,7 @@ enum ObservationImportPlanner {
                    try !db.query("SELECT id FROM observations WHERE source_account_id=? AND source='ebird' AND source_record_id=? AND original_scientific_name=? AND source_item_key!=? AND deleted_at IS NULL LIMIT 1",
                                  [.text(accountID.uuidString), .optional(fields.sourceRecordID), .optional(fields.originalScientificName), .text(fields.sourceItemKey)]).isEmpty {
                     disposition = .conflict
-                    message = "同一清单和学名已有不同的来源行身份，可能新增或改变了 Species Code；保留原记录；如需沿用，请改选“按文件核对清单”。"
+                    message = L("同一清单中已有此物种的记录，保留原记录。如需更新，请选择“以文件为准”。")
                 }
             }
             previews.append(ObservationImportPreviewRow(id: row.id, disposition: disposition, message: message,
@@ -141,7 +141,7 @@ enum ObservationImportPlanner {
                   indices.contains(where: { [.conflict, .invalid].contains(previews[$0].disposition) }) else { continue }
             for index in indices where previews[index].disposition != .invalid {
                 let old = previews[index]
-                previews[index] = ObservationImportPreviewRow(id: old.id, disposition: .conflict, message: "Checklist 有未解决冲突，本批保留该 Checklist 的全部条目。",
+                previews[index] = ObservationImportPreviewRow(id: old.id, disposition: .conflict, message: L("所属清单有冲突，保留已有清单的全部条目。"),
                     existingObservationID: old.existingObservationID, existingRevision: old.existingRevision, checklistID: old.checklistID,
                     checklistRevision: old.checklistRevision, mappingID: old.mappingID, mappingRevision: old.mappingRevision, taxonID: old.taxonID)
             }
@@ -195,7 +195,7 @@ enum ObservationImportPlanner {
             guard let listed = incoming[submission] else {
                 result += entries.map {
                     ObservationReconciliation(observationID: $0.id, revision: $0.revision, kind: .withdrawn, submissionID: submission, observedOn: $0.fields.observedOn,
-                        oldName: $0.fields.originalScientificName ?? "未鉴定", newName: nil, rowID: nil, reason: "文件中已无此清单")
+                        oldName: $0.fields.originalScientificName ?? L("未鉴定"), newName: nil, rowID: nil, reason: L("文件中已无此清单"))
                 }
                 continue
             }
@@ -205,7 +205,7 @@ enum ObservationImportPlanner {
             func pair(_ old: Stored, _ row: CSVObservationRow, _ reason: String) {
                 missing.removeAll { $0.id == old.id }; fresh.removeAll { $0.id == row.id }
                 result.append(ObservationReconciliation(observationID: old.id, revision: old.revision, kind: .renamed, submissionID: submission, observedOn: old.fields.observedOn,
-                    oldName: old.fields.originalScientificName ?? "未鉴定", newName: row.observation!.originalScientificName, rowID: row.id, reason: reason))
+                    oldName: old.fields.originalScientificName ?? L("未鉴定"), newName: row.observation!.originalScientificName, rowID: row.id, reason: reason))
             }
             func unique(_ reason: String, _ same: (ObservationFields, ObservationFields) -> Bool) {
                 for old in missing {
@@ -214,12 +214,12 @@ enum ObservationImportPlanner {
                     pair(old, options[0], reason)
                 }
             }
-            unique("学名相同，来源补充或更换了 Species Code") { EBirdTaxonomyReference.nameKey($0.originalScientificName ?? "") == EBirdTaxonomyReference.nameKey($1.originalScientificName ?? "") }
-            unique("同一清单中数量与备注都相同，且唯一") { $0.rawCount == $1.rawCount && $0.description == $1.description }
-            if missing.count == 1, fresh.count == 1 { pair(missing[0], fresh[0], "同一清单中仅此一条消失、仅此一条新增") }
+            unique(L("学名相同，物种代码有变更")) { EBirdTaxonomyReference.nameKey($0.originalScientificName ?? "") == EBirdTaxonomyReference.nameKey($1.originalScientificName ?? "") }
+            unique(L("同一清单中数量与备注都相同，且唯一")) { $0.rawCount == $1.rawCount && $0.description == $1.description }
+            if missing.count == 1, fresh.count == 1 { pair(missing[0], fresh[0], L("同一清单中仅此一条变更")) }
             result += missing.map {
                 ObservationReconciliation(observationID: $0.id, revision: $0.revision, kind: .withdrawn, submissionID: submission, observedOn: $0.fields.observedOn,
-                    oldName: $0.fields.originalScientificName ?? "未鉴定", newName: nil, rowID: nil, reason: "文件中的同一清单已无此条目")
+                    oldName: $0.fields.originalScientificName ?? L("未鉴定"), newName: nil, rowID: nil, reason: L("文件中的同一清单已无此条目"))
             }
         }
         return result.sorted { ($0.observedOn, $0.submissionID, $0.observationID.uuidString) < ($1.observedOn, $1.submissionID, $1.observationID.uuidString) }

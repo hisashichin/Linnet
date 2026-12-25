@@ -4,13 +4,20 @@ import SwiftUI
 
 /// Which language a piece of text is set in, so each is drawn with its own glyphs: Japanese place and species names
 /// with Japanese forms, Traditional Chinese with Traditional forms, Latin text (English names, scientific names,
-/// English place names) with the Latin font and its own punctuation. Simplified Chinese, the interface's language, is
-/// set once at each root (`atlasInterfaceTypesetting`).
+/// English place names) with the Latin font and its own punctuation. The interface's own language is set once at each
+/// root (`atlasInterfaceTypesetting`); Simplified Chinese names are set as such when that is another.
 enum AtlasTypesetting {
     static let japanese = Locale.Language(identifier: "ja")
     static let traditional = Locale.Language(identifier: "zh-Hant")
     static let english = Locale.Language(identifier: "en")
     static let korean = Locale.Language(identifier: "ko")
+    static let simplified = Locale.Language(identifier: "zh-Hans")
+    /// The language to set a text in where it differs from the interface's own.
+    static func setting(of text: String, region: String? = nil) -> Locale.Language? {
+        if let language = language(of: text, region: region) { return language }
+        guard InterfaceLanguage.current != .chinese, text.unicodeScalars.contains(where: { (0x3400...0x9FFF).contains($0.value) }) else { return nil }
+        return simplified
+    }
 
     /// `region` is an eBird region code (JP-13, TW, CN-45) when the text is a place whose region is known; it settles
     /// Han-only names. Without one, Han text in Traditional or Japanese forms is taken as Japanese, as most of the
@@ -67,22 +74,25 @@ enum AtlasTypesetting {
     /// The text as a `Text`, set in its own language; join pieces with `+` so each keeps its own.
     static func text(_ string: String, region: String? = nil) -> Text {
         let value = Text(verbatim: string)
-        guard let language = language(of: string, region: region) else { return value }
+        guard let language = setting(of: string, region: region) else { return value }
         return value.typesettingLanguage(language)
     }
 }
 
 extension View {
-    /// The interface's own text in Simplified Chinese glyphs, at every root that draws text (the window, the toolbar's
+    /// The interface's own text in its language's glyphs (Simplified Chinese unless another is chosen), at every root that draws text (the window, the toolbar's
     /// items, floating menus, tooltips, the works grid's squares). Left alone, the system picks a font per character by
     /// the Mac's languages: with Japanese first, 已、就 came from a Japanese font and 验、证 (which Japanese does not
     /// write) from a Chinese one, so "已就绪" and "已保存" stood a size apart. Japanese and other names set their own.
-    func atlasInterfaceTypesetting() -> some View { typesettingLanguage(Locale.Language(identifier: "zh-Hans")) }
+    func atlasInterfaceTypesetting() -> some View {
+        typesettingLanguage(Locale.Language(identifier: InterfaceLanguage.current.rawValue))
+            .environment(\.locale, Locale(identifier: InterfaceLanguage.current.rawValue))
+    }
 
     /// Sets the view's text in the language `text` is written in (see `AtlasTypesetting.language`).
     func typeset(_ text: String, region: String? = nil) -> some View {
-        let language = AtlasTypesetting.language(of: text, region: region)
-        return typesettingLanguage(language ?? Locale.Language(identifier: "zh-Hans"), isEnabled: language != nil)
+        let language = AtlasTypesetting.setting(of: text, region: region)
+        return typesettingLanguage(language ?? AtlasTypesetting.simplified, isEnabled: language != nil)
     }
     /// eBird names a place in its own language; set it with that language's glyphs.
     func placeTypesetting(_ outing: Outing) -> some View { typeset(outing.placeName, region: outing.regionCode) }

@@ -1,3 +1,4 @@
+import NatureAtlasCore
 import SwiftUI
 
 /// The parts the two kinds of import share on 整理's right side: three steps — choose a file, check it, done — the first
@@ -22,20 +23,26 @@ struct ImportStepsBar: View {
 }
 
 /// The check and a finished import, written as 出行 writes an outing: a title row with its action, a row of cards (the
-/// choices open the app's own menus), any notes, then the file's own content, all in one scroll. The steps sit on top.
-struct ImportPage<Content: View>: View {
+/// choices open the app's own menus), any notes, then the file's own content. The steps sit on top; the title row stays
+/// under them while the rest scrolls, so what is being done and its button are in sight however long the list is.
+struct ImportPage<Header: View, Content: View>: View {
     var step: Int? = 2
     var titles = ImportSteps.checklist
+    @ViewBuilder var header: Header
     @ViewBuilder var content: Content
+    @State private var scrolled = false
     /// The page margin that follows the window's width, as the works grid and every other page use.
     @Environment(\.atlasPageInset) private var pageInset
     var body: some View {
         VStack(spacing: 0) {
             if let step { ImportStepsBar(current: step, titles: titles) }
+            header.padding(.horizontal, pageInset).padding(.top, 20).frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(alignment: .bottom) { Rectangle().fill(AtlasStyle.Palette.ink.opacity(0.08)).frame(height: 1).opacity(scrolled ? 1 : 0) }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) { content }
-                    .padding(.horizontal, pageInset).padding(.top, 20).padding(.bottom, 28)
+                    .padding(.horizontal, pageInset).padding(.bottom, 28)
             }
+            .onScrollGeometryChange(for: Bool.self, of: { $0.contentOffset.y + $0.contentInsets.top > 1 }) { _, now in scrolled = now }
         }
     }
 }
@@ -51,7 +58,7 @@ struct ImportTitleRow<Trailing: View>: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(title).font(AtlasStyle.Scale.section).foregroundStyle(AtlasStyle.Palette.ink).lineLimit(1).truncationMode(.middle).help(title)
                     .accessibilityAddTraits(.isHeader)
-                Text(subtitle).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).lineLimit(1)
+                if !subtitle.isEmpty { Text(subtitle).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).lineLimit(1) }
             }
             Spacer(minLength: 8)
             HStack(spacing: AtlasStyle.Spacing.small) { trailing }.font(AtlasStyle.Scale.body)
@@ -92,9 +99,9 @@ struct ImportCard<Menu: View>: View {
         }
         .buttonStyle(.plain).allowsHitTesting(interactive)
         .atlasFloatingMenu(isPresented: $presented, width: menuWidth) {
-            VStack(spacing: 0) { menu { presented = false } }.padding(AtlasPopoverStyle.inset)
+            AtlasMenuList(rowHeight: AtlasPopoverStyle.rowHeight) { menu { presented = false } }.padding(AtlasPopoverStyle.inset)
         }
-        .accessibilityElement(children: .combine).accessibilityLabel(label + "，" + value)
+        .accessibilityElement(children: .combine).accessibilityLabel(label + L("，") + value)
         .accessibilityIdentifier(identifier)
     }
 }
@@ -107,6 +114,31 @@ struct ImportCardRow<Content: View>: View {
     }
 }
 
+/// A question of two answers on a card of the page: what it is about, what the answer now means, and the app's switch. An
+/// answer that cannot be changed here is shown dimmed, with the reason beside it.
+struct ImportChoiceRow<Value: Hashable>: View {
+    let title: String
+    let detail: String
+    let items: [(value: Value, title: String)]
+    @Binding var selection: Value
+    var enabled = true
+    var identifier: (Value) -> String = { "\($0)" }
+    var body: some View {
+        HStack(spacing: AtlasStyle.Spacing.small) {
+            Text(title).font(AtlasStyle.Scale.body).fixedSize()
+            Text(detail).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).lineLimit(2)
+            Spacer(minLength: 8)
+            AtlasSegmentedControl(items: items, selection: $selection, identifier: identifier).fixedSize()
+                .disabled(!enabled)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .background(AtlasStyle.Palette.card, in: .rect(cornerRadius: AtlasStyle.Radius.card))
+        // As a note's: the cards above it have their own room below.
+        .padding(.bottom, AtlasStyle.Spacing.small)
+        .accessibilityElement(children: .contain)
+    }
+}
+
 /// A note above the content on a soft card: an icon in its colour, a sentence, and an optional action on the right.
 struct ImportNote<Trailing: View>: View {
     let icon: String
@@ -115,7 +147,7 @@ struct ImportNote<Trailing: View>: View {
     @ViewBuilder var trailing: Trailing
     var body: some View {
         HStack(alignment: .center, spacing: AtlasStyle.Spacing.small) {
-            AtlasIcon(symbol: icon, size: 16).foregroundStyle(AtlasStyle.Palette.text(on: tint))
+            AtlasIcon(symbol: icon, size: 15).foregroundStyle(AtlasStyle.Palette.text(on: tint))
             Text(text).font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.ink).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             trailing
@@ -150,29 +182,28 @@ struct ImportFilterBar<Value: Hashable>: View {
     var body: some View {
         let shown = Self.visible(options, total: total)
         if !shown.isEmpty {
-            AtlasSegmentedControl(items: [(all, "全部 \(total.formatted(.number.grouping(.never)))")] + shown.map { ($0.value, "\($0.title) \($0.count.formatted(.number.grouping(.never)))") },
+            AtlasSegmentedControl(items: [(all, L("全部 \(total.grouped)"))] + shown.map { ($0.value, "\($0.title) \($0.count.grouped)") },
                                   selection: $selection, identifier: identifier)
                 .fixedSize().padding(.top, AtlasStyle.Spacing.xxs).padding(.bottom, AtlasStyle.Spacing.small)
         }
     }
 }
 
-/// What one line of a file or one photo came to: new in blue, already there in grey, changed or a problem in amber.
+/// What one line of a file or one photo came to: new or already there in grey, changed or a problem in amber.
 enum ImportRowState: Equatable {
     case new, existing, changed, problem(String), waiting
     var title: String {
         switch self {
-        case .new: "新增"
-        case .existing: "已存在"
-        case .changed: "有变更"
+        case .new: L("新增")
+        case .existing: L("已存在")
+        case .changed: L("有变更")
         case .problem(let title): title
-        case .waiting: "待核对"
+        case .waiting: L("待核对")
         }
     }
     var tone: AtlasStatusTone {
         switch self {
-        case .new: .done
-        case .existing, .waiting: .neutral
+        case .new, .existing, .waiting: .neutral
         case .changed, .problem: .attention
         }
     }
@@ -183,9 +214,9 @@ enum ImportRowState: Equatable {
 struct ImportSteps: View {
     let current: Int
     var titles = ImportSteps.checklist
-    /// An eBird checklist's steps, and photos' (which are copied, not imported).
-    static let checklist = ["选择文件", "核对内容", "导入完成"]
-    static let photos = ["选择文件", "核对内容", "复制完成"]
+    /// An eBird checklist's steps, and photos' (which are copied or moved, not imported).
+    static var checklist: [String] { [L("选择文件"), L("核对内容"), L("导入完成")] }
+    static func photos(moving: Bool = false) -> [String] { [L("选择文件"), L("核对内容"), moving ? L("移动完成") : L("复制完成")] }
     var body: some View {
         HStack(spacing: AtlasStyle.Spacing.xs) {
             ForEach(titles.indices, id: \.self) { index in
@@ -203,7 +234,7 @@ struct ImportSteps: View {
                 }
             }
         }
-        .accessibilityElement(children: .ignore).accessibilityLabel("第 \(current) 步，共 \(titles.count) 步：\(titles[max(0, min(titles.count - 1, current - 1))])")
+        .accessibilityElement(children: .ignore).accessibilityLabel(L("第 \(current) 步，共 \(titles.count) 步：\(titles[max(0, min(titles.count - 1, current - 1))])"))
     }
 }
 
@@ -220,7 +251,6 @@ struct ImportStartPanel<Options: View>: View {
     @ViewBuilder var options: Options
     @EnvironmentObject private var model: AppModel
     @Environment(\.atlasPageInset) private var pageInset
-    @State private var hovered = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -234,18 +264,20 @@ struct ImportStartPanel<Options: View>: View {
                         Text(title).font(AtlasStyle.Scale.cardTitle).foregroundStyle(AtlasStyle.Palette.ink)
                         Text(message).font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.soft).multilineTextAlignment(.center)
                             .fixedSize(horizontal: false, vertical: true)
-                        Text(choose).font(AtlasStyle.Scale.body.weight(.medium)).foregroundStyle(AtlasStyle.Palette.blue).padding(.top, 2)
+                        // The app's pill (`AtlasTintedButtonStyle`), drawn: the whole panel is the button.
+                        Text(choose).font(AtlasStyle.Scale.supporting.weight(.semibold)).foregroundStyle(AtlasStyle.Palette.text(on: AtlasStyle.Palette.blue))
+                            .padding(.horizontal, 10).padding(.vertical, 4).background(AtlasStyle.Palette.blue.opacity(0.14), in: .capsule).padding(.top, 6)
                     }
                     .padding(.vertical, 36).padding(.horizontal, 24).frame(maxWidth: .infinity, minHeight: ImportPageMetrics.startHeight)
-                    .background(hovered ? AtlasStyle.Palette.card : .clear, in: .rect(cornerRadius: AtlasStyle.Radius.card))
+                    .atlasHover(radius: AtlasStyle.Radius.card)
                     .overlay {
                         RoundedRectangle(cornerRadius: AtlasStyle.Radius.card, style: .continuous)
                             .strokeBorder(AtlasStyle.Palette.ink.opacity(0.18), style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
                     }
                     .contentShape(.rect(cornerRadius: AtlasStyle.Radius.card))
                 }
-                .buttonStyle(.plain).disabled(model.isBusy).onHover { hovered = $0 }
-                .accessibilityLabel(title + "，" + choose).accessibilityIdentifier(identifier)
+                .buttonStyle(.plain).disabled(model.isBusy)
+                .accessibilityLabel(title + L("，") + choose).accessibilityIdentifier(identifier)
                 options
             }
             .padding(.vertical, 40).padding(.horizontal, pageInset)

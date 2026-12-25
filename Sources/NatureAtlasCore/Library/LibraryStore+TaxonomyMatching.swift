@@ -71,9 +71,9 @@ extension LibraryStore {
         }
     }
 
-    /// Explicit application only. The normal app open/import path never invokes this operation.
-    /// Audit and changes share one SQLite transaction in the existing metadata namespace.
-    public func applyEBirdTaxonomy(planID: UUID) throws -> TaxonomyMatchReceipt {
+    /// Everything the check found certain, on an explicit confirm; opening and importing invoke it for forms only
+    /// (`countFormsAsSpecies`). Audit and changes share one SQLite transaction in the existing metadata namespace.
+    public func applyEBirdTaxonomy(planID: UUID, formsOnly: Bool = false) throws -> TaxonomyMatchReceipt {
         guard !isImportingPhotos else { throw AtlasDataError.operationInProgress }
         let db = try connection(), key = "taxonomy.match.v1." + planID.uuidString
         return try db.transaction {
@@ -85,7 +85,7 @@ extension LibraryStore {
                   try prepared.fingerprint == taxonomyFingerprint(db) else { throw ObservationImportError.stalePreview }
             let plan = prepared.report
             var created = 0, targets: [String: UUID] = [:], applied: [TaxonomyAppliedRecord] = []
-            for evidence in plan.rows where evidence.decision == .automatic {
+            for evidence in plan.rows where evidence.decision == .automatic && (!formsOnly || evidence.isForm) {
                 let reference = evidence.candidates[0]
                 let taxonID: UUID
                 if let cached = targets[reference.code] { taxonID = cached }

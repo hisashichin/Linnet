@@ -6,10 +6,10 @@ public enum ObservationGroup: String, Codable, CaseIterable, Identifiable, Senda
     public var id: String { rawValue }
     public var title: String {
         switch self {
-        case .birds: "鸟类"; case .insects: "昆虫"; case .mammals: "哺乳类"
-        case .reptiles: "爬行类"; case .amphibians: "两栖类"; case .fish: "鱼类"
-        case .arachnids: "蛛形类"; case .crustaceans: "甲壳类"; case .molluscs: "软体动物"
-        case .plants: "植物"; case .fungi: "真菌"
+        case .birds: L("鸟类"); case .insects: L("昆虫"); case .mammals: L("哺乳类")
+        case .reptiles: L("爬行类"); case .amphibians: L("两栖类"); case .fish: L("鱼类")
+        case .arachnids: L("蛛形类"); case .crustaceans: L("甲壳类"); case .molluscs: L("软体动物")
+        case .plants: L("植物"); case .fungi: L("真菌")
         }
     }
     public static func resolve(className: String?, phylum: String?, kingdom: String?, source: DataSource, iconicName: String?) -> Self? {

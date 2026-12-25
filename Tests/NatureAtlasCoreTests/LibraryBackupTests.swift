@@ -76,7 +76,8 @@ final class LibraryBackupTests: XCTestCase, @unchecked Sendable {
             let receipt = try await f.store.createBackup(at: f.root.deletingLastPathComponent().appendingPathComponent("Backup"))
             let file = receipt.root.appendingPathComponent(f.h.fields.relativePath)
             try Data("TEST FIXTURE altered".utf8).write(to: file)
-            XCTAssertThrowsError(try LibraryBackup.inspect(at: receipt.root))
+            // Said as what it is: "files changed meanwhile, try again" would send one round in circles.
+            XCTAssertThrowsError(try LibraryBackup.inspect(at: receipt.root)) { guard case LibraryBackupError.damaged = $0 else { return XCTFail("\($0)") } }
             XCTAssertThrowsError(try LibraryBackup.restore(receipt, to: target))
             XCTAssertFalse(FileManager.default.fileExists(atPath: target.path))
         }

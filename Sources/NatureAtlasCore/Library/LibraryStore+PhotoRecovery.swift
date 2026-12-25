@@ -25,9 +25,9 @@ extension LibraryStore {
                             let photoID = try duplicate.uuid("id")
                             if (try? verifyDuplicate(photoID, expectedHash: hash, files: files, database: db)) != nil {
                                 try PhotoImportRepository.updateItem(id, status: "duplicate", photoID: photoID, in: db)
-                            } else { try PhotoImportRepository.updateItem(id, status: "failed", message: "此照片的原文件仍缺失或损坏，请重新选择原文件导入。", in: db) }
+                            } else { try PhotoImportRepository.updateItem(id, status: "failed", message: L("此照片的原文件仍缺失或损坏，请重新选择原文件导入。"), in: db) }
                         } else {
-                            try PhotoImportRepository.updateItem(id, status: "failed", message: "本项尚未通过导入预览，请重新选择并检查归属。", in: db)
+                            try PhotoImportRepository.updateItem(id, status: "failed", message: L("此照片未完成导入，请重新选择。"), in: db)
                         }
                         continue
                     }
@@ -59,7 +59,7 @@ extension LibraryStore {
                     }
                     guard try files.exists(stage) else {
                         if try files.exists(fields.relativePath) { throw PhotoImportError.recoveryConflict }
-                        try PhotoImportRepository.updateItem(id, status: "failed", message: "复制尚未完成，请重新选择原文件；来源文件未被修改。", in: db)
+                        try PhotoImportRepository.updateItem(id, status: "failed", message: L("复制未完成，请重新选择原文件。"), in: db)
                         continue
                     }
                     let source = try JPEGInspector.inspect(files.validatedURL(stage))

@@ -1,45 +1,49 @@
-# 架构
+# Architecture
 
-两层：`NatureAtlasCore`（Swift 包，数据与业务）和 `NatureAtlasApp`（SwiftUI / AppKit 界面）。App 依赖 Core；Core 不引入 SwiftUI、AppKit，只用 Foundation、SQLite、ImageIO、CryptoKit、Core ML、Vision 等系统框架，没有第三方依赖；App 只多用一个 Sparkle，用来更新自己。
+English · [简体中文](ARCHITECTURE.zh-CN.md)
+
+There are two layers: `NatureAtlasCore`, a Swift package with the data and the logic, and `NatureAtlasApp`, the interface in SwiftUI and AppKit. The app depends on the core. The core imports neither SwiftUI nor AppKit and has no third-party dependencies, only system frameworks such as Foundation, SQLite, ImageIO, CryptoKit, Core ML and Vision. The app adds one dependency, Sparkle, to update itself.
+
+The code keeps the app's former name, Nature Atlas Studio.
 
 ```text
-SwiftUI 页面（Features/<页面>）
-  → AppModel（@MainActor，按领域拆成 AppModel+*.swift）、OutingsModel（出行页状态）
-    → LibraryWorkspace actor（打开 / 切换资料库，失败保留旧库）
-      → LibraryStore actor（按功能拆成 LibraryStore+*.swift）→ Repositories → SQLiteConnection → 系统 sqlite3
-  → 资料库外的文件：原片（只读扫描、.xmp 星级）、成片文件夹（只读 + 按日期复制进来）、识鸟缓存
+SwiftUI pages (Features/<page>)
+  → AppModel (@MainActor, split by subject into AppModel+*.swift), OutingsModel (state of the outings page)
+    → LibraryWorkspace actor (opens and switches libraries; keeps the old one if that fails)
+      → LibraryStore actor (split by function into LibraryStore+*.swift) → Repositories → SQLiteConnection → the system's sqlite3
+  → files outside the library: originals (read only, stars in .xmp), the folder of finished photos, the identification cache
 ```
 
-## Core 模块
+## Modules of the core
 
-| 目录 | 职责 |
+| Folder | What it does |
 |---|---|
-| `Database/` | `SQLiteConnection`、`SchemaMigrator`（增量迁移，结构见 [数据模型](DATA_MODEL.md)）、每个版本一份 `*Schema.swift` |
-| `Library/` | `LibraryStore` actor 与按功能拆分的扩展（导入、图鉴、改鉴定、统计、原片决定、成片文件夹、分类同步等）；`LibraryWorkspace` 资料库切换；`LibraryLayout` 目录与 Manifest |
-| `Repositories/`、`Models/` | 只由源代码定义的字段映射（界面不能传入 SQL）；记录、筛选、概览等值类型 |
-| `Imports/` | CSV 读取、eBird / iNaturalist 适配、导入预览与比对 |
-| `Outings/` | 由 eBird 清单组成出行；原片扫描与识别缓存（`~/Library/Caches/NatureAtlasStudio/Originals`）；原片复制；.xmp 星级与旗标读写 |
-| `BirdID/` | Core ML 识鸟（BirdTrace）、按地区名录排序候选、自动评星的画质分、Nikon 对焦点读取 |
-| `Taxonomy/` | 固定校验值的 eBird 分类快照、分类接口解析、IUCN 等级、AviList |
-| `LifeDex/` | 个人图鉴的证据查询 |
-| `Photos/` | JPEG 检查、命名、受管文件的安全写入 |
-| `Backup/` | 完整备份、校验、恢复到新目录；`SafeLibraryFiles` 的目录描述符式文件操作 |
+| `Database/` | `SQLiteConnection`, `SchemaMigrator` (step-by-step migrations; the schema is in [Data model](DATA_MODEL.md)), one `*Schema.swift` for each version |
+| `Library/` | The `LibraryStore` actor and its extensions: imports, life list, identifications, statistics, decisions on originals, folders of finished photos, taxonomy; `LibraryWorkspace` switches libraries; `LibraryLayout` knows the folders and the manifest |
+| `Repositories/`, `Models/` | Field mappings defined in source only (the interface cannot pass SQL); value types for records, filters and overviews |
+| `Imports/` | Reading CSV, adapters for eBird and iNaturalist, previews and comparison |
+| `Outings/` | Outings from eBird checklists; scanning originals and caching what was read; copying originals; stars, flags and times in .xmp |
+| `BirdID/` | Core ML identification with BirdTrace, ranking candidates by regional lists, the quality score behind automatic ratings, focus points of Nikon files |
+| `Taxonomy/` | Snapshots of the eBird taxonomy with fixed checksums, parsing its API, IUCN status, AviList |
+| `LifeDex/` | The evidence behind the life list |
+| `Photos/` | Checking JPEGs, names, safe writing of managed files |
+| `Backup/` | Full backup, verification, restoring into a new folder; file operations by directory descriptor in `SafeLibraryFiles` |
 
-## App 结构
+## Structure of the app
 
-- `App/`：`NatureAtlasStudioApp`（入口）、`AppModel` 及扩展、`AtlasCommands`（菜单与快捷键）、`EBirdKeychain`（eBird 密钥只存钥匙串）、`IUCNSync`、`EBirdReleaseWatch`、`L10n`、`LibraryPreferences`。
-- `Features/<页面>/`：Opening（开场动画，Metal 绘制）、Setup（初次设置）、Dashboard（首页）、Outings（出行、鉴定台、地图）、Species（图鉴与物种页）、Photos（照片墙、大图、检查器）、Statistics、Organize（整理页）、Import（eBird 导入与名称对照）、Settings、Update（检查和安装新版本，界面自绘，只有 `SparkleUpdates.swift` 接触 Sparkle）、Navigation（左栏、根视图）、Shared（设计系统 `AtlasStyle` 与公共控件）。
-- 页面只读取原片与记录；写入都经 AppModel 调用 Core。
-- 偏好（检查器显隐、排序、原片总目录、成片文件夹等）存 UserDefaults，跟本机走，不进资料库。
+- `App/`: `NatureAtlasStudioApp` (entry), `AppModel` and its extensions, `AtlasCommands` (menus and shortcuts), `EBirdKeychain` (the eBird key is kept in the keychain only), `IUCNSync`, `EBirdReleaseWatch`, `L10n`, `LibraryPreferences`.
+- `Features/<page>/`: Opening (animation, drawn with Metal), Setup, Dashboard, Outings (with the identification desk and the maps), Species (life list and species pages), Photos (wall, viewer, inspector), Statistics, Organize, Import (eBird import and name mapping), Settings, Update (only `SparkleUpdates.swift` touches Sparkle), Navigation (sidebar and root view), Shared (the design system `AtlasStyle` and common controls).
+- Pages only read originals and records. Everything written goes through AppModel to the core.
+- Preferences such as sorting and folders are in UserDefaults. They belong to the Mac and not to the library.
 
-代码里有两处名称和界面不同：整理页的类型和导航值叫 `Inbox`，图鉴相关类型叫 `LifeDex`。
+Two names differ between the code and the interface: the Organize page is `Inbox` in types and navigation, and types of the life list are called `LifeDex`.
 
-## 数据安全
+## Keeping data safe
 
-- **事务**：开启外键、WAL、同步 FULL。迁移、导入和批量编辑各在一个事务里，失败整体回滚。发现高于当前支持版本的资料库时拒绝打开。
-- **并发编辑**：记录带 `revision`，更新时核对；过期的编辑不会覆盖较新的修改。
-- **CSV**：只读普通文件，拒绝符号链接，核对读取前后的大小与修改时间；上限 50 MB、100,000 行、256 列、单字段 1 MB。预览是只读的，写入前在写锁内重新比对，有变化就要求重新预览。
-- **照片**：写入资料库的文件先暂存，核对长度与 SHA-256 并完整解码，再以不覆盖的方式发布。数据库只存相对路径。
-- **原片**：不移动、不改名、不改写 EXIF，只在旁边写 .xmp 的星级和旗标。
-- **更新**：更新信息和安装包都用 EdDSA 签名，App 核对不符就拒绝；更新只替换 App，不动资料库。
-- **备份**：用 SQLite online backup，包含已提交的 WAL 内容；全部文件列入清单并带 SHA-256。恢复只写到新目录，不覆盖现有资料库。备份没有加密。
+- **Transactions.** Foreign keys, WAL and full sync are on. Each migration, import or batch edit is one transaction and rolls back as a whole. A library from a newer version of the app is refused.
+- **Concurrent edits.** Records carry a `revision` that is checked on update, so a stale edit cannot overwrite a newer one.
+- **CSV.** Only regular files are read, symbolic links are refused, and size and modification time are compared before and after. Limits: 50 MB, 100,000 rows, 256 columns, 1 MB for a field. A preview is read only; before writing it is compared again under the write lock, and a change asks for a new preview.
+- **Photos.** Files written to the library are staged first, checked by length and SHA-256, decoded completely, and then published without overwriting. The database stores relative paths only.
+- **Originals.** RAW files and EXIF are never rewritten; stars, flags and corrected times go into the .xmp beside them. Files move only when photos are added with Move, and the source goes after the copy has been checked.
+- **Updates.** The feed and the installer are signed with EdDSA, and the app refuses either if the signature does not match. An update replaces the app and leaves the library alone.
+- **Backups.** They use SQLite's online backup, so committed WAL content is included. Every file is listed with its SHA-256. A backup is restored into a new folder and never over an existing library. Backups are not encrypted.

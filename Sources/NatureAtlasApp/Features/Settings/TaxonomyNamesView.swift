@@ -27,8 +27,8 @@ struct TaxonomyNamesView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 6) {
-                Text("名称与来源").font(AtlasStyle.Scale.section).accessibilityAddTraits(.isHeader)
-                Text("各物种名称的来源；可选用其他来源的名称，缺少官方名称时可自定义").font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
+                Text(L("名称与来源")).font(AtlasStyle.Scale.section).accessibilityAddTraits(.isHeader)
+                Text(L("可选用其他来源的名称；没有官方名称时可自定义")).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
             }
             .padding(.horizontal, 24).padding(.top, 22).padding(.bottom, 14)
             HStack(spacing: 0) {
@@ -52,7 +52,7 @@ struct TaxonomyNamesView: View {
         VStack(spacing: 8) {
             HStack(spacing: 6) {
                 AtlasIcon(symbol: "magnifyingglass", size: 12).foregroundStyle(AtlasStyle.Palette.faint)
-                TextField("搜索物种", text: $search).textFieldStyle(.plain).font(AtlasStyle.Scale.body)
+                TextField(L("搜索物种"), text: $search).textFieldStyle(.plain).font(AtlasStyle.Scale.body)
             }
             .padding(.horizontal, 9).frame(height: 28)
             .background(AtlasStyle.Palette.ink.opacity(0.06), in: .rect(cornerRadius: AtlasStyle.Radius.control))
@@ -86,7 +86,7 @@ struct TaxonomyNamesView: View {
                     }
                     Spacer(minLength: 8)
                 }
-                SettingsGroup(note: "同一语言有多个名称时，只有一个标为“当前”。缺少官方名称的语言可填写自定义名称。学名与分类以 eBird 为准，不能手动修改。") {
+                SettingsGroup(note: L("学名与分类以 eBird 为准，不可修改。")) {
                     let groups = Self.grouped(options)
                     ForEach(Array(groups.enumerated()), id: \.element.language) { index, group in
                         if index > 0 { SettingsDivider() }
@@ -105,7 +105,7 @@ struct TaxonomyNamesView: View {
             }
             .padding(.top, 2)
         } else {
-            Text(taxa.isEmpty ? "图鉴中尚无物种。" : "选择一个物种").font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.soft).padding(.top, 40)
+            Text(taxa.isEmpty ? L("图鉴中尚无物种。") : L("选择一个物种")).font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.soft).padding(.top, 40)
         }
     }
 
@@ -120,10 +120,10 @@ struct TaxonomyNamesView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if option.isPreferred {
-                Text("当前").font(AtlasStyle.Scale.label.weight(.semibold)).foregroundStyle(AtlasStyle.Palette.blue)
+                Text(L("当前")).font(AtlasStyle.Scale.label.weight(.semibold)).foregroundStyle(AtlasStyle.Palette.blue)
                     .padding(.horizontal, 6).padding(.vertical, 2).background(AtlasStyle.Palette.blue.opacity(0.14), in: .rect(cornerRadius: AtlasStyle.Radius.tag))
             } else if ["zh-Hans", "ja", "en"].contains(option.language) {
-                Button("使用此名称") { Task { await prefer(option) } }.buttonStyle(SettingsButtonStyle()).disabled(busy)
+                Button(L("使用此名称")) { Task { await prefer(option) } }.buttonStyle(SettingsButtonStyle()).disabled(busy)
             }
         }
         .padding(.horizontal, SettingsMetrics.rowInset).padding(.vertical, 8).frame(minHeight: 46)
@@ -133,7 +133,7 @@ struct TaxonomyNamesView: View {
         switch language { case .chinese: Locale(identifier: "zh-Hans"); case .japanese: Locale(identifier: "ja"); case .english: Locale(identifier: "en") }
     }
     static func languageTitle(_ code: String) -> String {
-        ["zh-Hans": "中文", "zh-Hant": "繁体中文", "ja": "日本語", "en": "English"][code] ?? code
+        ["zh-Hans": "中文", "zh-Hant": L("繁体中文"), "ja": "日本語", "en": "English"][code] ?? code
     }
     static let editable = ["zh-Hans", "ja", "en"]
     static func isCustom(_ option: TaxonomyNameOption) -> Bool { option.source.lowercased().contains("manual") }
@@ -154,15 +154,15 @@ struct TaxonomyNamesView: View {
             Text(showsLanguage ? Self.languageTitle(language) : "").font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
                 .frame(width: 64, alignment: .leading)
             if customLanguage == language {
-                SettingsTextField(placeholder: "输入" + Self.languageTitle(language) + "名称", text: $customText, width: 240) { saveCustom(language) }
+                SettingsTextField(placeholder: L("输入\(Self.languageTitle(language))名称"), text: $customText, width: 240) { saveCustom(language) }
                 Spacer(minLength: 8)
-                Button("取消") { customLanguage = nil; customText = "" }.buttonStyle(SettingsButtonStyle())
-                Button("保存") { saveCustom(language) }.buttonStyle(SettingsButtonStyle(prominent: true))
+                Button(L("取消")) { customLanguage = nil; customText = "" }.buttonStyle(SettingsButtonStyle())
+                Button(L("保存")) { saveCustom(language) }.buttonStyle(SettingsButtonStyle(prominent: true))
                     .disabled(customText.trimmingCharacters(in: .whitespaces).isEmpty || busy)
             } else {
                 Button { customLanguage = language; customText = "" } label: {
-                    HStack(spacing: 6) { AtlasIcon(symbol: "plus", size: 11); Text("自定义名称…") }
-                        .font(AtlasStyle.Scale.supporting.weight(.medium)).foregroundStyle(AtlasStyle.Palette.blue).contentShape(.rect)
+                    HStack(spacing: 6) { AtlasIcon(symbol: "plus", size: 12); Text(L("自定义名称…")) }
+                        .font(AtlasStyle.Scale.supporting.weight(.medium)).foregroundStyle(AtlasStyle.Palette.blue).atlasTextHover()
                 }
                 .buttonStyle(.plain).disabled(busy)
                 .accessibilityIdentifier("taxonomy.names.custom." + language)
@@ -191,7 +191,7 @@ struct TaxonomyNamesView: View {
         let origin: String
         if parts.count >= 2, parts[0] == "taxonomy" {
             origin = parts[1] == TaxonomyProvider.ebird.rawValue ? "eBird API" : (TaxonomyProvider(rawValue: parts[1])?.title ?? parts[1])
-        } else if option.source.lowercased().contains("manual") { origin = "自定义" }
+        } else if option.source.lowercased().contains("manual") { origin = L("自定义") }
         else { origin = sourceLabel(option.source) }
         guard let stamp = option.fetchedAt, let date = Self.date(stamp) else { return origin }
         return origin + " · " + OutingText.full(date)

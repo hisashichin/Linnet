@@ -6,20 +6,20 @@ public enum PhotoImportError: Error, LocalizedError, Sendable, Equatable {
 
     public var errorDescription: String? {
         switch self {
-        case .unsafeFile: "文件或目录不安全：不读取符号链接，也不写入被重定向的资料库目录。"
-        case .notJPEG: "文件内容不是支持的图片格式（\(WorkFormats.names)）。"
-        case .damagedJPEG: "JPEG 不完整或无法解码。"
-        case .oversizedJPEG: "JPEG 超过本版本单张 1 亿像素的解码上限，请先导出较小尺寸。"
-        case .sourceChanged: "来源文件在预览后发生变化，请重新选择并检查。"
-        case .missingPhotographer: "请明确选择此成片的摄影师。"
-        case .unavailableSelection: "所选人物或设备已停用或不存在，请重新选择。"
-        case .invalidTemplate: "命名模板无效。支持 date:yyyyMMdd、time:HHmmss、photographer、camera、originalStem、ext。"
-        case .invalidCorrection: "修正时间请填写 yyyy-MM-ddTHH:mm:ss；时区偏移为 −840 至 840 分钟，可留空。"
-        case .missingAttribution: "外部参考图片需要作者、来源网址、许可名称和许可网址。"
-        case .unverifiedDuplicate: "已有同内容记录，但文件未就绪、缺失或校验失败，需先检查；本次不会覆盖。"
-        case .tooManyFiles: "本批超过 10,000 个 JPEG，请分批选择。"
-        case .busy: "另一个导入或恢复操作正在使用此资料库。"
-        case .recoveryConflict: "恢复时发现路径或内容不一致，已保留现场，请检查导入记录。"
+        case .unsafeFile: L("不支持此文件或文件夹。")
+        case .notJPEG: L("文件内容不是支持的图片格式（\(WorkFormats.names)）。")
+        case .damagedJPEG: L("图片不完整或无法读取。")
+        case .oversizedJPEG: L("图片超过 1 亿像素，请导出较小的尺寸。")
+        case .sourceChanged: L("文件已有变更，请重新选择。")
+        case .missingPhotographer: L("请选择此成片的成员。")
+        case .unavailableSelection: L("所选成员或相机已停用，请重新选择。")
+        case .invalidTemplate: L("文件名格式无效。")
+        case .invalidCorrection: L("修正时间请填写 yyyy-MM-ddTHH:mm:ss；时区偏移为 −840 至 840 分钟，可留空。")
+        case .missingAttribution: L("外部参考图片需要作者、来源网址、许可名称和许可网址。")
+        case .unverifiedDuplicate: L("已有相同的照片，但其文件缺失或损坏，请先检查。")
+        case .tooManyFiles: L("每批最多 10,000 张，请分批选择。")
+        case .busy: L("正在进行其他导入或恢复，请稍后重试。")
+        case .recoveryConflict: L("恢复时发现文件不一致，未作更改。")
         }
     }
 }
@@ -109,7 +109,7 @@ public struct PhotoImportProgress: Sendable {
     public let filename: String
 }
 
-public struct PhotoImportBatch: Sendable, Identifiable {
+public struct PhotoImportBatch: Sendable, Identifiable, Equatable {
     public let id: UUID
     public let status: String
     public let createdAt: String
@@ -121,7 +121,7 @@ public struct PhotoImportBatch: Sendable, Identifiable {
     public var needsRecovery: Bool { ["running", "interrupted", "needs_review"].contains(status) }
 }
 
-public struct PhotoImportItem: Sendable, Identifiable {
+public struct PhotoImportItem: Sendable, Identifiable, Equatable {
     public let id: UUID
     public let originalFilename: String
     public let relativePath: String?

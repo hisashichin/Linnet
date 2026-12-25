@@ -74,27 +74,27 @@ struct TaxonomyDataSettingsView: View {
     @State private var showsNames = false
     @State private var showsPreview = false
     var body: some View {
-        SettingsPage(title: "物种资料", subtitle: "物种名称、分类与保护等级的来源及更新方式") {
+        SettingsPage(title: L("物种资料")) {
             // One card for eBird: the official table (the whole taxonomy, a CSV, its versions in their own window) and
             // the names and classification of the atlas's own species fetched through the eBird API. 检查更新 covers both
             // (it looks for a newer table first), so it sits with the card's title, with what the last check found; its
             // result opens in a window of its own, listing only what would change. iNaturalist only fills in species eBird
             // does not have, and appears once it has. Pending reviews have their own group below this card.
-            SettingsGroup(title: "eBird 分类", note: "有变化时先预览，确认后才应用。") {
+            SettingsGroup(title: L("eBird 分类"), note: L("有变化时先列出，确认后再更新。")) {
                 let ebird = data.sources.first { $0.provider == .ebird }
                 EBirdReferenceRow(refresh: data.busy)
                 SettingsDivider()
-                SettingsRow(title: "物种名称与分类", detail: ebird.map(ebirdDetail) ?? "尚无本地资料") {
-                    Button("名称与来源…") { showsNames = true }.buttonStyle(SettingsButtonStyle()).accessibilityIdentifier("taxonomy.names")
+                SettingsRow(title: L("物种名称与分类"), detail: ebird.map(ebirdDetail) ?? L("尚无本地资料")) {
+                    Button(L("名称与来源…")) { showsNames = true }.buttonStyle(SettingsButtonStyle()).accessibilityIdentifier("taxonomy.names")
                 }
                 if let extra = data.sources.first(where: { $0.provider == .inaturalist && $0.cachedRecords > 0 }) {
                     SettingsDivider()
-                    SettingsRow(title: "iNaturalist", detail: "补充 eBird 以外物种的名称与分类 · 已为 \(extra.cachedRecords) 个物种取得资料")
+                    SettingsRow(title: "iNaturalist", detail: L("用于 eBird 以外的物种 · 已取得 \(extra.cachedRecords) 种"))
                 }
                 SettingsDivider()
                 // What happens to the names after an import is eBird's, not the network's: it sits with them.
-                SettingsRow(title: "导入清单后自动补充新物种的名称与分类", detail: "只补充能按 eBird 物种代码确认的物种；关闭时需手动检查更新") {
-                    Toggle("导入清单后自动补充新物种的名称与分类", isOn: $data.settings.automaticAfterImport).labelsHidden().toggleStyle(SettingsSwitchStyle())
+                SettingsRow(title: L("导入清单后自动取得新物种的名称与分类")) {
+                    Toggle(L("导入清单后自动取得新物种的名称与分类"), isOn: $data.settings.automaticAfterImport).labelsHidden().toggleStyle(SettingsSwitchStyle())
                         .accessibilityIdentifier("taxonomy.automatic")
                 }
                 .disabled(data.busy)
@@ -104,7 +104,7 @@ struct TaxonomyDataSettingsView: View {
             if !data.reviews.isEmpty {
                 // What needs changing is the record on eBird: each review says why, lists its checklists with a way to
                 // open them there, and says that importing the new export settles it.
-                SettingsGroup(title: "待审核资料", note: "请在 eBird 中将记录改为具体物种，重新导出 MyEBirdData 后在“整理 › 导入 eBird 清单”中导入。") {
+                SettingsGroup(title: L("待核对"), note: L("请在 eBird 中将记录改为具体物种，重新导出 MyEBirdData 后在“整理 › 导入 eBird 清单”中导入。")) {
                     ForEach(Array(data.reviews.enumerated()), id: \.element.id) { index, review in
                         if index > 0 { SettingsDivider() }
                         TaxonomyReviewRow(review: review)
@@ -112,15 +112,15 @@ struct TaxonomyDataSettingsView: View {
                 }
             }
             if let error = data.error {
-                Text(error).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.amberText).textSelection(.enabled)
+                Text(error).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.red).textSelection(.enabled)
                     .accessibilityIdentifier("taxonomy.error")
             }
-            SettingsGroup(title: "保护等级", note: "eBird 与 BirdLife 划分不同的物种在 AviList 中没有评估，可用 IUCN 令牌补全。令牌只保存在本机钥匙串，只发送给 IUCN。") {
+            SettingsGroup(title: L("保护等级"), note: L("AviList 未涵盖的物种可用 IUCN API 密钥补全。密钥只保存在本机钥匙串中。")) {
                 IUCNKeySettings()
             }
-            SettingsGroup(title: "网络", note: "只发送物种 ID 和学名，不上传照片或观察地点。") {
-                SettingsRow(title: "仅使用离线缓存", detail: "eBird 与 IUCN 都不联网；“检查更新”仍可手动使用") {
-                    Toggle("仅使用离线缓存", isOn: $data.settings.offlineOnly).labelsHidden().toggleStyle(SettingsSwitchStyle())
+            SettingsGroup(title: L("网络"), note: L("联网时只发送物种代码和学名，不上传照片和观察地点。")) {
+                SettingsRow(title: L("离线使用"), detail: L("物种资料和地区名录仅使用本机已有的内容")) {
+                    Toggle(L("离线使用"), isOn: $data.settings.offlineOnly).labelsHidden().toggleStyle(SettingsSwitchStyle())
                         .accessibilityIdentifier("taxonomy.offline")
                 }
             }
@@ -140,15 +140,15 @@ struct TaxonomyDataSettingsView: View {
         let found = data.preview.flatMap { preview in data.pendingCount > 0 ? preview : nil }
         HStack(spacing: AtlasStyle.Spacing.medium) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("检查更新").font(AtlasStyle.Scale.body)
+                Text(L("资料更新")).font(AtlasStyle.Scale.body)
                 Group {
                     if data.checking {
-                        Text(data.progress.map { "\($0.message) · \($0.completed) / \($0.total)" } ?? "正在检查…").foregroundStyle(AtlasStyle.Palette.soft)
+                        Text(data.progress.map { "\($0.message) · \($0.completed) / \($0.total)" } ?? L("正在检查…")).foregroundStyle(AtlasStyle.Palette.soft)
                     } else if let found {
-                        Text.run([Text("\(found.applicableCount) 项可更新" + (found.reviewCount > 0 ? " · 待审核 \(found.reviewCount) 项" : "")).foregroundStyle(AtlasStyle.Palette.blue),
+                        Text.run([Text(L("\(found.applicableCount) 项可更新") + (found.reviewCount > 0 ? L(" · 待核对 \(found.reviewCount) 项") : "")).foregroundStyle(AtlasStyle.Palette.blue),
                                   Text(checkedSuffix(found)).foregroundStyle(AtlasStyle.Palette.soft)])
                     } else {
-                        Text("名称表与物种资料一并检查" + (checkedLine.map { " · " + $0 } ?? ""))
+                        Text(checkedLine ?? L("尚未检查"))
                             .foregroundStyle(data.preview?.warnings.isEmpty == false ? AtlasStyle.Palette.amberText : AtlasStyle.Palette.soft)
                     }
                 }
@@ -157,10 +157,10 @@ struct TaxonomyDataSettingsView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             if data.checking { ProgressView().controlSize(.small).accessibilityIdentifier("taxonomy.progress") }
             if found != nil || data.preview?.warnings.isEmpty == false {
-                Button(found != nil ? "查看并应用…" : "查看…") { showsPreview = true }
+                Button(found != nil ? L("查看并应用…") : L("查看…")) { showsPreview = true }
                     .buttonStyle(SettingsButtonStyle(prominent: found != nil)).accessibilityIdentifier("taxonomy.preview")
             }
-            Button(data.settings.offlineOnly ? "检查离线资料" : "检查更新") { Task { await data.check(app) } }
+            Button(L("检查更新")) { Task { await data.check(app) } }
                 .buttonStyle(SettingsButtonStyle()).disabled(app.isBusy).accessibilityIdentifier("taxonomy.check")
         }
         .padding(.horizontal, SettingsMetrics.rowInset).padding(.vertical, 12)
@@ -168,25 +168,25 @@ struct TaxonomyDataSettingsView: View {
     /// " · 其余 162 种没有变化 · 12月8日检查"
     private func checkedSuffix(_ preview: TaxonomySyncPreview) -> String {
         let unchanged = preview.rows.count - data.changedRows.count
-        let day = data.lastChecked.map { " · " + OutingText.full($0) + "检查" } ?? ""
-        return (unchanged > 0 ? " · 其余 \(unchanged) 种没有变化" : "") + day
+        let day = data.lastChecked.map { " · " + L("\(OutingText.full($0))检查") } ?? ""
+        return (unchanged > 0 ? L(" · 其余 \(unchanged) 种没有变化") : "") + day
     }
     /// "12月8日检查，已是最新" after a check this run that found nothing to change; else when the names were last fetched.
     private var checkedLine: String? {
         if let checked = data.lastChecked, let preview = data.preview {
             let day = OutingText.full(checked)
-            return preview.warnings.isEmpty ? "\(day)检查，已是最新" : "\(day)检查，\(preview.warnings.count) 项未完成"
+            return preview.warnings.isEmpty ? L("\(day)检查，已是最新") : L("\(day)检查，\(preview.warnings.count) 项未完成")
         }
         guard let stamp = data.sources.first(where: { $0.provider == .ebird })?.lastFetchedAt, let date = sourceDate(stamp) else { return nil }
-        return "上次检查 " + OutingText.full(date)
+        return L("上次检查 ") + OutingText.full(date)
     }
-    /// "281 种的三语名称与分类 · 上次更新 12月4日"
+    /// "281 种 · 中文、日文、英文名称 · 上次更新 12月4日"
     private func ebirdDetail(_ source: TaxonomySourceStatus) -> String {
-        let count = source.cachedRecords == 0 ? "尚未取得资料" : "\(source.cachedRecords) 种的三语名称与分类"
+        let count = source.cachedRecords == 0 ? L("尚未取得资料") : L("\(source.cachedRecords) 种 · 中文、日文、英文名称")
         guard let stamp = source.lastFetchedAt, let date = sourceDate(stamp) else { return count }
-        return count + " · 上次更新 " + OutingText.full(date)
+        return count + L(" · 上次更新 ") + OutingText.full(date)
     }
-    private func versionLabel(_ version: String) -> String { version == "unversioned-api-v1" ? "持续更新（API v1，无固定发布版）" : version }
+
     private func sourceDate(_ stamp: String) -> Date? {
         let formatter = ISO8601DateFormatter(); formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return formatter.date(from: stamp)
@@ -196,32 +196,34 @@ struct TaxonomyDataSettingsView: View {
 struct TaxonomyDiffList: View {
     let rows: [TaxonomyDifference]
     let warnings: [String]
-    var limit = 30
+    private static let folded = 30
+    @State private var all = false
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ForEach(Array(rows.prefix(limit))) { row in
+        LazyVStack(alignment: .leading, spacing: 12) {
+            ForEach(all ? rows : Array(rows.prefix(Self.folded))) { row in
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
-                        Text(row.candidate.record.scientificName).italic().font(.callout)
+                        Text(row.candidate.record.scientificName).italic().font(AtlasStyle.Scale.body)
                         Spacer(minLength: 8)
-                        Text(row.kind.title).font(.caption).foregroundStyle(row.isSafe ? Color.secondary : row.freezesIdentity ? AtlasStyle.Palette.amberText : .secondary)
+                        Text(row.kind.title).font(AtlasStyle.Scale.supporting).foregroundStyle(row.isSafe || !row.freezesIdentity ? AtlasStyle.Palette.soft : AtlasStyle.Palette.amberText)
                     }
                     if let after = row.after {
-                        let changes = [("中文", row.before?.chineseName, after.chineseName), ("日本語", row.before?.japaneseName, after.japaneseName), ("English", row.before?.englishName, after.englishName)]
-                        ForEach(changes.filter { $0.1 != $0.2 }, id: \.0) { title, old, new in Text(title + "：" + (old ?? "未提供") + " → " + (new ?? "未提供")).font(.caption).foregroundStyle(.secondary) }
+                        let changes = [(L("中文"), row.before?.chineseName, after.chineseName), (L("日本語"), row.before?.japaneseName, after.japaneseName), ("English", row.before?.englishName, after.englishName)]
+                        ForEach(changes.filter { $0.1 != $0.2 }, id: \.0) { title, old, new in Text(title + L("：") + (old ?? L("未提供")) + " → " + (new ?? L("未提供"))).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft) }
                         if let before = row.before {
-                            if before.scientificName != after.scientificName { Text("学名：" + before.scientificName + " → " + after.scientificName).italic().font(.caption).foregroundStyle(.secondary) }
-                            let lineage = [("界", before.lineage.kingdom, after.lineage.kingdom), ("门", before.lineage.phylum, after.lineage.phylum), ("纲", before.lineage.className, after.lineage.className), ("目", before.lineage.orderName, after.lineage.orderName), ("科", before.lineage.family, after.lineage.family), ("属", before.lineage.genus, after.lineage.genus)]
-                            ForEach(lineage.filter { $0.1 != $0.2 }, id: \.0) { title, old, new in Text(title + "：" + (old ?? "未提供") + " → " + (new ?? "未提供")).font(.caption).foregroundStyle(.secondary) }
+                            if before.scientificName != after.scientificName { Text(L("学名：") + before.scientificName + " → " + after.scientificName).italic().font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft) }
+                            let lineage = [(L("界"), before.lineage.kingdom, after.lineage.kingdom), (L("门"), before.lineage.phylum, after.lineage.phylum), (L("纲"), before.lineage.className, after.lineage.className), (L("目"), before.lineage.orderName, after.lineage.orderName), (L("科"), before.lineage.family, after.lineage.family), (L("属"), before.lineage.genus, after.lineage.genus)]
+                            ForEach(lineage.filter { $0.1 != $0.2 }, id: \.0) { title, old, new in Text(title + L("：") + (old ?? L("未提供")) + " → " + (new ?? L("未提供"))).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft) }
                         }
                     }
-                    Text(row.reason).font(.caption).foregroundStyle(.secondary)
-                    Text(row.candidate.record.provider.title + " · " + row.candidate.record.version + " · ID " + row.candidate.record.externalID).font(.caption2).foregroundStyle(.tertiary).textSelection(.enabled)
+                    Text(row.reason).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
+                    Text(row.candidate.record.provider.title + " · " + row.candidate.record.version + " · ID " + row.candidate.record.externalID).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.faint).textSelection(.enabled)
                 }.padding(.vertical, 4).accessibilityElement(children: .combine)
             }
+            if !all, rows.count > Self.folded { Button(L("全部 \(rows.count) 项")) { all = true }.buttonStyle(AtlasTintedButtonStyle(symbol: "chevron.down")) }
             if !warnings.isEmpty {
-                DisclosureGroup("未完成资料与提示 · \(warnings.count)") {
-                    ForEach(warnings, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary).textSelection(.enabled).padding(.vertical, 3) }
+                DisclosureGroup(L("未完成的资料 · \(warnings.count)")) {
+                    ForEach(warnings, id: \.self) { Text($0).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).textSelection(.enabled).padding(.vertical, 3) }
                 }
             }
         }
@@ -242,13 +244,13 @@ private struct EBirdReferenceRow: View {
     var body: some View {
         // eBird has published a newer table than the newest kept: said in blue on this row, applied through 检查更新.
         let newer = references.isEmpty ? nil : EBirdReleaseWatch.newer(latest: release.latest, installed: references.first?.version)
-        SettingsRow(title: "官方名称表",
-                    detail: references.first.map { "v\($0.version) · 用于核对导入的清单名称 · 共保存 \(references.count) 个版本" } ?? "尚未取得。检查更新时自动下载，也可手动添加 CSV 文件") {
+        SettingsRow(title: L("分类表"),
+                    detail: references.first.map { L("v\($0.version) · 用于对应清单中的物种名称 · 已保存 \(references.count) 个版本") } ?? L("尚未取得。检查更新时自动下载，也可手动添加 CSV 文件")) {
             if let newer {
-                Text("v\(newer) 已发布 · 可通过“检查更新”获取").font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.blue)
+                Text(L("v\(newer) 已发布 · 可通过“检查更新”获取")).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.blue)
                     .accessibilityIdentifier("taxonomy.reference.newer")
             }
-            Button("查看版本…") { showsVersions = true }.buttonStyle(SettingsButtonStyle()).accessibilityIdentifier("taxonomy.reference.versions")
+            Button(L("查看版本…")) { showsVersions = true }.buttonStyle(SettingsButtonStyle()).accessibilityIdentifier("taxonomy.reference.versions")
         }
         .task(id: "\(model.snapshot?.manifest.libraryID.uuidString ?? "")|\(refresh)") { await reload() }
         .sheet(isPresented: $showsVersions, onDismiss: { Task { await reload() } }) { EBirdReferenceVersionsSheet() }
@@ -271,42 +273,42 @@ private struct EBirdReferenceVersionsSheet: View {
     @State private var failed = false
 
     var body: some View {
-        SettingsSheet(title: "官方名称表", subtitle: "eBird/Clements 每年发布的完整分类表，保存在资料库中", width: 540) {
+        SettingsSheet(title: L("eBird 分类表"), subtitle: L("eBird 每年发布，旧版本保留在资料库中"), width: 540) {
             VStack(alignment: .leading, spacing: 14) {
-                SettingsGroup(note: "旧版本不会自动删除：已导入的记录可能仍按旧版名称写成。") {
-                    if references.isEmpty { SettingsRow(title: "尚未保存任何版本", detail: "检查更新时自动下载，也可手动添加 CSV 文件") }
+                SettingsGroup {
+                    if references.isEmpty { SettingsRow(title: L("尚未保存任何版本"), detail: L("检查更新时自动下载，也可手动添加 CSV 文件")) }
                     ForEach(Array(references.enumerated()), id: \.element.sha256) { index, reference in
                         if index > 0 { SettingsDivider() }
                         SettingsRow(title: "v" + reference.version, detail: detail(reference, current: index == 0)) {
                             if index == 0 {
-                                Text("当前").font(AtlasStyle.Scale.label.weight(.semibold)).foregroundStyle(AtlasStyle.Palette.blue)
+                                Text(L("当前")).font(AtlasStyle.Scale.label.weight(.semibold)).foregroundStyle(AtlasStyle.Palette.blue)
                                     .padding(.horizontal, 6).padding(.vertical, 2).background(AtlasStyle.Palette.blue.opacity(0.14), in: .rect(cornerRadius: AtlasStyle.Radius.tag))
                             }
                         }
                     }
                 }
                 if working || message != nil {
-                    HStack(spacing: 8) { if working { ProgressView().controlSize(.small) }; Text(message ?? "正在读取…") }
-                        .font(AtlasStyle.Scale.supporting).foregroundStyle(failed ? AtlasStyle.Palette.amberText : AtlasStyle.Palette.soft)
+                    HStack(spacing: 8) { if working { ProgressView().controlSize(.small) }; Text(message ?? L("正在读取…")) }
+                        .font(AtlasStyle.Scale.supporting).foregroundStyle(failed ? AtlasStyle.Palette.red : AtlasStyle.Palette.soft)
                 }
             }
         } footer: {
-            Text("无法联网下载时，可从 Cornell 的下载页取得 CSV 后手动添加。").font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
+            Text(L("无法自动下载时，可从康奈尔鸟类学实验室网站下载 CSV 后手动添加。")).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
                 .lineLimit(2).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
-            Button("手动添加 CSV…") { Task { await choose() } }.buttonStyle(SettingsButtonStyle()).disabled(working || model.isBusy)
-                .atlasTooltip("从 Cornell 的 Clements Checklist 下载页取得 eBird_taxonomy_v2026.csv 等文件后选择")
-            Button("完成") { dismiss() }.buttonStyle(SettingsButtonStyle()).keyboardShortcut(.cancelAction)
+            Button(L("手动添加 CSV…")) { Task { await choose() } }.buttonStyle(SettingsButtonStyle()).disabled(working || model.isBusy)
+                .atlasTooltip(L("选择从 Clements Checklist 页面下载的文件，如 eBird_taxonomy_v2026.csv"))
+            Button(L("完成")) { dismiss() }.buttonStyle(SettingsButtonStyle()).keyboardShortcut(.cancelAction)
         }
         .task { await reload() }
     }
 
-    /// "核对新导入的清单名称 · 11月25日取得"
+    /// "用于新导入的清单 · 11月25日取得"
     private func detail(_ reference: TaxonomyReferenceManifest, current: Bool) -> String {
-        let use = current ? "核对新导入的清单名称" : "用于对照旧清单中的名称，并在换版时判断拆分与合并"
+        let use = current ? L("用于新导入的清单") : L("用于旧清单中的名称")
         let day = reference.retrievedOn.flatMap { stamp -> String? in
             let parts = stamp.split(separator: "-").compactMap { Int($0) }
-            return parts.count == 3 ? "\(parts[0])年\(parts[1])月\(parts[2])日取得" : nil
+            return parts.count == 3 ? L("\(parts[0])年\(parts[1])月\(parts[2])日取得") : nil
         }
         return ([use] + [day].compactMap { $0 }).joined(separator: " · ")
     }
@@ -314,14 +316,14 @@ private struct EBirdReferenceVersionsSheet: View {
         references = (try? await model.workspace.library().installedEBirdReferences()) ?? []
     }
     private func choose() async {
-        let panel = NSOpenPanel(); panel.title = "选择 eBird 官方名称表"; panel.allowedContentTypes = [.commaSeparatedText]
-        panel.message = "可从 Cornell 的 Clements Checklist 下载页取得，文件名形如 eBird_taxonomy_v2026.csv。"
+        let panel = NSOpenPanel(); panel.title = L("选择 eBird 分类表"); panel.allowedContentTypes = [.commaSeparatedText]
+        panel.message = L("文件名形如 eBird_taxonomy_v2026.csv，可从 Clements Checklist 页面下载。")
         guard await panel.begin() == .OK, let url = panel.url else { return }
         working = true; message = nil; failed = false
         do {
             let csv = try await Task.detached { try Data(contentsOf: url) }.value
             let manifest = try await model.workspace.library().installEBirdReference(csv: csv, filename: url.lastPathComponent)
-            message = "已保存官方名称表 v\(manifest.version)。"
+            message = L("已添加 eBird 分类表 v\(manifest.version)。")
         } catch { failed = true; message = model.describe(error) }
         working = false; await reload()
     }
@@ -335,12 +337,12 @@ private struct TaxonomyCheckResultSheet: View {
     @ObservedObject private var data = TaxonomySettingsModel.shared
 
     var body: some View {
-        SettingsSheet(title: data.receipt == nil ? "eBird 分类更新" : "已更新", subtitle: subtitle, width: 580, height: data.receipt == nil ? 520 : nil) {
+        SettingsSheet(title: data.receipt == nil ? L("eBird 分类更新") : L("已更新"), subtitle: subtitle, width: 580, height: data.receipt == nil ? 520 : nil) {
             VStack(alignment: .leading, spacing: 12) {
                 if let receipt = data.receipt {
                     SettingsGroup {
-                        SettingsRow(title: "更新 \(receipt.appliedTaxa) 种" + (receipt.createdTaxa > 0 ? " · 新匹配 \(receipt.createdTaxa) 种" : ""),
-                                    detail: receiptDetail(receipt)) { SettingsStatus(text: "完成") }
+                        SettingsRow(title: L("更新 \(receipt.appliedTaxa) 种") + (receipt.createdTaxa > 0 ? L(" · 新匹配 \(receipt.createdTaxa) 种") : ""),
+                                    detail: receiptDetail(receipt)) { SettingsStatus(text: L("完成")) }
                     }
                 } else if let preview = data.preview {
                     let rows = data.changedRows
@@ -349,11 +351,11 @@ private struct TaxonomyCheckResultSheet: View {
                     }
                     let unchanged = preview.rows.count - rows.count
                     if unchanged > 0 {
-                        Text(rows.isEmpty ? "\(unchanged) 种均与本机一致。" : "其余 \(unchanged) 种与本机一致，不列出。")
+                        Text(rows.isEmpty ? L("\(unchanged) 种均无变化。") : L("其余 \(unchanged) 种没有变化。"))
                             .font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).padding(.horizontal, 2)
                     }
                     if !preview.warnings.isEmpty {
-                        SettingsGroup(title: "未完成的资料 · \(preview.warnings.count)") {
+                        SettingsGroup(title: L("未完成的资料 · \(preview.warnings.count)")) {
                             VStack(alignment: .leading, spacing: 6) {
                                 ForEach(preview.warnings, id: \.self) { Text($0).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).textSelection(.enabled) }
                             }
@@ -366,14 +368,14 @@ private struct TaxonomyCheckResultSheet: View {
         } footer: {
             if data.receipt != nil {
                 Spacer()
-                Button("完成") { data.receipt = nil; dismiss() }.buttonStyle(SettingsButtonStyle()).keyboardShortcut(.cancelAction)
+                Button(L("完成")) { data.receipt = nil; dismiss() }.buttonStyle(SettingsButtonStyle()).keyboardShortcut(.cancelAction)
             } else {
-                Text("应用前自动保存资料库快照；原始观察、照片与个人编号不变。").font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
+                Text(L("更新前自动备份数据库；观察记录和照片不变。")).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
                     .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
-                Button("稍后") { dismiss() }.buttonStyle(SettingsButtonStyle()).keyboardShortcut(.cancelAction).disabled(data.busy)
+                Button(L("稍后")) { dismiss() }.buttonStyle(SettingsButtonStyle()).keyboardShortcut(.cancelAction).disabled(data.busy)
                 if data.pendingCount > 0 {
-                    Button(data.busy ? "正在应用…" : "应用 \(data.pendingCount) 项") {
+                    Button(data.busy ? L("正在应用…") : L("应用 \(data.pendingCount) 项")) {
                         data.acknowledged = true; Task { await data.apply(app) }
                     }
                     .buttonStyle(SettingsButtonStyle(prominent: true)).disabled(data.busy || app.isBusy).accessibilityIdentifier("taxonomy.apply")
@@ -382,18 +384,18 @@ private struct TaxonomyCheckResultSheet: View {
         }
         .interactiveDismissDisabled(data.busy)
     }
-    /// "关联 3 条观察 · 待审核 1 项", only the parts that happened; else that names and classification were updated.
+    /// "关联 3 条观察 · 待核对 1 项", only the parts that happened; else that names and classification were updated.
     private func receiptDetail(_ receipt: TaxonomySyncReceipt) -> String {
-        let parts = [receipt.associatedObservations > 0 ? "关联 \(receipt.associatedObservations) 条观察" : nil,
-                     receipt.pendingReviews > 0 ? "待审核 \(receipt.pendingReviews) 项" : nil].compactMap { $0 }
-        return parts.isEmpty ? "名称与分类已更新" : parts.joined(separator: " · ")
+        let parts = [receipt.associatedObservations > 0 ? L("关联 \(receipt.associatedObservations) 条观察") : nil,
+                     receipt.pendingReviews > 0 ? L("待核对 \(receipt.pendingReviews) 项") : nil].compactMap { $0 }
+        return parts.isEmpty ? L("名称与分类已更新") : parts.joined(separator: " · ")
     }
-    /// "12月8日检查 · 名称表 v2026 · 1 项可更新 · 待审核 0 项"
+    /// "12月8日检查 · 1 项可更新 · 待核对 1 项"
     private var subtitle: String {
-        if data.receipt != nil { return "更新前已自动保存资料库快照（只含数据库，保留最近 5 份）。" }
+        if data.receipt != nil { return L("更新前已自动备份数据库") }
         guard let preview = data.preview else { return "" }
-        let day = data.lastChecked.map { OutingText.full($0) + "检查" }
-        return ([day].compactMap { $0 } + ["\(preview.applicableCount) 项可更新", "待审核 \(preview.reviewCount) 项"]).joined(separator: " · ")
+        let day = data.lastChecked.map { L("\(OutingText.full($0))检查") }
+        return ([day].compactMap { $0 } + [L("\(preview.applicableCount) 项可更新")] + (preview.reviewCount > 0 ? [L("待核对 \(preview.reviewCount) 项")] : [])).joined(separator: " · ")
     }
 }
 
@@ -402,9 +404,9 @@ private struct TaxonomyReviewRow: View {
     let review: TaxonomyPendingReview
     private var explanation: String {
         switch review.kind {
-        case .nonSpecies: "eBird 新版分类中，此物种代码已不再指代单一物种（例如拆分后成为两个物种的合称），需将记录改为具体物种。"
-        case .identityConflict: "eBird 资料与本机物种不一致，请在 eBird 中确认记录所属的物种。"
-        case .synonym: "eBird 已将此学名并入另一物种，请在 eBird 中确认记录。"
+        case .nonSpecies: L("eBird 新版分类中，此名称已不再指单一物种（例如拆分为两种），请在 eBird 中将记录改为具体物种。")
+        case .identityConflict: L("与资料库中的物种不一致，请在 eBird 中确认记录所属的物种。")
+        case .synonym: L("eBird 已将此学名并入另一物种，请在 eBird 中确认记录。")
         default: review.reason
         }
     }
@@ -423,7 +425,7 @@ private struct TaxonomyReviewRow: View {
                         .font(AtlasStyle.Scale.supporting).lineLimit(1)
                     Spacer(minLength: 8)
                     if let url = list.url {
-                        Button("在 eBird 中打开") { NSWorkspace.shared.open(url) }
+                        Button(L("在 eBird 中打开")) { NSWorkspace.shared.open(url) }
                             .buttonStyle(SettingsButtonStyle())
                     }
                 }

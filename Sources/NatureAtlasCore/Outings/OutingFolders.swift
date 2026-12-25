@@ -41,6 +41,8 @@ extension OriginalsCache {
     /// One cache for every folder chosen by hand, wherever it is. Paths run from the top of the disk, so photos of
     /// different folders never share an id, and a folder chosen for two outings is read once.
     public static func chosenFolders(directory: URL? = nil) -> OriginalsCache {
-        OriginalsCache(root: URL(fileURLWithPath: "/", isDirectory: true), directory: directory)
+        let disk = URL(fileURLWithPath: "/", isDirectory: true)
+        // The app's own is one copy, read by the atlas and written by the outings page.
+        return directory == nil ? shared(root: disk) : OriginalsCache(root: disk, directory: directory)
     }
 }

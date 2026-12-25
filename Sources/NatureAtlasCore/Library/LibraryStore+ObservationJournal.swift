@@ -47,7 +47,7 @@ extension LibraryStore {
     private func journalQuery(_ filter: ObservationJournalFilter, database db: SQLiteConnection) throws -> (join: String, condition: String, values: [SQLiteValue]) {
         if !filter.fromDate.isEmpty { try DataValidation.date(filter.fromDate) }
         if !filter.throughDate.isEmpty { try DataValidation.date(filter.throughDate) }
-        guard filter.fromDate.isEmpty || filter.throughDate.isEmpty || filter.fromDate <= filter.throughDate else { throw ObservationImportError.invalid("开始日期不能晚于结束日期。") }
+        guard filter.fromDate.isEmpty || filter.throughDate.isEmpty || filter.fromDate <= filter.throughDate else { throw ObservationImportError.invalid(L("开始日期不能晚于结束日期。")) }
         var clauses = ["o.deleted_at IS NULL"]; var values: [SQLiteValue] = []
         if let person = filter.personID {
             clauses.append("EXISTS(SELECT 1 FROM observation_observers oo WHERE oo.observation_id=o.id AND oo.person_id=? AND oo.deleted_at IS NULL)")

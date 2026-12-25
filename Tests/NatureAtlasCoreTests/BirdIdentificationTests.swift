@@ -74,6 +74,28 @@ final class BirdIdentificationTests: XCTestCase {
         XCTAssertFalse(try XCTUnwrap(NikonFocusReader.parse(Self.nef(x: 10, y: 10, focus: 0))).cameraReportedFocus)
     }
 
+    /// With the camera on its side the picture is turned to be looked at, and the place it focused on with it.
+    func testAPictureTakenWithTheCameraOnItsSideStands() throws {
+        let area = try XCTUnwrap(NikonFocusReader.parse(Self.nef(x: 2903, y: 2080, focus: 1, turn: 8)))
+        XCTAssertEqual(area.imageSize, CGSize(width: 4032, height: 6048)); XCTAssertEqual(area.center, CGPoint(x: 2080, y: 3145)); XCTAssertEqual(area.size, CGSize(width: 248, height: 250))
+        XCTAssertEqual(NikonFocusReader.parse(Self.nef(x: 2903, y: 2080, focus: 1, turn: 6))?.center, CGPoint(x: 1952, y: 2903))
+        XCTAssertEqual(NikonFocusReader.parse(Self.nef(x: 2903, y: 2080, focus: 1, turn: 3))?.center, CGPoint(x: 3145, y: 1952))
+
+        let folder = TestFolder.url.appendingPathComponent("Turn-" + UUID().uuidString), file = folder.appendingPathComponent("A.JPG"); defer { try? FileManager.default.removeItem(at: folder) }
+        try JPEGFixture.write(file, orientation: 8)
+        XCTAssertEqual(BirdIdentifier.turn(of: file), 8); XCTAssertNil(BirdIdentifier.turn(of: folder.appendingPathComponent("none.NEF")))
+        let shown = try XCTUnwrap(BirdIdentifier.load(file)); XCTAssertEqual([shown.width, shown.height], [48, 64])
+
+        // A cut made in the picture lying down holds the same part of it standing.
+        let cut = CoverCrop(x: 0.1, y: 0.2, width: 0.3, height: 0.4, aspect: 1.5), left = cut.turned(8), right = cut.turned(6)
+        near([left.x, left.y, left.width, left.height, left.aspect], [0.2, 0.6, 0.4, 0.3, 1 / 1.5]); near([right.x, right.y, right.width, right.height], [0.4, 0.1, 0.4, 0.3])
+        let raw = folder.appendingPathComponent("B.NEF"); try JPEGFixture.write(raw, orientation: 8)
+        XCTAssertEqual(cut.standing(in: raw), left); XCTAssertEqual(left.standing(in: raw), left, "made standing"); XCTAssertEqual(cut.standing(in: file), cut, "a JPEG always stood")
+    }
+    private func near(_ a: [Double], _ b: [Double], line: UInt = #line) {
+        XCTAssertTrue(a.count == b.count && zip(a, b).allSatisfy { abs($0 - $1) <= 1e-9 }, "\(a) \(b)", line: line)
+    }
+
     func testUnfamiliarOrTruncatedFocusDataIsNotGuessed() {
         XCTAssertNil(NikonFocusReader.parse(Self.nef(x: 0, y: 0, focus: 0)))
         XCTAssertNil(NikonFocusReader.parse(Self.nef(x: 7000, y: 100, focus: 1)))
@@ -98,7 +120,7 @@ final class BirdIdentificationTests: XCTestCase {
         }
     }
 
-    private static func nef(x: UInt16, y: UInt16, focus: UInt8, version: String = "0401") -> [UInt8] {
+    private static func nef(x: UInt16, y: UInt16, focus: UInt8, version: String = "0401", turn: UInt32 = 1) -> [UInt8] {
         func le16(_ v: UInt16) -> [UInt8] { [UInt8(v & 0xFF), UInt8(v >> 8)] }
         func le32(_ v: UInt32) -> [UInt8] { le16(UInt16(v & 0xFFFF)) + le16(UInt16(v >> 16)) }
         func entry(_ tag: UInt16, _ type: UInt16, _ count: UInt32, _ value: UInt32) -> [UInt8] { le16(tag) + le16(type) + le32(count) + le32(value) }
@@ -108,8 +130,8 @@ final class BirdIdentificationTests: XCTestCase {
         info[74] = focus
         let maker = Array("Nikon\0".utf8) + [2, 0x11, 0, 0] + [0x49, 0x49] + le16(42) + le32(8) + le16(1) + entry(0x00B7, 7, UInt32(info.count), 26) + le32(0) + info
         let header: [UInt8] = [0x49, 0x49] + le16(42) + le32(8)
-        let ifd0 = le16(1) + entry(0x8769, 4, 1, 26) + le32(0)
-        let exif = le16(1) + entry(0x927C, 7, UInt32(maker.count), 44) + le32(0)
+        let ifd0 = le16(2) + entry(0x0112, 3, 1, turn) + entry(0x8769, 4, 1, 38) + le32(0)
+        let exif = le16(1) + entry(0x927C, 7, UInt32(maker.count), 56) + le32(0)
         return header + ifd0 + exif + maker
     }
 }

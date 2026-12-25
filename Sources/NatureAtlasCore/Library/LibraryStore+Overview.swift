@@ -127,7 +127,7 @@ extension LibraryStore {
                 let key = try row.string("activity_key"); let values = scope.values + [.text(key)]
                 let places = try db.query(prefix + " SELECT DISTINCT l.name FROM scoped o JOIN locations l ON l.id=o.location_id AND l.deleted_at IS NULL WHERE o.activity_key=? ORDER BY l.name LIMIT 3", values).map { try $0.string("name") }
                 let people = try db.query(prefix + " SELECT DISTINCT p.display_name FROM scoped o JOIN observation_observers oo ON oo.observation_id=o.id AND oo.deleted_at IS NULL JOIN persons p ON p.id=oo.person_id AND p.deleted_at IS NULL WHERE o.activity_key=? ORDER BY p.display_name", values).map { try $0.string("display_name") }
-                let names = try db.query(prefix + " SELECT DISTINCT COALESCE(NULLIF(o.original_common_name,''),o.original_scientific_name,'未鉴定') AS name FROM scoped o WHERE o.activity_key=? ORDER BY name LIMIT 3", values).map { try $0.string("name") }
+                let names = try db.query(prefix + " SELECT DISTINCT COALESCE(NULLIF(o.original_common_name,''),o.original_scientific_name,'\(L("未鉴定"))') AS name FROM scoped o WHERE o.activity_key=? ORDER BY name LIMIT 3", values).map { try $0.string("name") }
                 return try OverviewActivity(id: key, date: row.string("date"), observedTime: row.optionalString("time"), checklistID: key.hasPrefix("ebird:") || key.hasPrefix("checklist:") ? row.optionalUUID("checklist_id") : nil,
                     sessionID: key.hasPrefix("session:") ? row.optionalUUID("session_id") : nil, observationID: row.uuid("observation_id"),
                     recordCount: Int(row.integer("n")), speciesCount: Int(row.integer("species")), unresolvedCount: Int(row.integer("unresolved")),

@@ -20,7 +20,7 @@ public enum LibraryBackup {
                 let copied = try destination.files.digest(entry.relativePath)
                 guard copied.sha256 == entry.sha256, copied.byteCount == entry.byteCount else { throw LibraryBackupError.changed }
             } else { _ = try source.files.copy(entry.relativePath, to: destination.files, expected: entry) }
-            progress?(LibraryOperationProgress(stage: "恢复副本", completed: index + 1, total: source.catalog.files.count, filename: entry.relativePath))
+            progress?(LibraryOperationProgress(stage: L("恢复副本"), completed: index + 1, total: source.catalog.files.count, filename: entry.relativePath))
         }
         let db = try SQLiteConnection(url: destination.files.root.appendingPathComponent("atlas.sqlite"), readOnly: true)
         let verification: LibraryVerification
@@ -41,7 +41,7 @@ public enum LibraryBackup {
         let destination = try NewLibraryDirectory(target: target)
         try destination.files.ensureLibraryDirectories()
         try destination.files.createEmpty("atlas.sqlite")
-        progress?(LibraryOperationProgress(stage: "创建数据库快照", completed: 0, total: 1, filename: "atlas.sqlite"))
+        progress?(LibraryOperationProgress(stage: L("复制数据库"), completed: 0, total: 1, filename: "atlas.sqlite"))
         try db.snapshot(to: destination.files.root.appendingPathComponent("atlas.sqlite"))
         try destination.files.removeSnapshotSidecars()
         if fault == .afterSnapshot { throw POSIXError(.ENOSPC) }
@@ -60,7 +60,7 @@ public enum LibraryBackup {
                 let copied = try source.copy(path, to: destination.files)
                 if path.contains("/") { inodeAnchors[inode] = copied }; entries.append(copied)
             }
-            progress?(LibraryOperationProgress(stage: "复制资料库文件", completed: index + 1, total: paths.count, filename: path))
+            progress?(LibraryOperationProgress(stage: L("复制资料库文件"), completed: index + 1, total: paths.count, filename: path))
         }
         let savedManifest = try decodeManifest(destination.files.read("manifest.json", maxBytes: 1_000_000))
         guard savedManifest.libraryID == manifest.libraryID, savedManifest.originDeviceID == manifest.originDeviceID else { throw LibraryBackupError.changed }
@@ -73,7 +73,7 @@ public enum LibraryBackup {
         guard verification.isHealthy || (allowsPhotoIssues && verification.isUsable) else { throw LibraryBackupError.verificationFailed }
         // Older app versions refuse format 2 outright instead of reporting a confusing hash failure.
         let photoIssues = verification.photoIssues
-        let catalog = BackupCatalog(formatVersion: photoIssues.isEmpty ? 1 : 2, createdAt: Date(), libraryID: manifest.libraryID, originDeviceID: manifest.originDeviceID,
+        let catalog = BackupCatalog(formatVersion: Self.format(entries.map(\.relativePath), photoIssues: !photoIssues.isEmpty), createdAt: Date(), libraryID: manifest.libraryID, originDeviceID: manifest.originDeviceID,
             schemaVersion: version, readyPhotos: verification.checkedPhotos, files: entries.sorted { $0.relativePath < $1.relativePath },
             photoIssues: photoIssues.isEmpty ? nil : photoIssues)
         let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]; encoder.dateEncodingStrategy = .iso8601
@@ -82,6 +82,10 @@ public enum LibraryBackup {
         try destination.publish()
         return try inspection(catalog, root: target.standardizedFileURL, digest: hash(catalogData))
     }
+
+    /// 1 at first, 2 with photos listed as missing, 3 with what was read of the originals (1.3). An app that does not know a
+    /// version refuses it by its number.
+    private static func format(_ paths: [String], photoIssues: Bool) -> Int { paths.contains { $0.hasPrefix("Readings/") } ? 3 : photoIssues ? 2 : 1 }
 
     private struct Validated {
         let files: SafeLibraryFiles
@@ -96,9 +100,9 @@ public enum LibraryBackup {
         let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
         let catalog: BackupCatalog
         do { catalog = try decoder.decode(BackupCatalog.self, from: data) }
-        catch { throw LibraryBackupError.invalid("未识别为完整的 Linnet 备份。") }
-        guard catalog.formatVersion == (catalog.photoIssues?.isEmpty == false ? 2 : 1), (1...SchemaMigrator.currentVersion).contains(catalog.schemaVersion),
-              catalog.files.count >= 2, catalog.files.count <= 250_000, catalog.readyPhotos >= 0 else { throw LibraryBackupError.invalid("备份格式或数据库版本不受支持。") }
+        catch { throw LibraryBackupError.invalid(L("未识别为完整的 Linnet 备份。")) }
+        guard catalog.formatVersion == format(catalog.files.map(\.relativePath), photoIssues: catalog.photoIssues?.isEmpty == false), (1...SchemaMigrator.currentVersion).contains(catalog.schemaVersion),
+              catalog.files.count >= 2, catalog.files.count <= 250_000, catalog.readyPhotos >= 0 else { throw LibraryBackupError.invalid(L("不支持此备份的版本。")) }
         let paths = catalog.files.map(\.relativePath)
         guard Set(paths).count == paths.count, paths.contains("atlas.sqlite"), paths.contains("manifest.json"), !paths.contains("backup.json") else { throw LibraryBackupError.unsafePath }
         var checked: [String: BackupFileEntry] = [:]
@@ -106,28 +110,28 @@ public enum LibraryBackup {
             _ = try SafeLibraryFiles.components(entry.relativePath)
             guard entry.byteCount >= 0, entry.sha256.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil else { throw LibraryBackupError.unsafePath }
             let actual = try files.digest(entry.relativePath)
-            guard actual.sha256 == entry.sha256, actual.byteCount == entry.byteCount else { throw LibraryBackupError.changed }
+            guard actual.sha256 == entry.sha256, actual.byteCount == entry.byteCount else { throw LibraryBackupError.damaged }
             if let anchor = entry.linkedTo {
                 guard let prior = checked[anchor], prior.sha256 == entry.sha256, prior.byteCount == entry.byteCount,
-                      anchor.contains("/"), entry.relativePath.contains("/") else { throw LibraryBackupError.changed }
+                      anchor.contains("/"), entry.relativePath.contains("/") else { throw LibraryBackupError.damaged }
                 // A normal copy or archive may flatten hardlinks. The verified catalog retains
                 // their original relationship; restore reconstructs it only inside the new copy.
             }
             checked[entry.relativePath] = entry
-            progress?(LibraryOperationProgress(stage: "校验备份文件", completed: index + 1, total: catalog.files.count, filename: entry.relativePath))
+            progress?(LibraryOperationProgress(stage: L("校验备份文件"), completed: index + 1, total: catalog.files.count, filename: entry.relativePath))
         }
         let actualPayload = Set(try files.payloadFiles())
-        guard actualPayload == Set(paths.filter { $0 != "atlas.sqlite" && $0 != "manifest.json" }) else { throw LibraryBackupError.changed }
+        guard actualPayload == Set(paths.filter { $0 != "atlas.sqlite" && $0 != "manifest.json" }) else { throw LibraryBackupError.damaged }
         let manifest = try decodeManifest(files.read("manifest.json", maxBytes: 1_000_000))
-        guard manifest.formatVersion == LibraryManifest.currentFormatVersion, manifest.libraryID == catalog.libraryID, manifest.originDeviceID == catalog.originDeviceID else { throw LibraryBackupError.changed }
+        guard manifest.formatVersion == LibraryManifest.currentFormatVersion, manifest.libraryID == catalog.libraryID, manifest.originDeviceID == catalog.originDeviceID else { throw LibraryBackupError.damaged }
         let db = try SQLiteConnection(url: files.root.appendingPathComponent("atlas.sqlite"), readOnly: true)
         do {
             let version = try Int(db.query("PRAGMA user_version").first!.integer("user_version"))
-            guard version == catalog.schemaVersion else { throw LibraryBackupError.changed }
+            guard version == catalog.schemaVersion else { throw LibraryBackupError.damaged }
             let verification = try LibraryVerificationService.verify(database: db, files: files, progress: progress)
-            guard verification.isUsable, verification.photoIssues == catalog.photoIssues ?? [], verification.checkedPhotos == catalog.readyPhotos else { throw LibraryBackupError.verificationFailed }
+            guard verification.isUsable, verification.photoIssues == catalog.photoIssues ?? [], verification.checkedPhotos == catalog.readyPhotos else { throw LibraryBackupError.damaged }
             let identity = try db.query("SELECT value FROM library_metadata WHERE key='library_id'").first?.string("value")
-            guard identity == manifest.libraryID.uuidString else { throw LibraryBackupError.changed }
+            guard identity == manifest.libraryID.uuidString else { throw LibraryBackupError.damaged }
             try db.close()
         } catch { try? db.close(); throw error }
         guard try hash(files.read("backup.json")) == hash(data) else { throw LibraryBackupError.changed }
@@ -148,7 +152,7 @@ public enum LibraryBackup {
     }
     static func denyOverlap(_ a: URL, _ b: URL) throws {
         let x = a.standardizedFileURL.resolvingSymlinksInPath().path; let y = b.standardizedFileURL.resolvingSymlinksInPath().path
-        guard x != y, !x.hasPrefix(y + "/"), !y.hasPrefix(x + "/") else { throw LibraryBackupError.invalid("来源与目标目录不能相同或互相包含。请选择独立的新目录。") }
+        guard x != y, !x.hasPrefix(y + "/"), !y.hasPrefix(x + "/") else { throw LibraryBackupError.invalid(L("请选择资料库和备份以外的位置。")) }
     }
     private static func hash(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
 }

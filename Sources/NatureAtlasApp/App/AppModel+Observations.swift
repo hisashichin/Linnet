@@ -3,6 +3,20 @@ import NatureAtlasCore
 import UniformTypeIdentifiers
 
 extension AppModel {
+    /// The latest outing an import brought (of what is new in it, else of what it changed), not whichever was open last.
+    func showImportedOuting(_ batch: ObservationImportBatch) async {
+        var latest: [String: (day: String, place: String?)] = [:], offset = 0
+        if let store = try? await workspace.library() {
+            while let page = try? await store.observationImportLog(batchID: batch.id, limit: 1000, offset: offset), !page.isEmpty {
+                for item in page where item.status == "inserted" || item.status == "updated" {
+                    if let day = item.observedOn, day > latest[item.status]?.day ?? "" { latest[item.status] = (day, item.location) }
+                }
+                offset += page.count
+            }
+        }
+        if let found = latest["inserted"] ?? latest["updated"] { outingRequest = .day(found.day, place: found.place) }
+        navigate(to: .outings)
+    }
     func chooseObservationCSV() async {
         guard !isBusy else { return }
         let panel = Self.ebirdDownloadPanel(for: currentPerspectivePerson?.displayName)
@@ -19,8 +33,13 @@ extension AppModel {
         do {
             let file = try await task.value
             // eBird only for now: the reader still knows iNaturalist, but the app does not offer it yet.
-            if file.format.source == .inaturalist { csvRefusal = CSVRefusal(filename: url.lastPathComponent, reason: "这是 iNaturalist 的文件，目前只支持从 eBird 下载的 MyEBirdData（ZIP 或 CSV）。"); return }
+            if file.format.source == .inaturalist { csvRefusal = CSVRefusal(filename: url.lastPathComponent, reason: L("此文件来自 iNaturalist，目前仅支持从 eBird 下载的 MyEBirdData（ZIP 或 CSV）。")); return }
             csvFile = file; selectedCSVRowID = file.rows.first?.id
+            let library = snapshot.map { [$0.root] } ?? [], content = file.sha256
+            let source = await Task.detached(priority: .userInitiated) {
+                ChecklistSource(url: url, others: ChecklistDownload.otherForms(of: url, content: content), place: SourcePlaces(destination: nil, keeping: library).disposal(of: url))
+            }.value
+            if csvFile?.sha256 == content { csvSource = source }
             // A MyEBirdData download is the whole account: the library should end up matching it.
             if file.format == .ebirdMyData { csvPolicy = .reconcileChecklists }
             if file.format == .ebirdLifeList { csvError = ObservationImportError.lifeList.localizedDescription }
@@ -29,9 +48,9 @@ extension AppModel {
                 if file.format == .ebirdMyData, csvMemberAccounts(file).isEmpty, let person = currentPerspectivePerson {
                     _ = try await sourceAccount(for: person); csvAccounts = try await workspace.library().sourceAccounts(limit: 10_000)
                 }
-                adoptCSVMember(); csvMessage = "已读取 \(file.rows.count) 条来源行。"
+                adoptCSVMember(); csvMessage = L("已读取 \(file.rows.count) 行。")
             }
-        } catch is CancellationError { csvMessage = "已取消读取，未写入观察记录。" }
+        } catch is CancellationError { csvMessage = L("已取消，未导入任何记录。") }
         catch {
             // Read, but something after failed: said on the check page. Not read at all: where a file is chosen.
             if csvFile == nil { csvRefusal = CSVRefusal(filename: url.lastPathComponent, reason: describe(error)) } else { csvError = describe(error) }
@@ -76,7 +95,7 @@ extension AppModel {
 
     func clearCSVPreview() {
         csvPreviewTask?.cancel(); csvRequestID = UUID(); isPlanningCSV = false
-        csvFile = nil; csvPlan = nil; csvAccountID = nil; csvObserverIDs = []; selectedCSVRowID = nil; csvError = nil
+        csvFile = nil; csvSource = nil; csvPlan = nil; csvAccountID = nil; csvObserverIDs = []; selectedCSVRowID = nil; csvError = nil
     }
 
     func scheduleCSVPreview() {
@@ -115,8 +134,8 @@ extension AppModel {
 
     func startCSVImport() {
         guard canStartCSVImport, let plan = csvPlan else { return }
-        isImportingCSV = true; csvError = nil; csvMessage = nil; csvCarryOvers = []
-        let started = Date()
+        isImportingCSV = true; csvError = nil; csvMessage = nil
+        let leaving = csvSource.flatMap { $0.leaves ? $0.url : nil }, content = csvFile?.sha256 ?? ""
         csvTask = Task { [weak self] in
             guard let self else { return }
             var completedImport = false
@@ -124,36 +143,39 @@ extension AppModel {
                 let result = try await workspace.library().importObservations(plan) { [weak self] progress in
                     Task { @MainActor [weak self] in if self?.isImportingCSV == true { self?.csvProgress = progress } }
                 }
-                csvMessage = result.cancelled ? "已取消，本文件的观察写入全部回滚。" : "导入完成：新增 \(result.inserted)，更新 \(result.updated)，\(result.withdrawn > 0 ? "作废 \(result.withdrawn)，" : "")已存在 \(result.duplicates)，保留已有 \(result.conflicts)。"
+                csvMessage = result.cancelled ? L("已取消，未导入任何记录。") : L("导入完成：新增 \(result.inserted)，更新 \(result.updated)，\(result.withdrawn > 0 ? L("作废 \(result.withdrawn)，") : "")已存在 \(result.duplicates)，冲突 \(result.conflicts)。")
                 selectedCSVBatchID = result.batchID; justImportedBatchID = result.cancelled ? nil : result.batchID
                 if organizeSection == .csv { organizeSection = .csvBatch(result.batchID) }
                 completedImport = !result.cancelled
                 clearCSVPreview()
+                // Only a file all of which is in the library now: its conflicts would have to be looked up in it.
+                if completedImport, let leaving {
+                    let gone = result.conflicts > 0 ? false : await Task.detached(priority: .userInitiated) { ChecklistDownload.discard(leaving, content: content) }.value
+                    csvMessage = (csvMessage ?? "") + (gone ? L("原文件已移到废纸篓。") : result.conflicts > 0 ? L("存在冲突记录，原文件保留在原位置。") : L("原文件未能移到废纸篓，保留在原位置。"))
+                }
             } catch { csvError = describe(error); csvPlan = nil }
             isImportingCSV = false; csvProgress = nil; csvTask = nil
             await refresh()
-            if completedImport { await enrichImportedTaxonomyIfEnabled(); await noteCarryOvers(since: started, people: plan.observerIDs) }
-        }
-    }
-
-    /// Says on the import's page which birds eBird re-identified and which number each kept.
-    func noteCarryOvers(since: Date, people: [UUID]) async {
-        guard let store = try? await workspace.library(), let kept = try? await store.lifeDexCarryOvers(since: since) else { return }
-        let preference = SpeciesNamePreference(rawValue: UserDefaults.standard.string(forKey: SpeciesNamePreference.key) ?? "") ?? .automatic
-        csvCarryOvers = kept.filter { people.contains($0.personID) }.map {
-            CSVImportWording.kept($0.number, from: personalLifeDex.names($0.from, preference: preference).primary, to: personalLifeDex.names($0.to, preference: preference).primary)
+            if completedImport { await enrichImportedTaxonomyIfEnabled() }
         }
     }
 
     func cancelCSVWork() { csvReadTask?.cancel(); csvTask?.cancel() }
 
-    func reloadObservationData() async {
+    /// The accounts, the imports and how their names are matched. `onlyIfChanged`: not when none of it was written since
+    /// it was last read; naming a photo reads the other pages again, and with years of checklists this took a third of a second.
+    func reloadObservationData(onlyIfChanged: Bool = false) async {
         do {
             let store = try await workspace.library()
+            let tables = ["source_accounts", "observation_import_batches", "observation_import_items", "taxon_source_mappings", "taxa"]
+            let written = "\(snapshot?.manifest.libraryID.uuidString ?? "")|\(selectedPersonID?.uuidString ?? "")|\(try await store.changeStamp(of: tables))|"
+            if onlyIfChanged, written + (selectedCSVBatchID?.uuidString ?? "") == observationDataRead, csvError == nil { return }
+            observationDataRead = nil
             csvAccounts = try await store.sourceAccounts(limit: 10_000)
             csvBatches = try await store.observationImportBatches(personID: selectedPersonID)
             if selectedCSVBatchID == nil || !csvBatches.contains(where: { $0.id == selectedCSVBatchID }) { selectedCSVBatchID = csvBatches.first?.id }
             await reloadCSVLog(); await reloadMappings()
+            observationDataRead = written + (selectedCSVBatchID?.uuidString ?? "")
         } catch { csvError = describe(error) }
     }
 
@@ -213,7 +235,8 @@ extension AppModel {
         isEditingArchive = true
         do { try await workspace.library().removePhotos(selection.details.map(\.editToken), reason: reason) } catch { isEditingArchive = false; throw error }
         isEditingArchive = false
-        photoFeedback = "已移除 \(selection.details.count) 张照片，可在设置的“资料库”中恢复。"
+        photoFeedback = L("已移除 \(selection.details.count) 张照片，可在“设置 › 资料库”中恢复。")
+        leaveViewer(of: Set(selection.details.map(\.photo.id)))
         await refresh()
     }
 
@@ -228,9 +251,26 @@ extension AppModel {
     }
 }
 
+/// The file a checklist import is read from: what else is the same download, and whether they go to the Trash afterwards.
+struct ChecklistSource: Equatable {
+    static let key = "import.trash.ebird"
+    let url: URL
+    let others: [URL]
+    let place: SourceDisposal
+    /// As last chosen.
+    var wantsTrash = UserDefaults.standard.bool(forKey: key)
+    var leaves: Bool { wantsTrash && place.canMove }
+    var note: String {
+        guard place.canMove else { return L("所在位置不支持移到废纸篓") }
+        guard leaves else { return L("原文件保留在原位置") }
+        return others.isEmpty ? L("导入完成后移到废纸篓") : url.pathExtension.lowercased() == "zip" ? L("导入完成后移到废纸篓，包括解压出的文件") : L("导入完成后移到废纸篓，包括对应的压缩包")
+    }
+    mutating func choose(trash: Bool) { wantsTrash = trash; UserDefaults.standard.set(trash, forKey: Self.key) }
+}
+
 /// Why a file chosen for import could not be read; the library is as it was.
 struct CSVRefusal: Equatable {
     let filename: String
     let reason: String
-    var text: String { "无法读取“\(filename)”：\(reason)" }
+    var text: String { L("无法读取“\(filename)”：\(reason)") }
 }

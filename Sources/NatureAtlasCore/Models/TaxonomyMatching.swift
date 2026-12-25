@@ -149,10 +149,4 @@ extension EBirdTaxonomyReference {
             return counted.code == taxon.code && counted.conceptID == taxon.conceptID ? found[0].taxonomicOrder : nil
         }
     }
-
-    /// Subspecies groups count as their species. Domestic types do not, except the feral pigeon, which eBird counts as Rock Pigeon.
-    func countedSpecies(for taxon: EBirdReferenceTaxon) -> EBirdReferenceTaxon? {
-        guard taxon.category == "issf" || taxon.code == "rocpig1", let species = byCode[taxon.reportAs], species.category == "species" else { return nil }
-        return species
-    }
 }

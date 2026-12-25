@@ -27,6 +27,8 @@ public struct PhotoEdit: Equatable, Sendable {
     public var cameraDeviceID: FieldChange<UUID?> = .unchanged
     public var nonBird: FieldChange<Bool> = .unchanged
     public var taxa: [PhotoTaxonChange] = []
+    /// The species named in `taxa` take the place of those the photo has, instead of joining them.
+    public var replacesTaxa = false
     public var addObservations: Set<UUID> = []
     public var removeObservations: Set<UUID> = []
     public init() {}
@@ -40,6 +42,15 @@ public struct PhotoEditToken: Equatable, Sendable {
     public let photoID: UUID
     public let revision: Int64
     let associationStamp: String
+}
+
+/// Photos given a species in one go, with what each was before, so it can be taken back whole.
+public struct PhotoIdentification: Sendable {
+    struct Before: Sendable { let links: [PhotoTaxon]; let isNonBird: Bool }
+    /// As the photos stood right after: a later change to any of them refuses the undo.
+    let tokens: [PhotoEditToken]
+    let before: [UUID: Before]
+    public var count: Int { tokens.count }
 }
 
 public struct IdentifiedPhotoTaxon: Identifiable, Equatable, Sendable {
@@ -152,7 +163,7 @@ public enum PhotoEditingError: Error, LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .invalid(let message): message
-        case .stale: "记录已在其他窗口发生变化。请关闭编辑并重新打开，检查最新内容后再保存。"
+        case .stale: L("记录已有变更，请重新打开后再编辑。")
         }
     }
 }

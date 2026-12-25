@@ -125,6 +125,12 @@
 			"path" = "Sources/NatureAtlasApp/App/L10n.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
+		"A333ADCA03AF55C8F8FE9CE0" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Sources/NatureAtlasApp/App/LanguageChoice.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
 		"B2C0BBF534BE6F248132C7C7" = {
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
@@ -227,6 +233,18 @@
 			"path" = "Sources/NatureAtlasApp/Features/Opening/OpeningTimeline.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
+		"83C3DE1D5523D92B2231EFE6" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Sources/NatureAtlasApp/Features/Organize/CaptureClocks.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"69D2595746F8F0C7419F943B" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Sources/NatureAtlasApp/Features/Organize/EBirdGapsView.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
 		"262A2CEBDCE0B80748B20D5E" = {
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
@@ -257,10 +275,22 @@
 			"path" = "Sources/NatureAtlasApp/Features/Organize/PhotoCopyPage.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
+		"B061EFA5D555C853F0B1F4BE" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Sources/NatureAtlasApp/Features/Organize/UnplacedPhotosView.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
 		"A39FE3F9260ECD895DC46F2A" = {
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
 			"path" = "Sources/NatureAtlasApp/Features/Organize/WorksFolderViews.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"83FA59412EBD3E348067DD1F" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Sources/NatureAtlasApp/Features/Outings/ClockMismatchNote.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
 		"BFDC33DC9409EACF5DB52EE2" = {
@@ -281,10 +311,22 @@
 			"path" = "Sources/NatureAtlasApp/Features/Outings/DeskCanvas.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
+		"E5FBEF775090E65C99AEDCB0" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Sources/NatureAtlasApp/Features/Outings/EBirdNote.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
 		"EE1A032530C70BF7B04C0CF0" = {
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
 			"path" = "Sources/NatureAtlasApp/Features/Outings/IdentificationDesk.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"1598A6D481F92A19272D554B" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Sources/NatureAtlasApp/Features/Outings/MissingFolder.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
 		"7A7F150D18CD630EE2C57D70" = {
@@ -297,6 +339,24 @@
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
 			"path" = "Sources/NatureAtlasApp/Features/Outings/OutingsMap.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"B419FF72F1D86F11FEB292AA" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Sources/NatureAtlasApp/Features/Outings/OutingsModel+CaptureTimes.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"892596CE25458DC872524C0B" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Sources/NatureAtlasApp/Features/Outings/OutingsModel+Unplaced.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"BB2C9EFBBADA81ABFA0357C3" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Sources/NatureAtlasApp/Features/Outings/OutingsModel+Whereabouts.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
 		"867C062DE6AC40612E467084" = {
@@ -321,6 +381,12 @@
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
 			"path" = "Sources/NatureAtlasApp/Features/Outings/PlaceBackdrop.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"0561A6861D351B45161C2FD6" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Sources/NatureAtlasApp/Features/Outings/PlaceMap.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
 		"B3F6CA39A12E023AED24844C" = {
@@ -353,10 +419,34 @@
 			"path" = "Sources/NatureAtlasApp/Features/Photos/PhotoCaptureSummary.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
+		"F3721E100875727E6D902032" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Sources/NatureAtlasApp/Features/Photos/PhotoDragOut.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"D53C916CCEA8752B91078DD4" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Sources/NatureAtlasApp/Features/Photos/PhotoEditDraft.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
 		"553F48526232ADD7E493291C" = {
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
 			"path" = "Sources/NatureAtlasApp/Features/Photos/PhotoEditorView.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"8BD9502A4B73020E7ED3BD26" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Sources/NatureAtlasApp/Features/Photos/PhotoFullScreen.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"38F29946EE5AA4C073645529" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Sources/NatureAtlasApp/Features/Photos/PhotoIndexEntry.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
 		"71D0154488DE621DC62AB9B0" = {
@@ -497,6 +587,18 @@
 			"path" = "Sources/NatureAtlasApp/Features/Shared/AtlasControls.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
+		"F9976847F111A2C57ECF52C2" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Sources/NatureAtlasApp/Features/Shared/AtlasDayPicker.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"9FE0C0939A918AA27B8EB4CA" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Sources/NatureAtlasApp/Features/Shared/AtlasDrawer.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
 		"62FD5E6A426919CC3F2028BD" = {
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
@@ -519,6 +621,12 @@
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
 			"path" = "Sources/NatureAtlasApp/Features/Shared/AtlasProfileSwitcher.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"8EC76968E268DF2AD6B57327" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Sources/NatureAtlasApp/Features/Shared/AtlasScrollingList.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
 		"952DDA1AEAEF3A39D755FECF" = {
@@ -551,16 +659,22 @@
 			"path" = "Sources/NatureAtlasApp/Features/Shared/BrowseEmptyState.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
+		"E08EE932CC5424F48B71AACF" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Sources/NatureAtlasApp/Features/Shared/CoverEditor.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
 		"B69AA707EA78C9353D5DB4B4" = {
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
 			"path" = "Sources/NatureAtlasApp/Features/Shared/LocationNames.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
-		"917E45524157AF5D6153DA06" = {
+		"F7787DD1FB45425EFC1C34E3" = {
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
-			"path" = "Sources/NatureAtlasApp/Features/Shared/NativeFullScreenPresentation.swift";
+			"path" = "Sources/NatureAtlasApp/Features/Shared/PinyinName.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
 		"9C429BDFAA62CA01B2D5301D" = {
@@ -579,6 +693,12 @@
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
 			"path" = "Sources/NatureAtlasApp/Features/Shared/ScrollMemory.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"A3C9DBF9B4D653F48AF8AD5A" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Sources/NatureAtlasApp/Features/Shared/SpeciesChoosing.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
 		"EA164D37D787DDFAD9C2B0BB" = {
@@ -605,22 +725,16 @@
 			"path" = "Sources/NatureAtlasApp/Features/Species/LifeDexDetailView.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
-		"FF9AE1E9E3A7C5CF1E48D48F" = {
-			"isa" = "PBXFileReference";
-			"lastKnownFileType" = "sourcecode.swift";
-			"path" = "Sources/NatureAtlasApp/Features/Species/LifeDexPreparationModel.swift";
-			"sourceTree" = "SOURCE_ROOT";
-		};
-		"76C0E06FB3A2148750A6C246" = {
-			"isa" = "PBXFileReference";
-			"lastKnownFileType" = "sourcecode.swift";
-			"path" = "Sources/NatureAtlasApp/Features/Species/LifeDexPreparationView.swift";
-			"sourceTree" = "SOURCE_ROOT";
-		};
 		"FD047A98726BB70941869B37" = {
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
 			"path" = "Sources/NatureAtlasApp/Features/Species/LifeDexPresentation.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"7F629B1AD808F3B3A9F98F96" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Sources/NatureAtlasApp/Features/Species/LifeDexQuestions.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
 		"569A64CF99909A7F5C139CE4" = {
@@ -833,6 +947,12 @@
 			"path" = "Sources/NatureAtlasCore/Imports/ZipArchive.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
+		"B58308E60884AA11441BD423" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Sources/NatureAtlasCore/Language/InterfaceLanguage.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
 		"33602004870F61C7FD3AF62B" = {
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
@@ -851,16 +971,16 @@
 			"path" = "Sources/NatureAtlasCore/Library/LibraryStore+Backup.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
+		"E1CC7AB6A2A405C85C5BC591" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Sources/NatureAtlasCore/Library/LibraryStore+EBirdCounting.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
 		"2CCF9261560FDF3984EDFDBC" = {
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
 			"path" = "Sources/NatureAtlasCore/Library/LibraryStore+Inbox.swift";
-			"sourceTree" = "SOURCE_ROOT";
-		};
-		"B2CEADBF061E952DA4E8404B" = {
-			"isa" = "PBXFileReference";
-			"lastKnownFileType" = "sourcecode.swift";
-			"path" = "Sources/NatureAtlasCore/Library/LibraryStore+LifeDexReidentification.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
 		"8A324DEC363E367131034C25" = {
@@ -899,6 +1019,18 @@
 			"path" = "Sources/NatureAtlasCore/Library/LibraryStore+ObservationWithdrawal.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
+		"ABF0DBD5CEB4D273BE9D961A" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Sources/NatureAtlasCore/Library/LibraryStore+OriginalNotes.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"C9039E5F9C12F5EAD0AECA79" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Sources/NatureAtlasCore/Library/LibraryStore+OriginalPlaces.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
 		"50B56E8AEDF5B2CD13E5DD4B" = {
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
@@ -935,6 +1067,12 @@
 			"path" = "Sources/NatureAtlasCore/Library/LibraryStore+PhotoImport.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
+		"BA0F4635951D5CFDF13326B8" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Sources/NatureAtlasCore/Library/LibraryStore+PhotoOutings.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
 		"D94FD480A1835E3BB811B5F8" = {
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
@@ -957,6 +1095,12 @@
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
 			"path" = "Sources/NatureAtlasCore/Library/LibraryStore+ScientificIdentity.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"46C830E130BDB079B457AC98" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Sources/NatureAtlasCore/Library/LibraryStore+ShotTimes.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
 		"0E8CAD693924FF3CBA595045" = {
@@ -999,6 +1143,12 @@
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
 			"path" = "Sources/NatureAtlasCore/Library/LibraryStore+TaxonomySync.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"8E8B1FD98D128AEB855ED71C" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Sources/NatureAtlasCore/Library/LibraryStore+WorkPlaces.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
 		"512E4F6FD6E256BBFE40BA8C" = {
@@ -1133,10 +1283,34 @@
 			"path" = "Sources/NatureAtlasCore/Models/TaxonomySync.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
+		"3E19FD50993C7C39BA85CCBF" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Sources/NatureAtlasCore/Outings/CaptureCorrections.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"B5113F0B0B82AE83DB984EBF" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Sources/NatureAtlasCore/Outings/ClockMismatch.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"7C42895E7CE19B4C60D65FA9" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Sources/NatureAtlasCore/Outings/CountrySpecies.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
 		"9548D450FF5BCD4C2A633A25" = {
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
 			"path" = "Sources/NatureAtlasCore/Outings/EBirdCommonNames.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"C32D36C5809EBC1762A0632B" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Sources/NatureAtlasCore/Outings/EBirdGaps.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
 		"D78D1C246054BFA719263D66" = {
@@ -1163,6 +1337,12 @@
 			"path" = "Sources/NatureAtlasCore/Outings/OriginalsCopier.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
+		"3CEB6F0B4E2608737185BF72" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Sources/NatureAtlasCore/Outings/OriginalsSorter.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
 		"E358C31FFEFCC8F6A0E0B17D" = {
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
@@ -1181,10 +1361,40 @@
 			"path" = "Sources/NatureAtlasCore/Outings/OutingReview.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
+		"43267E691A2A294FD1413CC7" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Sources/NatureAtlasCore/Outings/OutingWorks.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"508CA1B837A0F91FAFF413F8" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Sources/NatureAtlasCore/Outings/RawTimeZone.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"8BFCCC6DE8B5F2A780E85C86" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Sources/NatureAtlasCore/Outings/ShotMatch.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"A4024E349D6616244006794D" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Sources/NatureAtlasCore/Outings/SourceDisposal.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
 		"4527493503400CB23D54CBD0" = {
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
 			"path" = "Sources/NatureAtlasCore/Outings/XMPRating.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"7B7EC8131DE511C62FBBCE97" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Sources/NatureAtlasCore/Photos/CoverChoice.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
 		"C545B8DBCCB7E01D318FE498" = {
@@ -1343,6 +1553,12 @@
 			"path" = "Tests/NatureAtlasCoreTests/BrowsingFilterTests.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
+		"95DF0E36366FFCEBE2F04BBA" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Tests/NatureAtlasCoreTests/ClockMismatchTests.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
 		"7C8133358A6CB5E781ED6B63" = {
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
@@ -1463,6 +1679,12 @@
 			"path" = "Tests/NatureAtlasCoreTests/OutingTests.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
+		"3E4ED7DD16B6358D2C5007D0" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Tests/NatureAtlasCoreTests/OutingWorkTests.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
 		"602D96025A5DF1B0767092D5" = {
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
@@ -1517,6 +1739,18 @@
 			"path" = "Tests/NatureAtlasCoreTests/RestoreDrillTests.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
+		"9C5A26D61A1DFCA0D6266198" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Tests/NatureAtlasCoreTests/ShotTimesTests.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"EC46BA2C97C706340D82013C" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Tests/NatureAtlasCoreTests/SourceDisposalTests.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
 		"8C9BD69B12A2585B032783AB" = {
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
@@ -1565,10 +1799,28 @@
 			"path" = "Tests/NatureAtlasPresentationTests/AppUpdateTests.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
+		"0C33C0F3C2743600ED20A189" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Tests/NatureAtlasPresentationTests/CaptureTimeTests.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"29BF266F764D0B6745C55A62" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Tests/NatureAtlasPresentationTests/ColorRuleTests.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
 		"96E5BB36199EF75391647395" = {
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
 			"path" = "Tests/NatureAtlasPresentationTests/DeskAdjustmentTests.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"C5CE3D7E6564B326EA2E5606" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Tests/NatureAtlasPresentationTests/DeskStripTests.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
 		"E1E9105653310803A42532C4" = {
@@ -1601,6 +1853,12 @@
 			"path" = "Tests/NatureAtlasPresentationTests/HomeMilestoneTests.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
+		"D1B9FD21365C05AEA78FFE69" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Tests/NatureAtlasPresentationTests/InterfaceTextTests.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
 		"31951EC8CA2195721A9B65A6" = {
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
@@ -1611,6 +1869,12 @@
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
 			"path" = "Tests/NatureAtlasPresentationTests/LucideIconTests.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"0C71FC5DD0050BE93BF40443" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Tests/NatureAtlasPresentationTests/MissingFolderTests.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
 		"E42DAA6955CFC3C6774687F9" = {
@@ -1631,10 +1895,28 @@
 			"path" = "Tests/NatureAtlasPresentationTests/OrganizePageTests.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
+		"EA3069576E9921F23329AD33" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Tests/NatureAtlasPresentationTests/OriginalsLookTests.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
 		"A11CE32C09394B7B7E537EA3" = {
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
 			"path" = "Tests/NatureAtlasPresentationTests/OutingBannerTests.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"F5928C9127BBB25B7132DFFB" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Tests/NatureAtlasPresentationTests/PhotoDragOutTests.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"E8E4A8E48810B80C0D233563" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Tests/NatureAtlasPresentationTests/PhotoEditDraftTests.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
 		"FDDC012DCEEDF1CA6D06AC4B" = {
@@ -1647,6 +1929,18 @@
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
 			"path" = "Tests/NatureAtlasPresentationTests/PhotoViewportTests.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"007004414A5D345EAC44ECE3" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Tests/NatureAtlasPresentationTests/PlaceBackdropTests.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"D2AA66FC5DDDA56546CD6C90" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Tests/NatureAtlasPresentationTests/PlaceMapTests.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
 		"2D27D2F4EBD6880920C8DB55" = {
@@ -1665,6 +1959,12 @@
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
 			"path" = "Tests/NatureAtlasPresentationTests/SidecarUndoTests.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"55F4BFB58CBE56962BD58FA7" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Tests/NatureAtlasPresentationTests/SpeciesPageTests.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
 		"D8BF8ED457DC11C649E04AC3" = {
@@ -1761,6 +2061,12 @@
 			"path" = "Sources/NatureAtlasApp/Resources/world-provinces.json";
 			"sourceTree" = "SOURCE_ROOT";
 		};
+		"DC8914E92504BF664DAB8FD8" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "text.json";
+			"path" = "Sources/NatureAtlasApp/Resources/Translations.json";
+			"sourceTree" = "SOURCE_ROOT";
+		};
 		"B0F2C2F3375F059766F5E45B" = {
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "folder.iconcomposer.icon";
@@ -1783,6 +2089,12 @@
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "text.json";
 			"path" = "Sources/NatureAtlasApp/Resources/avilist-iucn.json";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"6A0243875DC256836C7310F7" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "text.json";
+			"path" = "Sources/NatureAtlasApp/Resources/region-species.json";
 			"sourceTree" = "SOURCE_ROOT";
 		};
 		"10630C40E990840876355BA3" = {
@@ -1832,6 +2144,7 @@
 				"41902983AEDADA82A3BADD8C",
 				"590D24EDF088CAEDA2D5C752",
 				"727D5FDBC6C3C0214C6187EA",
+				"A333ADCA03AF55C8F8FE9CE0",
 				"B2C0BBF534BE6F248132C7C7",
 				"E44CF10978672463676A75B8",
 				"29CA700BE4502178BE246426",
@@ -1849,28 +2162,42 @@
 				"24B1BAD4398D58168CA66E7D",
 				"CA6D5018DA0EAFB789F3AE48",
 				"005028B9C19BBC3501D79359",
+				"83C3DE1D5523D92B2231EFE6",
+				"69D2595746F8F0C7419F943B",
 				"262A2CEBDCE0B80748B20D5E",
 				"AA270B33273A068198A35D78",
 				"8C35AA2A0E811CF8C7A1AC2F",
 				"490A36D08B529AAFE997C093",
 				"32250D146815F70A10B27E67",
+				"B061EFA5D555C853F0B1F4BE",
 				"A39FE3F9260ECD895DC46F2A",
+				"83FA59412EBD3E348067DD1F",
 				"BFDC33DC9409EACF5DB52EE2",
 				"37BBC16C429DADD0DD5909DE",
 				"F4E7127B4BA6ED88656B2D58",
+				"E5FBEF775090E65C99AEDCB0",
 				"EE1A032530C70BF7B04C0CF0",
+				"1598A6D481F92A19272D554B",
 				"7A7F150D18CD630EE2C57D70",
 				"397665DADDFDC86C43F75CA4",
+				"B419FF72F1D86F11FEB292AA",
+				"892596CE25458DC872524C0B",
+				"BB2C9EFBBADA81ABFA0357C3",
 				"867C062DE6AC40612E467084",
 				"BEFFCB99F173DF3B3B5B474E",
 				"CCD954A0C1E69AE718CF6812",
 				"1726854501DCE709255091FB",
+				"0561A6861D351B45161C2FD6",
 				"B3F6CA39A12E023AED24844C",
 				"D4652F87E14A22D05F529AED",
 				"55B77163B07E53B57C956C3D",
 				"9B27633BCF3947CEABC6CEB0",
 				"5A5A372941C0DB380C448A32",
+				"F3721E100875727E6D902032",
+				"D53C916CCEA8752B91078DD4",
 				"553F48526232ADD7E493291C",
+				"8BD9502A4B73020E7ED3BD26",
+				"38F29946EE5AA4C073645529",
 				"71D0154488DE621DC62AB9B0",
 				"F123DCCF444C9280EBEA6AD2",
 				"6803C78F911EABCE2FB38E26",
@@ -1894,27 +2221,31 @@
 				"79D7D67EF68075A2B4A775F9",
 				"074DA89E551FA2A83B9BA387",
 				"73F09A2FE36EBD6C444C3483",
+				"F9976847F111A2C57ECF52C2",
+				"9FE0C0939A918AA27B8EB4CA",
 				"62FD5E6A426919CC3F2028BD",
 				"0F9005B1E1E058DF2B82177A",
 				"CA0981858A60045989AA015F",
 				"8879C5AF04CDD85FE9209074",
+				"8EC76968E268DF2AD6B57327",
 				"952DDA1AEAEF3A39D755FECF",
 				"011C6DE2B7B8E5D8FC59B6AA",
 				"DBC33C4B563B68E838E3BB3A",
 				"C9D35686BF620FA5DA817CED",
 				"D645C27BFC50F0495A4F483C",
+				"E08EE932CC5424F48B71AACF",
 				"B69AA707EA78C9353D5DB4B4",
-				"917E45524157AF5D6153DA06",
+				"F7787DD1FB45425EFC1C34E3",
 				"9C429BDFAA62CA01B2D5301D",
 				"7BDC7B208F82FF3BC4EC92C4",
 				"649AD96B570323168E5E63A4",
+				"A3C9DBF9B4D653F48AF8AD5A",
 				"EA164D37D787DDFAD9C2B0BB",
 				"8FD68B96E6D2DEED2AD332E2",
 				"69D888E73353874F05CD6F99",
 				"4BB51CA32964601AF4CFD5F8",
-				"FF9AE1E9E3A7C5CF1E48D48F",
-				"76C0E06FB3A2148750A6C246",
 				"FD047A98726BB70941869B37",
+				"7F629B1AD808F3B3A9F98F96",
 				"569A64CF99909A7F5C139CE4",
 				"117DB5730F7C0112C3F21B4B",
 				"314507E844426C9E7948751C",
@@ -1925,10 +2256,12 @@
 				"BFD903E8670902324963C591",
 				"F9898FB179E40BAF4E008358",
 				"9A0F85F1F4C8C043AAC66315",
+				"DC8914E92504BF664DAB8FD8",
 				"B0F2C2F3375F059766F5E45B",
 				"818DF7CDBAD22C495D65F511",
 				"4101F8770D4D2BE7E4986C3A",
 				"70C99F57AFB3CAFF141552B9",
+				"6A0243875DC256836C7310F7",
 				"10630C40E990840876355BA3",
 				"98F44466DD10AC716037E2AC",
 				"5951890AABC5CFF829780C5D",
@@ -1968,27 +2301,32 @@
 				"05C2B802663357CAB4D50582",
 				"6636178BBF99463BC1DE7F61",
 				"F49B59A4B8ABCC3A1AE05868",
+				"B58308E60884AA11441BD423",
 				"33602004870F61C7FD3AF62B",
 				"CA184A28EADD2429FEF7FD76",
 				"340FB414E6AC447CADD61416",
+				"E1CC7AB6A2A405C85C5BC591",
 				"2CCF9261560FDF3984EDFDBC",
-				"B2CEADBF061E952DA4E8404B",
 				"8A324DEC363E367131034C25",
 				"528B9CED837F08344F304B58",
 				"80A43CFEA27367EE34B984DF",
 				"3C72A41DA5B3A801FC98628D",
 				"3E7EB11A826F5A05EEB5816C",
 				"28D87937A957E811984C5BE8",
+				"ABF0DBD5CEB4D273BE9D961A",
+				"C9039E5F9C12F5EAD0AECA79",
 				"50B56E8AEDF5B2CD13E5DD4B",
 				"56D4747B093FADF34DC0E415",
 				"2309B832DECAC531A1870430",
 				"462746B0BBA1CDC5E3B12711",
 				"4E459B25412CFA463C0B2765",
 				"FA255E5CD648EA8AB2E651E7",
+				"BA0F4635951D5CFDF13326B8",
 				"D94FD480A1835E3BB811B5F8",
 				"E9D0CE6042B393701F8FF071",
 				"62AEE2A864676AF8FB6F5B65",
 				"F7EAD4F69DD53145B9E03413",
+				"46C830E130BDB079B457AC98",
 				"0E8CAD693924FF3CBA595045",
 				"56357188B15BBA99BCF2D69B",
 				"AF803B174600C4E975E8018E",
@@ -1996,6 +2334,7 @@
 				"CE3A808B8164A4A0032233DF",
 				"3F0EBD79DAA015EE8204E870",
 				"120556D6C4222C50BF9801E7",
+				"8E8B1FD98D128AEB855ED71C",
 				"512E4F6FD6E256BBFE40BA8C",
 				"298A27AA12D41DC564BA6B89",
 				"320BAB220E25711B3F0FA85C",
@@ -2018,15 +2357,25 @@
 				"7F1664C3777DAC5883015229",
 				"3F054EAE75540B459D30011B",
 				"4B4422B542F27BE78291E192",
+				"3E19FD50993C7C39BA85CCBF",
+				"B5113F0B0B82AE83DB984EBF",
+				"7C42895E7CE19B4C60D65FA9",
 				"9548D450FF5BCD4C2A633A25",
+				"C32D36C5809EBC1762A0632B",
 				"D78D1C246054BFA719263D66",
 				"B5256BED83CC039968ED4B46",
 				"69409D60DB25C28F32C45D44",
 				"BE3A24E9C93DDE5DB8886156",
+				"3CEB6F0B4E2608737185BF72",
 				"E358C31FFEFCC8F6A0E0B17D",
 				"F0C391B488EC1ED12574689F",
 				"42E63B07472E15DCF9ADE81E",
+				"43267E691A2A294FD1413CC7",
+				"508CA1B837A0F91FAFF413F8",
+				"8BFCCC6DE8B5F2A780E85C86",
+				"A4024E349D6616244006794D",
 				"4527493503400CB23D54CBD0",
+				"7B7EC8131DE511C62FBBCE97",
 				"C545B8DBCCB7E01D318FE498",
 				"EAC9FC818300048BC3FCBEF6",
 				"DD47C935604BDED9D98D977D",
@@ -2060,6 +2409,7 @@
 				"6803F6B518AFEB140C8EB153",
 				"383739AF7DF0A7A1748698B5",
 				"96782481270F8C116CADCEF7",
+				"95DF0E36366FFCEBE2F04BBA",
 				"7C8133358A6CB5E781ED6B63",
 				"AB696C0F475C306E64809DE3",
 				"9F5037C22CB1F2D21B8BEB56",
@@ -2080,6 +2430,7 @@
 				"A22811B06ACC6389558CAD9B",
 				"8C0A81A0A05F7CBD7CF6E953",
 				"58458CCFB3B8C603DD7DD80F",
+				"3E4ED7DD16B6358D2C5007D0",
 				"602D96025A5DF1B0767092D5",
 				"2B92511F2E4333CEED42836D",
 				"267E9B5B2F1DCAD95CE04E1E",
@@ -2089,6 +2440,8 @@
 				"93233B717AE88B31CC2C652A",
 				"BAB81419E89CBF031421FE47",
 				"4BC12C5BFCE61F3344BA8607",
+				"9C5A26D61A1DFCA0D6266198",
+				"EC46BA2C97C706340D82013C",
 				"8C9BD69B12A2585B032783AB",
 				"266BFB38FD7E52C7E2655301",
 				"736357CCBBF993CFB46D729B",
@@ -2097,23 +2450,34 @@
 				"85F31A0DC55E49C2AA763FEE",
 				"BD195037DB1D626296891F30",
 				"C15B15D454910E49D83F3B6F",
+				"0C33C0F3C2743600ED20A189",
+				"29BF266F764D0B6745C55A62",
 				"96E5BB36199EF75391647395",
+				"C5CE3D7E6564B326EA2E5606",
 				"E1E9105653310803A42532C4",
 				"238A18E292F68F8AF789E056",
 				"EF9668B13AAB054D227306F1",
 				"2C569BAF004E6BAA0FD2E85A",
 				"4AB70A3894BFE04977E310FF",
+				"D1B9FD21365C05AEA78FFE69",
 				"31951EC8CA2195721A9B65A6",
 				"F8F83DECB3C3F7CA3F245ED7",
+				"0C71FC5DD0050BE93BF40443",
 				"E42DAA6955CFC3C6774687F9",
 				"41BF6E0B3A52B53FF81DDA5F",
 				"AC542772CF8E2BFBD472311B",
+				"EA3069576E9921F23329AD33",
 				"A11CE32C09394B7B7E537EA3",
+				"F5928C9127BBB25B7132DFFB",
+				"E8E4A8E48810B80C0D233563",
 				"FDDC012DCEEDF1CA6D06AC4B",
 				"24878C18E5B645844FA037BA",
+				"007004414A5D345EAC44ECE3",
+				"D2AA66FC5DDDA56546CD6C90",
 				"2D27D2F4EBD6880920C8DB55",
 				"3DF362FE28555A283D0CEB45",
 				"85B2CE2EA7715D1615AD6F76",
+				"55F4BFB58CBE56962BD58FA7",
 				"D8BF8ED457DC11C649E04AC3",
 				"CE15AD99C888AA5685FFF284",
 				"7753E8FB6A4818CE2E2C5D48",
@@ -2279,6 +2643,10 @@
 			"isa" = "PBXBuildFile";
 			"fileRef" = "727D5FDBC6C3C0214C6187EA";
 		};
+		"84395C4A51609AEDB13A60AE" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "A333ADCA03AF55C8F8FE9CE0";
+		};
 		"5232A9A32344885BEEDDF3BC" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "B2C0BBF534BE6F248132C7C7";
@@ -2347,6 +2715,14 @@
 			"isa" = "PBXBuildFile";
 			"fileRef" = "005028B9C19BBC3501D79359";
 		};
+		"AE6D7B6E00E098302C6788FE" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "83C3DE1D5523D92B2231EFE6";
+		};
+		"9FB2595F4F3919B4A161BBD3" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "69D2595746F8F0C7419F943B";
+		};
 		"44FE1AFD25C53A620A729129" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "262A2CEBDCE0B80748B20D5E";
@@ -2367,9 +2743,17 @@
 			"isa" = "PBXBuildFile";
 			"fileRef" = "32250D146815F70A10B27E67";
 		};
+		"583C564098714DEAD4A93CE7" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "B061EFA5D555C853F0B1F4BE";
+		};
 		"896419F1FBA886B9D8079CC9" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "A39FE3F9260ECD895DC46F2A";
+		};
+		"C320D9DFF79C11FDBACDA8A4" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "83FA59412EBD3E348067DD1F";
 		};
 		"097757D22E2011BF1025AADF" = {
 			"isa" = "PBXBuildFile";
@@ -2383,9 +2767,17 @@
 			"isa" = "PBXBuildFile";
 			"fileRef" = "F4E7127B4BA6ED88656B2D58";
 		};
+		"3142B0977E940A3C7EBDC2F0" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "E5FBEF775090E65C99AEDCB0";
+		};
 		"D9CD0FC12DB723198D8F1A94" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "EE1A032530C70BF7B04C0CF0";
+		};
+		"A3F395A62E84CA1D9158FA13" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "1598A6D481F92A19272D554B";
 		};
 		"53A0FEF3E6B7A6F89291A372" = {
 			"isa" = "PBXBuildFile";
@@ -2394,6 +2786,18 @@
 		"08E2868A9A8FC7F22FB0B778" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "397665DADDFDC86C43F75CA4";
+		};
+		"99D6422129E7921403387018" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "B419FF72F1D86F11FEB292AA";
+		};
+		"59B2EAF57526B6DEA72C2EF3" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "892596CE25458DC872524C0B";
+		};
+		"792B3CD3CAC32E0DADD52AF7" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "BB2C9EFBBADA81ABFA0357C3";
 		};
 		"07E162232725B7FF3434EE74" = {
 			"isa" = "PBXBuildFile";
@@ -2410,6 +2814,10 @@
 		"FA541E60AF4C81514EE7C8A6" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "1726854501DCE709255091FB";
+		};
+		"746194D616BFFAB617C9E85C" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "0561A6861D351B45161C2FD6";
 		};
 		"54CD623A43AAA7831D57AD28" = {
 			"isa" = "PBXBuildFile";
@@ -2431,9 +2839,25 @@
 			"isa" = "PBXBuildFile";
 			"fileRef" = "5A5A372941C0DB380C448A32";
 		};
+		"68CDAAC62C5D601C37953803" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "F3721E100875727E6D902032";
+		};
+		"EE0E9910B1C0F12D7E9257C5" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "D53C916CCEA8752B91078DD4";
+		};
 		"994B3CC2FB52AFCE64419E64" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "553F48526232ADD7E493291C";
+		};
+		"A2B4F5332307647F8775F6FA" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "8BD9502A4B73020E7ED3BD26";
+		};
+		"206213C8D91D069E91C5D96D" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "38F29946EE5AA4C073645529";
 		};
 		"30E3181FBCBA3D429B50DA80" = {
 			"isa" = "PBXBuildFile";
@@ -2527,6 +2951,14 @@
 			"isa" = "PBXBuildFile";
 			"fileRef" = "73F09A2FE36EBD6C444C3483";
 		};
+		"42A1AEF5D72F1AFD5D2B3952" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "F9976847F111A2C57ECF52C2";
+		};
+		"C349F033A0FD2929F5FA864D" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "9FE0C0939A918AA27B8EB4CA";
+		};
 		"E0EB8191207A314428313F1B" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "62FD5E6A426919CC3F2028BD";
@@ -2542,6 +2974,10 @@
 		"439161F3FDBBD9B25F376CCF" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "8879C5AF04CDD85FE9209074";
+		};
+		"FCCF6A0E4595E38FB3F42810" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "8EC76968E268DF2AD6B57327";
 		};
 		"6C3AE24A5AF21D1D25C6995C" = {
 			"isa" = "PBXBuildFile";
@@ -2563,13 +2999,17 @@
 			"isa" = "PBXBuildFile";
 			"fileRef" = "D645C27BFC50F0495A4F483C";
 		};
+		"C8B1ED897B5F43EE65330F16" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "E08EE932CC5424F48B71AACF";
+		};
 		"EA8CCCA1F20D08B7601ED72B" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "B69AA707EA78C9353D5DB4B4";
 		};
-		"1C9B36A218EC5F1B0DF381EE" = {
+		"734488E9D11AE40CEE628B75" = {
 			"isa" = "PBXBuildFile";
-			"fileRef" = "917E45524157AF5D6153DA06";
+			"fileRef" = "F7787DD1FB45425EFC1C34E3";
 		};
 		"65CF2E00FB11B2B2AD0C6D01" = {
 			"isa" = "PBXBuildFile";
@@ -2582,6 +3022,10 @@
 		"471518346E07D21D80081465" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "649AD96B570323168E5E63A4";
+		};
+		"10FECE3BF3BF47455B000979" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "A3C9DBF9B4D653F48AF8AD5A";
 		};
 		"904714B83DAD92E5C4209714" = {
 			"isa" = "PBXBuildFile";
@@ -2599,17 +3043,13 @@
 			"isa" = "PBXBuildFile";
 			"fileRef" = "4BB51CA32964601AF4CFD5F8";
 		};
-		"B395F215F015CD00995427F9" = {
-			"isa" = "PBXBuildFile";
-			"fileRef" = "FF9AE1E9E3A7C5CF1E48D48F";
-		};
-		"4477AC4848783BB302C5FE45" = {
-			"isa" = "PBXBuildFile";
-			"fileRef" = "76C0E06FB3A2148750A6C246";
-		};
 		"7777AA1B4B1168E326CBD948" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "FD047A98726BB70941869B37";
+		};
+		"3D5CF9F5FDA1C3861715D71B" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "7F629B1AD808F3B3A9F98F96";
 		};
 		"099241338C4C7B994FEA308F" = {
 			"isa" = "PBXBuildFile";
@@ -2663,6 +3103,7 @@
 				"909FCB496732B4E3986002F1",
 				"C058AEDEE6D593856B159731",
 				"466CB334F0B94148FB457C06",
+				"84395C4A51609AEDB13A60AE",
 				"5232A9A32344885BEEDDF3BC",
 				"B46C65B0E0489B29D183E6BB",
 				"963F683A45DAB030F4D99FC3",
@@ -2680,28 +3121,42 @@
 				"005F7C27DF5FC930B4DBDB1E",
 				"347B7B49E66B3BF126280D48",
 				"03F1CAF96341A1BD810CA9AF",
+				"AE6D7B6E00E098302C6788FE",
+				"9FB2595F4F3919B4A161BBD3",
 				"44FE1AFD25C53A620A729129",
 				"4577BA4278479817D01474C1",
 				"00517A2D4FB3982A1B5AF295",
 				"11B601BC64AB826885E65E1C",
 				"AED03EE825B90A2BFFD1D0B4",
+				"583C564098714DEAD4A93CE7",
 				"896419F1FBA886B9D8079CC9",
+				"C320D9DFF79C11FDBACDA8A4",
 				"097757D22E2011BF1025AADF",
 				"C26B69D89BF986C0D16B545E",
 				"BFAEA43A1691B2002A4372C8",
+				"3142B0977E940A3C7EBDC2F0",
 				"D9CD0FC12DB723198D8F1A94",
+				"A3F395A62E84CA1D9158FA13",
 				"53A0FEF3E6B7A6F89291A372",
 				"08E2868A9A8FC7F22FB0B778",
+				"99D6422129E7921403387018",
+				"59B2EAF57526B6DEA72C2EF3",
+				"792B3CD3CAC32E0DADD52AF7",
 				"07E162232725B7FF3434EE74",
 				"344D924B57C82D90C15C31E0",
 				"3A2D1589DA32A2275A5E11C0",
 				"FA541E60AF4C81514EE7C8A6",
+				"746194D616BFFAB617C9E85C",
 				"54CD623A43AAA7831D57AD28",
 				"3873A7207D3C5561ACCB196B",
 				"4ECC88CCF3594DA7D6EC4D62",
 				"20F05ABE8D30CF5EAC69B20A",
 				"C3B2B7E1F3CA5155E6C706C8",
+				"68CDAAC62C5D601C37953803",
+				"EE0E9910B1C0F12D7E9257C5",
 				"994B3CC2FB52AFCE64419E64",
+				"A2B4F5332307647F8775F6FA",
+				"206213C8D91D069E91C5D96D",
 				"30E3181FBCBA3D429B50DA80",
 				"5EE45DC8DC3C2B5C7EE79BCC",
 				"BC1AD4567426178CCFECB912",
@@ -2725,27 +3180,31 @@
 				"D59EB05F7B6CFDAF50E20655",
 				"D2C1BAA926A361485B8B6D8E",
 				"20A99D14AF0991AAC2B9C9E0",
+				"42A1AEF5D72F1AFD5D2B3952",
+				"C349F033A0FD2929F5FA864D",
 				"E0EB8191207A314428313F1B",
 				"583BEF70EC99C1C28122F2C1",
 				"0CD2DD8AACFA48029E291F02",
 				"439161F3FDBBD9B25F376CCF",
+				"FCCF6A0E4595E38FB3F42810",
 				"6C3AE24A5AF21D1D25C6995C",
 				"0092BE27C0B31849A38D647F",
 				"B9CA28A951C79ACD093493D7",
 				"878F0CDE07EA413358965859",
 				"EF4140836C60A60BC638E0C0",
+				"C8B1ED897B5F43EE65330F16",
 				"EA8CCCA1F20D08B7601ED72B",
-				"1C9B36A218EC5F1B0DF381EE",
+				"734488E9D11AE40CEE628B75",
 				"65CF2E00FB11B2B2AD0C6D01",
 				"9544026CB6EE3643F65C6B2B",
 				"471518346E07D21D80081465",
+				"10FECE3BF3BF47455B000979",
 				"904714B83DAD92E5C4209714",
 				"BAAB30356BA16D22A5628D0B",
 				"78A3522896E46C8B7A3DEDF0",
 				"B004078BA0CE332619055D21",
-				"B395F215F015CD00995427F9",
-				"4477AC4848783BB302C5FE45",
 				"7777AA1B4B1168E326CBD948",
+				"3D5CF9F5FDA1C3861715D71B",
 				"099241338C4C7B994FEA308F",
 				"379B65B3703198FD20656245",
 				"F07348200B7106E151277583",
@@ -2779,6 +3238,10 @@
 		"B8B70BBAC09FFA1397289F13" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "96782481270F8C116CADCEF7";
+		};
+		"157BB8C9C6345F182E7B45F3" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "95DF0E36366FFCEBE2F04BBA";
 		};
 		"9ADE813419DDE038C9DFF203" = {
 			"isa" = "PBXBuildFile";
@@ -2860,6 +3323,10 @@
 			"isa" = "PBXBuildFile";
 			"fileRef" = "58458CCFB3B8C603DD7DD80F";
 		};
+		"FCBF8DCBDA80CEE753316834" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "3E4ED7DD16B6358D2C5007D0";
+		};
 		"7E76CAEA44833CA12A7563F6" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "602D96025A5DF1B0767092D5";
@@ -2895,6 +3362,14 @@
 		"753DB6C741624AB8DB08EBFF" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "4BC12C5BFCE61F3344BA8607";
+		};
+		"71BA6ACA4F212922506768E2" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "9C5A26D61A1DFCA0D6266198";
+		};
+		"420C93CF0DC9A2DC1995E1B8" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "EC46BA2C97C706340D82013C";
 		};
 		"D0110AB9646864D0344D0FBE" = {
 			"isa" = "PBXBuildFile";
@@ -2934,6 +3409,7 @@
 				"A74EFA5F55D2D65F95C91C34",
 				"29C432B324A17D402B0E7F7A",
 				"B8B70BBAC09FFA1397289F13",
+				"157BB8C9C6345F182E7B45F3",
 				"9ADE813419DDE038C9DFF203",
 				"071CDC93341BFEFEAEBC8AED",
 				"48BF798154541126F9FB480F",
@@ -2954,6 +3430,7 @@
 				"6CC7D5B419025C709AE6A237",
 				"6E1841AD798EE71A186B63D3",
 				"540AF4621DBC73199A0B2EF9",
+				"FCBF8DCBDA80CEE753316834",
 				"7E76CAEA44833CA12A7563F6",
 				"413CC19D352454E474E04C6E",
 				"C99175535317E52C76D104FB",
@@ -2963,6 +3440,8 @@
 				"018C11A9D453895B33927519",
 				"90CCE7981506D8C4E2D58297",
 				"753DB6C741624AB8DB08EBFF",
+				"71BA6ACA4F212922506768E2",
+				"420C93CF0DC9A2DC1995E1B8",
 				"D0110AB9646864D0344D0FBE",
 				"DA491314AF0E3A34C72626A3",
 				"9A26CC4C10256151D94CCC09",
@@ -3053,6 +3532,10 @@
 			"isa" = "PBXBuildFile";
 			"fileRef" = "727D5FDBC6C3C0214C6187EA";
 		};
+		"9C06D24281D9376516DFB719" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "A333ADCA03AF55C8F8FE9CE0";
+		};
 		"8358F88E01F085ED9621EC6D" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "B2C0BBF534BE6F248132C7C7";
@@ -3117,6 +3600,14 @@
 			"isa" = "PBXBuildFile";
 			"fileRef" = "005028B9C19BBC3501D79359";
 		};
+		"B67CA346CDD80543ED9BBF53" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "83C3DE1D5523D92B2231EFE6";
+		};
+		"005786A4EED4EF190F2AB99A" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "69D2595746F8F0C7419F943B";
+		};
 		"881538FD73185417377D128D" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "262A2CEBDCE0B80748B20D5E";
@@ -3137,9 +3628,17 @@
 			"isa" = "PBXBuildFile";
 			"fileRef" = "32250D146815F70A10B27E67";
 		};
+		"68F4E6C5AB40F7039F8D727F" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "B061EFA5D555C853F0B1F4BE";
+		};
 		"564A2D661B43BA9C32F4C8D0" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "A39FE3F9260ECD895DC46F2A";
+		};
+		"ABEADDA3FD41054A6DA02C81" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "83FA59412EBD3E348067DD1F";
 		};
 		"9CF0F92204AADC1EA0A6AD6A" = {
 			"isa" = "PBXBuildFile";
@@ -3153,9 +3652,17 @@
 			"isa" = "PBXBuildFile";
 			"fileRef" = "F4E7127B4BA6ED88656B2D58";
 		};
+		"60F8D98375113DDFFFB7593A" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "E5FBEF775090E65C99AEDCB0";
+		};
 		"E419F0DC13C8A045E77F84C5" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "EE1A032530C70BF7B04C0CF0";
+		};
+		"01BE1E897AC8A972B8FBE38E" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "1598A6D481F92A19272D554B";
 		};
 		"4A5F10F41C6F6AAACDC6BF56" = {
 			"isa" = "PBXBuildFile";
@@ -3164,6 +3671,18 @@
 		"1024547A95D70ED320C833A2" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "397665DADDFDC86C43F75CA4";
+		};
+		"30FDC0D7B2E0A9B00FE3D9DD" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "B419FF72F1D86F11FEB292AA";
+		};
+		"AF0FA0CE3A129E49533408C1" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "892596CE25458DC872524C0B";
+		};
+		"A3E23C501AC47ABC1AE0E7C8" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "BB2C9EFBBADA81ABFA0357C3";
 		};
 		"0A2D9EF6FD0E8101A89FA354" = {
 			"isa" = "PBXBuildFile";
@@ -3180,6 +3699,10 @@
 		"E374CC3F3E3A59DB0B760EC5" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "1726854501DCE709255091FB";
+		};
+		"4A96DC5045FA7025EA3560D8" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "0561A6861D351B45161C2FD6";
 		};
 		"6E7BD3DCAD17345E4E239D61" = {
 			"isa" = "PBXBuildFile";
@@ -3201,9 +3724,25 @@
 			"isa" = "PBXBuildFile";
 			"fileRef" = "5A5A372941C0DB380C448A32";
 		};
+		"DC956B6B4C8C7C66B2307794" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "F3721E100875727E6D902032";
+		};
+		"EB4B96FDC047AF983A9AAFCB" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "D53C916CCEA8752B91078DD4";
+		};
 		"2361FC34F8CFBA6328969AD4" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "553F48526232ADD7E493291C";
+		};
+		"054AC5C73A8309E67E063592" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "8BD9502A4B73020E7ED3BD26";
+		};
+		"7C54E00093209336381E5948" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "38F29946EE5AA4C073645529";
 		};
 		"C4B542EEDB290D751EFD5CE1" = {
 			"isa" = "PBXBuildFile";
@@ -3297,6 +3836,14 @@
 			"isa" = "PBXBuildFile";
 			"fileRef" = "73F09A2FE36EBD6C444C3483";
 		};
+		"E167D188970761D8574354CD" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "F9976847F111A2C57ECF52C2";
+		};
+		"8737F8708C99143508066B26" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "9FE0C0939A918AA27B8EB4CA";
+		};
 		"E5D81559715C7BF88F4975F4" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "62FD5E6A426919CC3F2028BD";
@@ -3312,6 +3859,10 @@
 		"BFEE4EB0F1AA7C960FA1559E" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "8879C5AF04CDD85FE9209074";
+		};
+		"B170042BCB535F733D1FE890" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "8EC76968E268DF2AD6B57327";
 		};
 		"DB9CBD0349AF5F0BF5CC8802" = {
 			"isa" = "PBXBuildFile";
@@ -3333,13 +3884,17 @@
 			"isa" = "PBXBuildFile";
 			"fileRef" = "D645C27BFC50F0495A4F483C";
 		};
+		"70B4D33CEF50227F5EECB889" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "E08EE932CC5424F48B71AACF";
+		};
 		"C7AC7B456DCCFA8787D2FEEB" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "B69AA707EA78C9353D5DB4B4";
 		};
-		"7D580AF4EEF345E07F8BF600" = {
+		"7701C53B580CDCA78296BF0B" = {
 			"isa" = "PBXBuildFile";
-			"fileRef" = "917E45524157AF5D6153DA06";
+			"fileRef" = "F7787DD1FB45425EFC1C34E3";
 		};
 		"1F280B69DDE1B42EC9EFCA27" = {
 			"isa" = "PBXBuildFile";
@@ -3352,6 +3907,10 @@
 		"4AB7A9DB369EEF22A77194D4" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "649AD96B570323168E5E63A4";
+		};
+		"56B921DBDE0260FD0E30ED14" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "A3C9DBF9B4D653F48AF8AD5A";
 		};
 		"3187F852D52D69EF2523C73F" = {
 			"isa" = "PBXBuildFile";
@@ -3369,17 +3928,13 @@
 			"isa" = "PBXBuildFile";
 			"fileRef" = "4BB51CA32964601AF4CFD5F8";
 		};
-		"1508F850CF113B15C6566593" = {
-			"isa" = "PBXBuildFile";
-			"fileRef" = "FF9AE1E9E3A7C5CF1E48D48F";
-		};
-		"4322E956205FAEFAD655D606" = {
-			"isa" = "PBXBuildFile";
-			"fileRef" = "76C0E06FB3A2148750A6C246";
-		};
 		"B04CBBF3C19F663CD5EF37E1" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "FD047A98726BB70941869B37";
+		};
+		"9842FC412D63BB5D0A366798" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "7F629B1AD808F3B3A9F98F96";
 		};
 		"1D408A1FB35FDD78C8B11103" = {
 			"isa" = "PBXBuildFile";
@@ -3409,9 +3964,21 @@
 			"isa" = "PBXBuildFile";
 			"fileRef" = "C15B15D454910E49D83F3B6F";
 		};
+		"E540F65CA1DA3D26977F54D6" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "0C33C0F3C2743600ED20A189";
+		};
+		"6744A5E0CCBE3B5FF27E71F4" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "29BF266F764D0B6745C55A62";
+		};
 		"5A2DB01FBB4A790D44C5939C" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "96E5BB36199EF75391647395";
+		};
+		"17CDEF67F688BE42659B2656" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "C5CE3D7E6564B326EA2E5606";
 		};
 		"16F6DA83087DD979D30ACD89" = {
 			"isa" = "PBXBuildFile";
@@ -3433,6 +4000,10 @@
 			"isa" = "PBXBuildFile";
 			"fileRef" = "4AB70A3894BFE04977E310FF";
 		};
+		"61C942362545A579A1902CED" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "D1B9FD21365C05AEA78FFE69";
+		};
 		"CFCAA2DE938FC94EA7B75078" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "31951EC8CA2195721A9B65A6";
@@ -3440,6 +4011,10 @@
 		"1AC6F866E5EBDB439221B2ED" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "F8F83DECB3C3F7CA3F245ED7";
+		};
+		"4CC754B8F8101627BF5BD390" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "0C71FC5DD0050BE93BF40443";
 		};
 		"5A6949096508C9F36FD58BB8" = {
 			"isa" = "PBXBuildFile";
@@ -3453,9 +4028,21 @@
 			"isa" = "PBXBuildFile";
 			"fileRef" = "AC542772CF8E2BFBD472311B";
 		};
+		"358304963DC708810FBFBF57" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "EA3069576E9921F23329AD33";
+		};
 		"9C30D19FC96408DF41E21FC5" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "A11CE32C09394B7B7E537EA3";
+		};
+		"802B7B16A50AE4DE71F8D079" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "F5928C9127BBB25B7132DFFB";
+		};
+		"5A476060F20E9473590D403F" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "E8E4A8E48810B80C0D233563";
 		};
 		"F483863087BA42A78823CF02" = {
 			"isa" = "PBXBuildFile";
@@ -3464,6 +4051,14 @@
 		"1F22A12C53EAC1D866B3DB60" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "24878C18E5B645844FA037BA";
+		};
+		"A27244CCE42C53E8A03A12C4" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "007004414A5D345EAC44ECE3";
+		};
+		"B67E4981FBCFDEFFC9ADE95B" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "D2AA66FC5DDDA56546CD6C90";
 		};
 		"7B96BB67002C493C2DD76249" = {
 			"isa" = "PBXBuildFile";
@@ -3476,6 +4071,10 @@
 		"0A60F1DB091FA1F81070E5F8" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "85B2CE2EA7715D1615AD6F76";
+		};
+		"7D6A92F3BA92D16021023A09" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "55F4BFB58CBE56962BD58FA7";
 		};
 		"FA4447ABBEDC8A6E5BB2B7A2" = {
 			"isa" = "PBXBuildFile";
@@ -3517,6 +4116,7 @@
 				"5B56EFE6EA84027AECBF1F1F",
 				"718CBBDB94C8BAD6A7C5ACB8",
 				"5EEB8BFFB948B73D5C422E1C",
+				"9C06D24281D9376516DFB719",
 				"8358F88E01F085ED9621EC6D",
 				"F012E1FECFFEE562291DD0B2",
 				"C7A3CBBCC9733C292BAE1E35",
@@ -3533,28 +4133,42 @@
 				"B159131968062525F401EEA5",
 				"DCA52ED796AC6485BDE9EC7B",
 				"976D67ED55B1CE36FABF4607",
+				"B67CA346CDD80543ED9BBF53",
+				"005786A4EED4EF190F2AB99A",
 				"881538FD73185417377D128D",
 				"281E2284E2C6E52CAAED7882",
 				"389C70F0B53CE91FF0C7DF7E",
 				"19637EB145A6A10AFC42C04F",
 				"72987A4262C3C445021268E2",
+				"68F4E6C5AB40F7039F8D727F",
 				"564A2D661B43BA9C32F4C8D0",
+				"ABEADDA3FD41054A6DA02C81",
 				"9CF0F92204AADC1EA0A6AD6A",
 				"A5AC90AD4AD97C4E71372D71",
 				"B46216A1A43F04BCDF42AA6D",
+				"60F8D98375113DDFFFB7593A",
 				"E419F0DC13C8A045E77F84C5",
+				"01BE1E897AC8A972B8FBE38E",
 				"4A5F10F41C6F6AAACDC6BF56",
 				"1024547A95D70ED320C833A2",
+				"30FDC0D7B2E0A9B00FE3D9DD",
+				"AF0FA0CE3A129E49533408C1",
+				"A3E23C501AC47ABC1AE0E7C8",
 				"0A2D9EF6FD0E8101A89FA354",
 				"F2DF14E321779625D72EDB33",
 				"9FB8A0479521729764F2462C",
 				"E374CC3F3E3A59DB0B760EC5",
+				"4A96DC5045FA7025EA3560D8",
 				"6E7BD3DCAD17345E4E239D61",
 				"D87517769B1DB9A630DAB73F",
 				"CC019AC2FCB5541EFC4A4629",
 				"7B11A371A201A5342E29A0E9",
 				"1B24B00E3FF5522990281448",
+				"DC956B6B4C8C7C66B2307794",
+				"EB4B96FDC047AF983A9AAFCB",
 				"2361FC34F8CFBA6328969AD4",
+				"054AC5C73A8309E67E063592",
+				"7C54E00093209336381E5948",
 				"C4B542EEDB290D751EFD5CE1",
 				"5FFB6DD7F54C00F2152EDFCC",
 				"2614E6FECC4B31F11A9ADCEC",
@@ -3578,27 +4192,31 @@
 				"A8E1BA550B161383FFEA7D52",
 				"38ED2F9737145338AB9CA367",
 				"F1AE9F3097E18951FDA94110",
+				"E167D188970761D8574354CD",
+				"8737F8708C99143508066B26",
 				"E5D81559715C7BF88F4975F4",
 				"16EBA59B168C8CC1EAE1C56E",
 				"92EC6E496C4D35D6D9737304",
 				"BFEE4EB0F1AA7C960FA1559E",
+				"B170042BCB535F733D1FE890",
 				"DB9CBD0349AF5F0BF5CC8802",
 				"BEA7D2BBA81E5CE0B80A33A3",
 				"A26851557B77819D06653E3D",
 				"4A8DC953237204EE6341C5DA",
 				"53CFE247B9A3482001771508",
+				"70B4D33CEF50227F5EECB889",
 				"C7AC7B456DCCFA8787D2FEEB",
-				"7D580AF4EEF345E07F8BF600",
+				"7701C53B580CDCA78296BF0B",
 				"1F280B69DDE1B42EC9EFCA27",
 				"97B54084FA1FB5E962445E51",
 				"4AB7A9DB369EEF22A77194D4",
+				"56B921DBDE0260FD0E30ED14",
 				"3187F852D52D69EF2523C73F",
 				"553D1A4DF6190E761B257423",
 				"30BDD9C532EFDF8330BA3442",
 				"EC2B4C1F6F4DC3C8B69C38E7",
-				"1508F850CF113B15C6566593",
-				"4322E956205FAEFAD655D606",
 				"B04CBBF3C19F663CD5EF37E1",
+				"9842FC412D63BB5D0A366798",
 				"1D408A1FB35FDD78C8B11103",
 				"242442CD53148A4E86318D75",
 				"9C6FF53D0FE13696B0FFFE38",
@@ -3606,23 +4224,34 @@
 				"68EBE690256DC38B1FB9E6FB",
 				"69ABC05C2A316E168C24FB1F",
 				"7B408571EFE408AF8EFA1C43",
+				"E540F65CA1DA3D26977F54D6",
+				"6744A5E0CCBE3B5FF27E71F4",
 				"5A2DB01FBB4A790D44C5939C",
+				"17CDEF67F688BE42659B2656",
 				"16F6DA83087DD979D30ACD89",
 				"3264CE9C8F292BC9FEC36750",
 				"F222407558CFC771991EA148",
 				"C6101DCA5433218864E9165A",
 				"FCF3506438C0F2F53408095D",
+				"61C942362545A579A1902CED",
 				"CFCAA2DE938FC94EA7B75078",
 				"1AC6F866E5EBDB439221B2ED",
+				"4CC754B8F8101627BF5BD390",
 				"5A6949096508C9F36FD58BB8",
 				"12C7B678D103D7A15119F68B",
 				"E8AFD3A9C41059405BB485F4",
+				"358304963DC708810FBFBF57",
 				"9C30D19FC96408DF41E21FC5",
+				"802B7B16A50AE4DE71F8D079",
+				"5A476060F20E9473590D403F",
 				"F483863087BA42A78823CF02",
 				"1F22A12C53EAC1D866B3DB60",
+				"A27244CCE42C53E8A03A12C4",
+				"B67E4981FBCFDEFFC9ADE95B",
 				"7B96BB67002C493C2DD76249",
 				"E577953908EB1567550EA406",
 				"0A60F1DB091FA1F81070E5F8",
+				"7D6A92F3BA92D16021023A09",
 				"FA4447ABBEDC8A6E5BB2B7A2",
 				"120CB6A297CC66740E9CC5EB",
 				"A5192DE97C52EE0E9824EBBA",
@@ -3683,6 +4312,10 @@
 			"isa" = "PBXBuildFile";
 			"fileRef" = "9A0F85F1F4C8C043AAC66315";
 		};
+		"4BD8C3D0392CA783AD1B5394" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "DC8914E92504BF664DAB8FD8";
+		};
 		"CAB4F5E3E18D3C7E63B5ED75" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "B0F2C2F3375F059766F5E45B";
@@ -3698,6 +4331,10 @@
 		"C913C807F9B084A60C96A5E8" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "70C99F57AFB3CAFF141552B9";
+		};
+		"25CA497FBEA6C971B32D3F36" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "6A0243875DC256836C7310F7";
 		};
 		"08B2750DC473B0C0CE5E54EF" = {
 			"isa" = "PBXBuildFile";
@@ -3718,10 +4355,12 @@
 				"47522CB629B8B8F0DE7A03D9",
 				"C3701AFAA79EDD8A771B5617",
 				"3CA45F081CAF57988FE2BEC4",
+				"4BD8C3D0392CA783AD1B5394",
 				"CAB4F5E3E18D3C7E63B5ED75",
 				"2FE6DBBA529186F3D44CE278",
 				"8FCEA7E5F503A0F162AB53EC",
 				"C913C807F9B084A60C96A5E8",
+				"25CA497FBEA6C971B32D3F36",
 				"08B2750DC473B0C0CE5E54EF",
 				"65CCB551D33E15D93B18B09E",
 				"412D676BCB411AF9D6947CD0",
@@ -3999,6 +4638,8 @@
 			"hasScannedForEncodings" = "0";
 			"knownRegions" = (
 				"zh-Hans",
+				"en",
+				"ja",
 				"Base",
 			);
 			"mainGroup" = "42944EBC669F21BC22392EB5";

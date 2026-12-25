@@ -7,23 +7,27 @@ enum AtlasToolbarSheet: String, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .pageSearch: "搜索当前页面"
+        case .pageSearch: L("搜索当前页面")
         }
     }
 }
 @MainActor final class AtlasToolbarPresentation: ObservableObject {
     @Published var sheet: AtlasToolbarSheet?
     @Published var isSettingsPresented = false
+    /// The page 设置 shows. It is not kept: each opening begins at 通用, or at the page the button that opened it is about
+    /// (the user's choice, 2026-12-25; it used to be stored and came back even after the app was quit).
+    @Published var settingsPage = AtlasSettingsCategory.general
 
-    func showSettings(for model: AppModel) {
+    func showSettings(for model: AppModel, at page: AtlasSettingsCategory = .general) {
         guard !isSettingsPresented, sheet == nil, model.allowsWorkspaceCommands else { return }
+        settingsPage = page
         isSettingsPresented = true
     }
     /// 关于 in the app menu: its page in 设置, turned to when 设置 is already open. False when 设置 cannot open now.
     func showAbout(for model: AppModel) -> Bool {
         showSettings(for: model)
         guard isSettingsPresented else { return false }
-        UserDefaults.standard.set(AtlasSettingsCategory.about.rawValue, forKey: "workspace.settings.section")
+        settingsPage = .about
         return true
     }
 }
@@ -45,15 +49,15 @@ struct AtlasToolbarItemContent: View {
         Group {
             switch slot {
             case .title:
-                Text(model.isPhotoImmersive ? "照片" : (model.selection ?? .dashboard).page.title)
+                Text(model.isPhotoImmersive ? L("照片") : (model.selection ?? .dashboard).page.title)
                     .font(.headline).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityAddTraits(.isHeader).accessibilityIdentifier("workspace.title")
             case .viewerTitle:
                 PhotoViewerTitle()
             case .speciesBack:
-                AtlasBackButton(title: "图鉴") { model.personalLifeDex.update { $0.path = [] } }
+                AtlasBackButton(title: model.speciesReturn?.page.title ?? L("图鉴")) { model.leaveSpeciesPage() }
                     .keyboardShortcut("[", modifiers: .command).frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityLabel("返回图鉴").accessibilityIdentifier("lifedex.back")
+                    .accessibilityLabel(L("返回\(model.speciesReturn?.page.title ?? L("图鉴"))")).accessibilityIdentifier("lifedex.back")
             case .profile:
                 HStack(spacing: AtlasControlMetrics.profileGroupSpacing) {
                     Rectangle().fill(Color.primary.opacity(0.12)).frame(width: 1, height: 20)
@@ -65,12 +69,12 @@ struct AtlasToolbarItemContent: View {
                 .padding(.trailing, AtlasControlMetrics.profileTrailingInset)
             case .inspector:
                 // ⌥⌘I is the 显示 menu's 显示检查器.
-                AtlasButton("检查器", atlasIcon: "sidebar.right") { model.toggleInspector() }
+                AtlasButton(L("检查器"), atlasIcon: "sidebar.right") { model.toggleInspector() }
                     .atlasSelected(model.showsInspector)
-                    .atlasTooltipText("显示或隐藏检查器").accessibilityIdentifier("inspector.toggle")
+                    .atlasTooltipText(L("显示或隐藏检查器")).accessibilityIdentifier("inspector.toggle")
             case .photoSize: AtlasPhotoSizeSwitch()
             case .pageSort: AtlasPageSortButton(outings: model.outingsModel).padding(.leading, AtlasToolbarSlot.afterSearch)
-            case .pageFilter: AtlasPageFilterButton(outings: model.outingsModel)
+            case .pageFilter: AtlasPageFilterButton(outings: model.outingsModel).padding(.leading, AtlasToolbarSlot.betweenButtons)
             case .search: AtlasSearchField()
             }
         }.controlSize(.regular)
@@ -80,7 +84,7 @@ struct AtlasToolbarItemContent: View {
 /// The works wall's size: small, medium, large, as three grid icons in the same switch as 列表 / 月历 / 地图.
 enum PhotoWallSize {
     static let key = "workspace.photoWallSize"
-    static let titles = ["小", "中", "大"]
+    static var titles: [String] { [L("小"), L("中"), L("大")] }
     static let symbols = ["photo.size.small", "photo.size.medium", "photo.size.large"]
     static var current: Int {
         get { min(2, max(0, (UserDefaults.standard.object(forKey: key) as? Int) ?? 1)) }
@@ -106,17 +110,17 @@ private struct AtlasPhotoSizeSwitch: View {
                 let on = shown == index
                 Button {
                     // As the pages' segmented switch: the plate slides in a fifth of a second, every time.
-                    withAnimation(AtlasStyle.Motion.curve(0.2, reduceMotion: reduceMotion)) { shown = index }
+                    withAnimation(AtlasStyle.Motion.curve(AtlasStyle.Motion.slide, reduceMotion: reduceMotion)) { shown = index }
                     size = index
                 } label: {
                     // Nearly the toolbar buttons' 18, so the strokes read as the same set.
-                    AtlasIcon(symbol: PhotoWallSize.symbols[index], size: 17)
+                    AtlasIcon(symbol: PhotoWallSize.symbols[index], size: 18)
                         .foregroundStyle(on ? AtlasStyle.Palette.blue : hovered == index ? AtlasStyle.Palette.ink : AtlasStyle.Palette.soft)
                         .frame(width: Self.cell, height: AtlasControlMetrics.toolbarSize - Self.inset * 2).contentShape(.rect)
                         // The pointer's light plate is its own layer, so it never mixes with the sliding blue one.
                         .background {
                             RoundedRectangle(cornerRadius: AtlasControlMetrics.segmentPlateRadius)
-                                .fill(AtlasStyle.Palette.ink.opacity(hovered == index && !on ? 0.07 : 0))
+                                .fill(AtlasStyle.Palette.ink.opacity(hovered == index && !on ? AtlasStyle.Fill.plate : 0))
                                 .animation(AtlasStyle.Motion.curve(AtlasStyle.Motion.highlight, reduceMotion: reduceMotion), value: hovered)
                         }
                         // Where the blue plate goes when this size is chosen.
@@ -124,8 +128,8 @@ private struct AtlasPhotoSizeSwitch: View {
                 }
                 .buttonStyle(.plain)
                 .atlasToolbarHover { inside in hovered = inside ? index : (hovered == index ? nil : hovered) }
-                .atlasTooltipText("照片 · " + PhotoWallSize.titles[index])
-                .accessibilityLabel("照片" + PhotoWallSize.titles[index]).accessibilityAddTraits(on ? .isSelected : [])
+                .atlasTooltipText(L("照片 · ") + PhotoWallSize.titles[index])
+                .accessibilityLabel(L("照片 · ") + PhotoWallSize.titles[index]).accessibilityAddTraits(on ? .isSelected : [])
             }
         }
         // One blue plate following the chosen size, so it slides as one piece instead of fading between two.
@@ -151,7 +155,7 @@ struct AtlasToolbarSheetView: View {
             HStack {
                 Text(kind.title).font(.headline)
                 Spacer()
-                Button("关闭") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(L("关闭")) { dismiss() }.keyboardShortcut(.cancelAction)
             }.padding(16)
             Divider()
             AtlasSearchField(focusOnAppear: true).padding(24)
@@ -171,7 +175,7 @@ private struct AtlasPageSortButton: View {
     @State private var open = false
     private var page: AtlasDestination { model.selection ?? .dashboard }
     var body: some View {
-        AtlasButton("排序", atlasIcon: "arrow.up.arrow.down") { open.toggle() }
+        AtlasButton(L("排序"), atlasIcon: "arrow.up.arrow.down") { open.toggle() }
             .atlasSelected(changed)
             .accessibilityIdentifier("toolbar.sort")
             .atlasFloatingMenu(isPresented: $open, width: page == .species ? 200 : 170) {
@@ -191,7 +195,7 @@ private struct AtlasPageSortButton: View {
     private var oldestFirst: Bool { page == .photos ? model.photoWallOldestFirst : outings.oldestFirst }
     @ViewBuilder private var dateRows: some View {
         ForEach([false, true], id: \.self) { oldest in
-            AtlasMenuRow(title: oldest ? "最早在前" : "最新在前", selected: oldestFirst == oldest) {
+            AtlasMenuRow(title: oldest ? L("最早在前") : L("最新在前"), selected: oldestFirst == oldest) {
                 open = false
                 if page == .photos { model.photoWallOldestFirst = oldest } else { outings.oldestFirst = oldest }
             } trailing: {
@@ -228,7 +232,7 @@ private struct AtlasPageFilterButton: View {
     @State private var level: AtlasFilterLevel?
     private var page: AtlasDestination { model.selection ?? .dashboard }
     var body: some View {
-        AtlasButton("筛选", atlasIcon: "line.3.horizontal.decrease.circle") { level = nil; open.toggle() }
+        AtlasButton(L("筛选"), atlasIcon: "line.3.horizontal.decrease.circle") { level = nil; open.toggle() }
             .atlasSelected(page == .species ? atlas.state.hasFilters : outings.checklistKind != .all)
             .accessibilityIdentifier("toolbar.filter")
             .atlasFloatingMenu(isPresented: $open, width: 260) {
@@ -250,16 +254,18 @@ private struct AtlasPageFilterButton: View {
     }
     private func row(_ title: String, count: Int?, selected: Bool, indented: Bool = false, choose: @escaping () -> Void) -> some View {
         AtlasMenuRow(title: title, selected: selected, indent: indented ? 14 : 0, secondary: indented) { choose() } trailing: {
-            if let count { Text("\(count)").font(AtlasStyle.Scale.body).monospacedDigit().foregroundStyle(AtlasStyle.Palette.faint) }
+            if let count { Text(verbatim: count.grouped).font(AtlasStyle.Scale.body).monospacedDigit().foregroundStyle(AtlasStyle.Palette.faint) }
         }
     }
     @ViewBuilder private var checklistSection: some View {
-        let all = outings.outings, complete = all.filter(\.isComplete).count
-        title("清单")
-        row("全部清单", count: all.count, selected: outings.checklistKind == .all) { open = false; outings.checklistKind = .all }
+        let all = outings.outings, complete = all.filter(\.isComplete).listCount
+        title(L("清单"))
+        row(L("全部清单"), count: all.listCount, selected: outings.checklistKind == .all) { open = false; outings.checklistKind = .all }
         hairline
-        row("完整清单", count: complete, selected: outings.checklistKind == .complete) { open = false; outings.checklistKind = .complete }
-        row("不完整清单", count: all.count - complete, selected: outings.checklistKind == .incomplete) { open = false; outings.checklistKind = .incomplete }
+        row(L("完整清单"), count: complete, selected: outings.checklistKind == .complete) { open = false; outings.checklistKind = .complete }
+        row(L("不完整清单"), count: all.filter { OutingChecklistKind.incomplete.admits($0) }.listCount, selected: outings.checklistKind == .incomplete) { open = false; outings.checklistKind = .incomplete }
+        hairline
+        row(L("鉴定未完成"), count: all.filter { outings.unfinished.contains($0.id) }.listCount, selected: outings.checklistKind == .unfinished) { open = false; outings.checklistKind = .unfinished }
     }
 
     // MARK: 图鉴
@@ -268,7 +274,7 @@ private struct AtlasPageFilterButton: View {
     private func value(_ level: AtlasFilterLevel) -> String? {
         switch level {
         case .region: atlas.regionTitle
-        case .year: atlas.state.year.map { $0 + " 年" }
+        case .year: atlas.state.year.map { L("\($0) 年") }
         case .taxon: atlas.taxonTitle
         }
     }
@@ -277,9 +283,9 @@ private struct AtlasPageFilterButton: View {
             let chosen = value(level)
             AtlasMenuRow(title: level.title, selected: false) { self.level = level } trailing: {
                 HStack(spacing: 6) {
-                    Text(chosen ?? "全部").font(AtlasStyle.Scale.body).lineLimit(1)
+                    Text(chosen ?? L("全部")).font(AtlasStyle.Scale.body).lineLimit(1)
                         .foregroundStyle(chosen == nil ? AtlasStyle.Palette.faint : AtlasStyle.Palette.blue)
-                    AtlasIcon(symbol: "chevron.right", size: 11).foregroundStyle(AtlasStyle.Palette.faint)
+                    AtlasIcon(symbol: "chevron.right", size: 12).foregroundStyle(AtlasStyle.Palette.faint)
                 }
             }
             .accessibilityIdentifier("toolbar.filter." + level.rawValue)
@@ -287,7 +293,7 @@ private struct AtlasPageFilterButton: View {
         if atlas.state.hasFilters {
             hairline
             Button { atlas.clearFilters() } label: {
-                Text("清除全部筛选").font(.system(size: AtlasChoiceMenuMetrics.fontSize)).foregroundStyle(AtlasStyle.Palette.blue)
+                Text(L("清除全部筛选")).font(.system(size: AtlasChoiceMenuMetrics.fontSize)).foregroundStyle(AtlasStyle.Palette.plain)
                     .padding(.leading, AtlasChoiceMenuMetrics.rowInset + AtlasChoiceMenuMetrics.checkmarkWidth + AtlasChoiceMenuMetrics.columnSpacing)
                     .frame(maxWidth: .infinity, minHeight: AtlasPopoverStyle.rowHeight, alignment: .leading).contentShape(.rect)
             }
@@ -315,27 +321,24 @@ private struct AtlasPageFilterButton: View {
             }
             self.level = nil
         }
-        let rows = CGFloat(options.count + 1)
-        let height = min(380, rows * (AtlasPopoverStyle.rowHeight + AtlasChoiceMenuMetrics.rowSpacing) + 8)
         return VStack(alignment: .leading, spacing: 0) {
             Button { self.level = nil } label: {
-                HStack(spacing: 3) { AtlasIcon(symbol: "chevron.left", size: 11); Text("筛选") }
+                HStack(spacing: 3) { AtlasIcon(symbol: "chevron.left", size: 12); Text(L("筛选")) }
                     .font(AtlasStyle.Scale.supporting.weight(.semibold)).foregroundStyle(AtlasStyle.Palette.blue)
                     .padding(.horizontal, 8).frame(height: 24).contentShape(.rect)
             }
             .buttonStyle(AtlasButtonStyle(kind: .row, radius: AtlasPopoverStyle.rowRadius))
-            .accessibilityLabel("返回筛选")
+            .accessibilityLabel(L("返回筛选"))
             title(level.title)
-            row("全部" + level.title, count: nil, selected: selected == nil) { choose(nil) }
+            row(level.allTitle, count: nil, selected: selected == nil) { choose(nil) }
             hairline
-            ScrollView {
+            AtlasMenuList(limit: 380) {
                 VStack(spacing: AtlasChoiceMenuMetrics.rowSpacing) {
                     ForEach(options) { option in
                         row(option.title, count: option.count, selected: selected == option.id, indented: option.indented) { choose(option.id) }
                     }
                 }
             }
-            .frame(height: height)
         }
         .padding(AtlasPopoverStyle.inset)
     }
@@ -344,5 +347,6 @@ private struct AtlasPageFilterButton: View {
 /// The atlas filter's kinds, the first level of its menu.
 enum AtlasFilterLevel: String, CaseIterable {
     case region, year, taxon
-    var title: String { switch self { case .region: "地区"; case .year: "年份"; case .taxon: "目科" } }
+    var title: String { switch self { case .region: L("地区"); case .year: L("年份"); case .taxon: L("目科") } }
+    var allTitle: String { switch self { case .region: L("全部地区"); case .year: L("全部年份"); case .taxon: L("全部目科") } }
 }

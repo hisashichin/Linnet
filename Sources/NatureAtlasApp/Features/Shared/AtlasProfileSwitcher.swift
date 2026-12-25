@@ -20,7 +20,7 @@ struct PersonAvatarView: View {
             if let image, person != nil { image.resizable().scaledToFill() }
             else if let person {
                 AvatarLetters(text: person.avatarInitials, size: size)
-            } else { AtlasIcon(symbol: "person.2", size: size * 0.62).foregroundStyle(.secondary) }
+            } else { AtlasIcon(symbol: "person.2", size: size * 0.62).foregroundStyle(AtlasStyle.Palette.soft) }
         }
         .frame(width: size, height: size).clipShape(Circle()).accessibilityHidden(true)
     }
@@ -45,8 +45,8 @@ struct AtlasProfileSwitcher: View {
     private var available: Bool { model.snapshot != nil && !model.isActivatingLibrary && !model.isBusy }
     private var panelWidth: CGFloat { AtlasChoiceMenuMetrics.profileWidth(names: model.perspectivePeople.map(\.displayName)) }
     var body: some View {
-        AtlasHoverMenuTrigger(title: "档案选择，" + model.perspectiveName,
-                              hint: "展开当前资料库的成员，切换要查看的成员。",
+        AtlasHoverMenuTrigger(title: L("切换成员，当前为 \(model.perspectiveName)"),
+                              hint: L("展开当前资料库的成员，切换要查看的成员。"),
                               identifier: "perspective.menu", panelWidth: panelWidth,
                               buttonWidth: AtlasControlMetrics.profileButtonWidth, horizontalInset: 4,
                               available: available, resetID: model.snapshot?.root.path ?? "",
@@ -71,7 +71,7 @@ private struct ProfileSelectionMenu: View {
     private var ids: [String] { model.perspectivePeople.map { $0.id.uuidString } }
     var body: some View {
         ScrollViewReader { scroll in
-            ScrollView {
+            AtlasScrollingList(rowHeight: AtlasChoiceMenuMetrics.rowHeight + AtlasChoiceMenuMetrics.rowSpacing) {
                 VStack(spacing: AtlasChoiceMenuMetrics.rowSpacing) {
                     ForEach(model.perspectivePeople) { row(person: $0) }
                 }.padding(AtlasChoiceMenuMetrics.contentInset)
@@ -90,7 +90,7 @@ private struct ProfileSelectionMenu: View {
                 choose(id); return .handled
             }
             .onKeyPress(.tab) { keyboardFocus = true; return .ignored }
-        }.accessibilityElement(children: .contain).accessibilityLabel("档案选择")
+        }.accessibilityElement(children: .contain).accessibilityLabel(L("切换成员"))
     }
     private func row(person: Person) -> some View {
         let id = person.id.uuidString, selected = model.selectedPersonID == person.id

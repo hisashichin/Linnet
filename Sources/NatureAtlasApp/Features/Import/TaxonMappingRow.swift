@@ -5,6 +5,7 @@ import SwiftUI
 struct TaxonMappingRow: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(SpeciesNamePreference.key) private var preference = SpeciesNamePreference.automatic
     let mapping: TaxonSourceMapping
     let check: NameCheck?
     /// Whether the official table has been checked, so a name it did not mention can be told apart from one not yet checked.
@@ -17,14 +18,14 @@ struct TaxonMappingRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
-                withAnimation(AtlasStyle.Motion.curve(AtlasStyle.Motion.change, reduceMotion: reduceMotion)) { expanded = isExpanded ? nil : mapping.id }
+                withAnimation(AtlasStyle.Motion.curve(AtlasStyle.Motion.unfold, reduceMotion: reduceMotion)) { expanded = isExpanded ? nil : mapping.id }
             } label: { header }
                 .buttonStyle(AtlasButtonStyle(selected: isExpanded, kind: .row))
                 .padding(.horizontal, 4)
                 .accessibilityIdentifier("mapping.row." + mapping.id.uuidString)
-            if isExpanded {
+            AtlasDrawer(open: isExpanded) {
                 TaxonMappingEditor(mapping: mapping, check: check) {
-                    withAnimation(AtlasStyle.Motion.curve(AtlasStyle.Motion.change, reduceMotion: reduceMotion)) { expanded = nil }
+                    withAnimation(AtlasStyle.Motion.curve(AtlasStyle.Motion.unfold, reduceMotion: reduceMotion)) { expanded = nil }
                 } onConfirmed: { onConfirmed() }
                 .padding(.horizontal, 10).padding(.top, 4).padding(.bottom, 10)
             }
@@ -42,7 +43,7 @@ struct TaxonMappingRow: View {
             }
             Spacer(minLength: 8)
             trailing
-            AtlasIcon(symbol: "chevron.right", size: 10.5).foregroundStyle(AtlasStyle.Palette.faint)
+            AtlasIcon(symbol: "chevron.right", size: 10).foregroundStyle(AtlasStyle.Palette.faint)
                 .rotationEffect(.degrees(isExpanded ? 90 : 0))
         }
         .padding(.horizontal, 10).padding(.vertical, 8).contentShape(.rect)
@@ -51,21 +52,22 @@ struct TaxonMappingRow: View {
     /// Why a person has to decide: what the table said, or that it had nothing to check.
     private var reason: String? {
         if let check { return check.automatic ? nil : check.reason.map(NameCheckIndex.title) }
-        return checked ? "无待核对的观察，名称表未作判断" : nil
+        return checked ? L("没有相应记录，未核对") : nil
     }
 
     /// Whether the species a name points to reads differently from the name itself (another common or scientific name).
     static func differs(_ taxon: TaxonFields, from source: TaxonMappingFields) -> Bool {
-        let shown = taxon.displayName(preferredLanguages: [.chinese, .japanese, .english])
+        // A file's names are in whichever language its owner has on eBird, not the one shown here.
+        let known = [taxon.chineseName, taxon.japaneseName, taxon.englishName].compactMap { $0 }.filter { !$0.isEmpty }
         let sameScientific = taxon.scientificName.caseInsensitiveCompare(source.originalScientificName) == .orderedSame
-        let sameCommon = source.originalCommonName.map { $0 == shown || $0.hasPrefix(shown + " ") || $0.hasPrefix(shown + "（") || $0.hasPrefix(shown + " (") } ?? false
+        let sameCommon = source.originalCommonName.map { name in known.contains { name == $0 || name.hasPrefix($0 + " ") || name.hasPrefix($0 + "（") } } ?? false
         return !(sameScientific && (sameCommon || source.originalCommonName == nil))
     }
 
     private var subtitle: String {
         // Every name comes from eBird now; another source would be named.
         [fields.originalCommonName, fields.source == .ebird ? nil : fields.source.rawValue,
-         TaxonRank.guess(fields.originalScientificName) == .subspecies ? "亚种级" : nil]
+         TaxonRank.guess(fields.originalScientificName) == .subspecies ? L("亚种级") : nil]
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
@@ -74,15 +76,15 @@ struct TaxonMappingRow: View {
             // Confirmed is what the whole list is; only a species named otherwise than the source name is worth saying.
             if let taxon = model.mappingTaxa.first(where: { $0.id == fields.taxonID }),
                TaxonMappingRow.differs(taxon.fields, from: fields) {
-                Text("对应 " + taxon.fields.displayName(preferredLanguages: [.chinese, .japanese, .english]))
+                Text(L("对应 \(model.personalLifeDex.names(taxon, preference: preference).primary)"))
                     .font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).lineLimit(1)
             }
         } else if let check {
-            AtlasStatusChip(check.automatic ? "可自动确认" : "需人工确认", tone: check.automatic ? .done : .attention)
+            AtlasStatusChip(check.automatic ? L("可自动确认") : L("需人工确认"), tone: check.automatic ? .done : .attention)
         } else if checked {
-            AtlasStatusChip("需人工确认", tone: .attention)
+            AtlasStatusChip(L("需人工确认"), tone: .attention)
         } else if !isExpanded {
-            Text("对照").font(AtlasStyle.Scale.body.weight(.medium)).foregroundStyle(AtlasStyle.Palette.blue)
+            Text(L("对照")).font(AtlasStyle.Scale.body.weight(.medium)).foregroundStyle(AtlasStyle.Palette.blue)
         }
     }
 }
@@ -90,6 +92,7 @@ struct TaxonMappingRow: View {
 /// Which species a name is: a suggestion, a species found by name, or a new one; a confirmed name needs a reason to change.
 private struct TaxonMappingEditor: View {
     @EnvironmentObject private var model: AppModel
+    @AppStorage(SpeciesNamePreference.key) private var preference = SpeciesNamePreference.automatic
     let mapping: TaxonSourceMapping
     let check: NameCheck?
     let close: () -> Void
@@ -126,10 +129,10 @@ private struct TaxonMappingEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: AtlasStyle.Spacing.small) {
-            Text("对应到").font(AtlasStyle.Scale.label).foregroundStyle(AtlasStyle.Palette.soft)
+            Text(L("对应到")).font(AtlasStyle.Scale.label).foregroundStyle(AtlasStyle.Palette.soft)
             HStack(spacing: 6) {
                 AtlasIcon(symbol: "magnifyingglass", size: 12).foregroundStyle(AtlasStyle.Palette.faint)
-                TextField("搜索物种名称", text: $search).textFieldStyle(.plain).font(AtlasStyle.Scale.body)
+                TextField(L("搜索物种名称"), text: $search).textFieldStyle(.plain).font(AtlasStyle.Scale.body)
                     .accessibilityIdentifier("mapping.search")
             }
             .padding(.horizontal, 10).frame(height: 28)
@@ -137,32 +140,32 @@ private struct TaxonMappingEditor: View {
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(suggestions, id: \.id) { option(.existing($0.id), taxon: $0, note: note(for: $0)) }
                 ForEach(results, id: \.id) { option(.existing($0.id), taxon: $0, note: nil) }
-                option(.create, title: newTitle, detail: nil, note: "按所填学名与等级新建")
+                option(.create, title: newTitle, detail: nil, note: L("按学名新建"))
                 if choice == .create {
                     HStack(spacing: AtlasStyle.Spacing.xs) {
-                        TextField("学名", text: $scientificName).textFieldStyle(.plain).font(AtlasStyle.Scale.body.italic())
+                        TextField(L("学名"), text: $scientificName).textFieldStyle(.plain).font(AtlasStyle.Scale.body.italic())
                             .padding(.horizontal, 8).frame(height: 26)
                             .background(AtlasStyle.Palette.card, in: .rect(cornerRadius: AtlasControlMetrics.cornerRadius))
                             .accessibilityIdentifier("mapping.new.name")
                         RankChoice(rank: $rank, ranks: Self.ranks)
                     }.padding(.leading, 30)
-                    Text("未确定、属级及以上等级不计入物种数。").font(AtlasStyle.Scale.supporting)
+                    Text(L("属级及以上、未确定的名称不计入种数。")).font(AtlasStyle.Scale.supporting)
                         .foregroundStyle(AtlasStyle.Palette.soft).padding(.leading, 30)
                 }
             }
             if corrects {
-                Text("更正会将 \(usage) 条观察改为新的物种。已发编号保留在原物种，改动的记录需重新审核后计入图鉴。")
+                Text(L("更正后，\(usage) 条记录将改为所选物种并重新计入图鉴。"))
                     .font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).fixedSize(horizontal: false, vertical: true)
-                TextField("更正原因", text: $reason).textFieldStyle(.plain).font(AtlasStyle.Scale.body)
+                TextField(L("更正原因"), text: $reason).textFieldStyle(.plain).font(AtlasStyle.Scale.body)
                     .padding(.horizontal, 10).frame(height: 28)
                     .background(AtlasStyle.Palette.card, in: .rect(cornerRadius: AtlasControlMetrics.cornerRadius))
                     .accessibilityIdentifier("mapping.reason")
             }
-            if let error { Text(error).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.amberText).textSelection(.enabled) }
+            if let error { Text(error).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.red).textSelection(.enabled) }
             HStack(spacing: AtlasStyle.Spacing.xs) {
                 Spacer()
-                Button("取消") { close() }.buttonStyle(AtlasButtonStyle(kind: .secondary)).keyboardShortcut(.cancelAction)
-                Button(corrects ? "更正" : "确认") { confirm() }
+                Button(L("取消")) { close() }.buttonStyle(AtlasButtonStyle(kind: .secondary)).keyboardShortcut(.cancelAction)
+                Button(corrects ? L("更正") : L("确认")) { confirm() }
                     .buttonStyle(AtlasButtonStyle(kind: .primary)).keyboardShortcut(.defaultAction).disabled(!canConfirm)
                     .accessibilityIdentifier("mapping.confirm")
             }
@@ -174,16 +177,16 @@ private struct TaxonMappingEditor: View {
     }
 
     private var newTitle: String {
-        TaxonRank.guess(mapping.fields.originalScientificName) == .subspecies ? "按亚种新建" : "新建物种"
+        TaxonRank.guess(mapping.fields.originalScientificName) == .subspecies ? L("按亚种新建") : L("新建物种")
     }
     private func note(for taxon: Taxon) -> String {
-        if taxon.id == mapping.fields.taxonID { return "当前对应" }
-        if check?.candidates.contains(where: { $0.caseInsensitiveCompare(taxon.fields.scientificName) == .orderedSame }) == true { return "官方名称表建议" }
-        return "学名一致"
+        if taxon.id == mapping.fields.taxonID { return L("当前对应") }
+        if check?.candidates.contains(where: { $0.caseInsensitiveCompare(taxon.fields.scientificName) == .orderedSame }) == true { return L("eBird 分类表的建议") }
+        return L("学名一致")
     }
 
     private func option(_ value: Choice, taxon: Taxon, note: String?) -> some View {
-        option(value, title: taxon.fields.displayName(preferredLanguages: [.chinese, .japanese, .english]), detail: taxon.fields.scientificName, note: note)
+        option(value, title: model.personalLifeDex.names(taxon, preference: preference).primary, detail: taxon.fields.scientificName, note: note)
     }
     private func option(_ value: Choice, title: String, detail: String?, note: String?) -> some View {
         Button { choice = value } label: {
@@ -256,7 +259,7 @@ private struct RankChoice: View {
             }
             .padding(.horizontal, 10).frame(width: 96, height: 26)
             .background(AtlasStyle.Palette.card, in: .rect(cornerRadius: AtlasControlMetrics.cornerRadius))
-            .atlasHover(radius: AtlasControlMetrics.cornerRadius, enabled: true)
+            .atlasHover(enabled: true)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -267,6 +270,6 @@ private struct RankChoice: View {
                 }
             }.padding(AtlasPopoverStyle.inset)
         }
-        .accessibilityLabel("等级，" + rank.chineseTitle).accessibilityIdentifier("mapping.new.rank")
+        .accessibilityLabel(L("等级，") + rank.chineseTitle).accessibilityIdentifier("mapping.new.rank")
     }
 }

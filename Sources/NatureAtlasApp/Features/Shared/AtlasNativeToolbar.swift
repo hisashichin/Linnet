@@ -14,6 +14,7 @@ enum AtlasToolbarSlot: String, CaseIterable {
         case .speciesBack: 110
         case .photoSize: 118
         case .pageSort: AtlasControlMetrics.toolbarSize + Self.afterSearch
+        case .pageFilter: AtlasControlMetrics.toolbarSize + Self.betweenButtons
         default: AtlasControlMetrics.toolbarSize
         }
     }
@@ -21,17 +22,19 @@ enum AtlasToolbarSlot: String, CaseIterable {
     /// than the icons do to each other: the sort button keeps this much more room on its left (an icon's own margin in
     /// its 38 point button), so the gap from the field to the icon matches the gap from icon to icon.
     static let afterSearch: CGFloat = (AtlasControlMetrics.toolbarSize - 18) / 2
+    /// The toolbar sets its items edge to edge: a blue sort button and a filter button under the pointer stood as one plate.
+    static let betweenButtons: CGFloat = 6
     var label: String {
         switch self {
-        case .title: "当前页面"
-        case .search: "搜索"
-        case .inspector: "检查器"
-        case .photoSize: "照片大小"
-        case .pageSort: "排序"
-        case .pageFilter: "筛选"
-        case .profile: "档案选择"
-        case .viewerTitle: "当前照片"
-        case .speciesBack: "返回图鉴"
+        case .title: L("当前页面")
+        case .search: L("搜索")
+        case .inspector: L("检查器")
+        case .photoSize: L("照片大小")
+        case .pageSort: L("排序")
+        case .pageFilter: L("筛选")
+        case .profile: L("切换成员")
+        case .viewerTitle: L("当前照片")
+        case .speciesBack: L("返回图鉴")
         }
     }
     @MainActor static func items(for model: AppModel) -> [NSToolbarItem.Identifier] {
@@ -43,7 +46,8 @@ enum AtlasToolbarSlot: String, CaseIterable {
         if model.selection == .species, !model.personalLifeDex.state.path.isEmpty { return [Self.speciesBack.identifier, .flexibleSpace, Self.profile.identifier] }
         var context: [Self] = []
         let page = model.selection ?? .dashboard
-        if !model.isPhotoImmersive {
+        // Nothing on the page yet: nothing to search, order or look at closer either.
+        if !model.isPhotoImmersive, !model.isEmpty(page) {
             // Importing belongs to 整理; the wall is always square, so no ratio switch.
             // Sort and filter sit beside the search on the pages that browse (the works wall has only an order).
             if page == .photos { context += [.search, .pageSort] }
@@ -102,6 +106,7 @@ struct AtlasNativeToolbar: NSViewRepresentable {
         private weak var window: NSWindow?
         private var frameMemory: WindowFrameMemory?
         private var scheme = ColorScheme.light
+        private var language = InterfaceLanguage.current
         private var lastFocusRequest: UUID
         private var auditObserver: NSObjectProtocol?
         private var lastAudit: Data?
@@ -155,8 +160,8 @@ struct AtlasNativeToolbar: NSViewRepresentable {
             reportedChromeHeight = nil
         }
         func update(scheme: ColorScheme) {
-            let appearanceChanged = self.scheme != scheme
-            self.scheme = scheme
+            let languageChanged = language != model.language, appearanceChanged = self.scheme != scheme || languageChanged
+            self.scheme = scheme; language = model.language
             window?.backgroundColor = AtlasShellStyle.frameColor(scheme)
             reportChromeHeight()
             if window != nil { reconcileItems() }
@@ -175,6 +180,7 @@ struct AtlasNativeToolbar: NSViewRepresentable {
             }
             for (id, item) in cachedItems {
                 if let slot = AtlasToolbarSlot.allCases.first(where: { $0.identifier == id }) {
+                    if languageChanged { item.label = slot.label; item.paletteLabel = slot.label }
                     item.menuFormRepresentation = overflowMenu(for: slot)
                 }
             }
@@ -202,7 +208,7 @@ struct AtlasNativeToolbar: NSViewRepresentable {
                     .openingChrome(model.opening)
                     .environmentObject(model).environmentObject(model.personalLifeDex)
                     .environment(\.colorScheme, scheme).environment(\.atlasInToolbar, true).tint(AtlasStyle.accent)
-                    .labelStyle(.iconOnly).buttonStyle(AtlasButtonStyle(kind: .toolbar)).atlasInterfaceTypesetting())
+                    .labelStyle(.iconOnly).buttonStyle(AtlasButtonStyle(kind: .toolbar)).atlasInterfaceTypesetting().id(language))
         }
         private func reconcileItems() {
             guard !reconciling else { return }
@@ -281,10 +287,10 @@ struct AtlasNativeToolbar: NSViewRepresentable {
             switch slot {
             // Sort and filter open their own menus beside the button; there is nothing to put in the overflow instead.
             case .title, .profile, .viewerTitle, .speciesBack, .pageSort, .pageFilter: return nil
-            case .search: return menu("搜索当前页面…") { [weak self] in self?.presentation.sheet = .pageSearch }
-            case .inspector: return menu("显示或隐藏检查器") { [weak self] in guard let self else { return }; self.model.toggleInspector() }
+            case .search: return menu(L("搜索当前页面…")) { [weak self] in self?.presentation.sheet = .pageSearch }
+            case .inspector: return menu(L("显示或隐藏检查器")) { [weak self] in guard let self else { return }; self.model.toggleInspector() }
             case .photoSize:
-                let parent = NSMenuItem(title: "照片大小", action: nil, keyEquivalent: "")
+                let parent = NSMenuItem(title: L("照片大小"), action: nil, keyEquivalent: "")
                 let choices = NSMenu()
                 for (size, title) in PhotoWallSize.titles.enumerated() {
                     choices.addItem(menu(title, state: { PhotoWallSize.current == size ? .on : .off }) { PhotoWallSize.current = size })
@@ -313,7 +319,7 @@ struct AtlasNativeToolbar: NSViewRepresentable {
                     guard let button = window.standardWindowButton(type) else { return [] }
                     return rect(button.convert(button.bounds, to: nil))
                 }
-                let settings = NSApp.windows.filter { $0.isVisible && $0.title == "设置" && $0.styleMask.contains(.titled) }
+                let settings = NSApp.windows.filter { $0.isVisible && $0.title == L("设置") && $0.styleMask.contains(.titled) }
                     .map { ["number": $0.windowNumber, "frame": rect($0.frame)] as [String: Any] }
                 var titlebarViews: [[String: Any]] = []
                 var splitFrames: [[CGFloat]] = []

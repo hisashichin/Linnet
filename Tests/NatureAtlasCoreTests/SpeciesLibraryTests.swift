@@ -13,6 +13,9 @@ final class SpeciesLibraryTests: XCTestCase, @unchecked Sendable {
                     XCTAssertEqual(ids, page.photos.map(\.id))
                     let metadata = try await f.store.photos(ids: Set(ids))
                     XCTAssertEqual(Set(metadata.map(\.id)), Set(ids))
+                    // The days are those of every match, loaded or not.
+                    let days = try await f.store.photoCountsByCaptureDay(filter)
+                    XCTAssertEqual(days, Dictionary(page.photos.compactMap { ($0.fields.correctedCaptureLocal ?? $0.fields.captureLocal).map { (String($0.prefix(10)), 1) } }, uniquingKeysWith: +))
                 }
             }
             var filter = PhotoBrowseFilter(); filter.mediaRole = .personal

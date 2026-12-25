@@ -14,12 +14,14 @@ final class SafeLibraryFiles {
     }
     deinit { Darwin.close(descriptor) }
 
+    /// The folders of a library that belong to its backup. Readings is there once originals were read.
+    static let folders = ["Photos", "Thumbnails", "ImportLogs", "Readings"]
     static func components(_ relative: String) throws -> [String] {
         let parts = relative.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
         guard !relative.hasPrefix("/"), !relative.contains("\\"), !relative.contains("\0"), parts.count <= 100,
               parts.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }),
               (parts.count == 1 && ["atlas.sqlite", "manifest.json", "backup.json"].contains(parts[0])) ||
-                (parts.count >= 2 && ["Photos", "Thumbnails", "ImportLogs"].contains(parts[0])) else { throw LibraryBackupError.unsafePath }
+                (parts.count >= 2 && Self.folders.contains(parts[0])) else { throw LibraryBackupError.unsafePath }
         return parts
     }
 
@@ -142,7 +144,7 @@ final class SafeLibraryFiles {
 
     func payloadFiles() throws -> [String] {
         var result = [String]()
-        for directory in ["Photos", "Thumbnails", "ImportLogs"] {
+        for directory in Self.folders {
             let fd = openat(descriptor, directory, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
             guard fd >= 0 else { if errno == ENOENT { continue }; throw LibraryBackupError.unsafePath }
             defer { Darwin.close(fd) }
@@ -152,10 +154,10 @@ final class SafeLibraryFiles {
     }
     func validateBackupRoot() throws {
         guard let stream = fdopendir(dup(descriptor)) else { throw Self.posix() }; defer { closedir(stream) }
-        let allowed: Set<String> = [".", "..", ".DS_Store", "atlas.sqlite", "manifest.json", "backup.json", "Photos", "Thumbnails", "ImportLogs"]
+        let allowed = Set([".", "..", ".DS_Store", "atlas.sqlite", "manifest.json", "backup.json"] + Self.folders)
         while let entry = readdir(stream) {
             let name = withUnsafePointer(to: &entry.pointee.d_name) { $0.withMemoryRebound(to: CChar.self, capacity: Int(MAXNAMLEN) + 1) { String(cString: $0) } }
-            guard allowed.contains(name) else { throw LibraryBackupError.invalid("备份含未登记文件或数据库旁文件（\(name)），无法确认其独立完整性。") }
+            guard allowed.contains(name) else { throw LibraryBackupError.invalid(L("备份中有不属于备份的文件（\(name)），无法确认其完整性。")) }
         }
     }
     private static func walk(_ fd: Int32, prefix: String, result: inout [String], depth: Int) throws {
@@ -175,7 +177,7 @@ final class SafeLibraryFiles {
                 try walk(child, prefix: relative, result: &result, depth: depth + 1)
             } else if info.st_mode & S_IFMT == S_IFREG { result.append(relative) }
             else { throw LibraryBackupError.unsafePath }
-            guard result.count <= 250_000 else { throw LibraryBackupError.invalid("当前备份最多支持 250,000 个文件。") }
+            guard result.count <= 250_000 else { throw LibraryBackupError.invalid(L("当前备份最多支持 250,000 个文件。")) }
         }
     }
 
