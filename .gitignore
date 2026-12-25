@@ -1,19 +1,20 @@
 .DS_Store
-.build/
-.swiftpm/
-DerivedData/
 xcuserdata/
 *.xcuserstate
 *.xcresult
+__pycache__/
+
+# Builds
+.build/
+.swiftpm/
+DerivedData/
+
+# The bird model (CC BY-NC 4.0) and libraries opened while developing
+LocalModels/
+LocalLibraries/
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm
-__pycache__/
-*.pyc
 
-# The bird model (CC BY-NC 4.0, see README) and libraries opened while developing stay on your Mac.
-LocalModels/
-LocalLibraries/
-
-# AviList's spreadsheet: ThirdParty/AviList/SOURCE.json says where it comes from and its checksum.
+# AviList's spreadsheet: its source and checksum are in ThirdParty/AviList/SOURCE.json
 ThirdParty/AviList/*.xlsx
