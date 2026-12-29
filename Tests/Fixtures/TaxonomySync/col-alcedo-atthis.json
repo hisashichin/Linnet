@@ -1,0 +1,845 @@
+{
+  "offset": 0,
+  "limit": 20,
+  "total": 215,
+  "result": [
+    {
+      "id": "667V7",
+      "classification": [
+        {
+          "id": "CS5HF",
+          "name": "Eukaryota",
+          "authorship": "(Chatton, 1925) Whittaker & Margulis, 1978",
+          "rank": "domain",
+          "status": "accepted",
+          "label": "Eukaryota (Chatton, 1925) Whittaker & Margulis, 1978",
+          "labelHtml": "Eukaryota (Chatton, 1925) Whittaker & Margulis, 1978"
+        },
+        {
+          "id": "N",
+          "name": "Animalia",
+          "rank": "kingdom",
+          "status": "accepted",
+          "label": "Animalia",
+          "labelHtml": "Animalia"
+        },
+        {
+          "id": "CH2",
+          "name": "Chordata",
+          "rank": "phylum",
+          "status": "accepted",
+          "label": "Chordata",
+          "labelHtml": "Chordata"
+        },
+        {
+          "id": "8V4V3",
+          "name": "Vertebrata",
+          "rank": "subphylum",
+          "status": "accepted",
+          "label": "Vertebrata",
+          "labelHtml": "Vertebrata"
+        },
+        {
+          "id": "8V4V5",
+          "name": "Gnathostomata",
+          "rank": "infraphylum",
+          "status": "accepted",
+          "label": "Gnathostomata",
+          "labelHtml": "Gnathostomata"
+        },
+        {
+          "id": "8VVWB",
+          "name": "Osteichthyes",
+          "rank": "parvphylum",
+          "status": "accepted",
+          "label": "Osteichthyes",
+          "labelHtml": "Osteichthyes"
+        },
+        {
+          "id": "9CK8W",
+          "name": "Tetrapoda",
+          "rank": "megaclass",
+          "status": "accepted",
+          "label": "Tetrapoda",
+          "labelHtml": "Tetrapoda"
+        },
+        {
+          "id": "V2",
+          "name": "Aves",
+          "rank": "class",
+          "code": "zoological",
+          "status": "accepted",
+          "label": "Aves",
+          "labelHtml": "Aves"
+        },
+        {
+          "id": "ZL",
+          "name": "Coraciiformes",
+          "rank": "order",
+          "code": "zoological",
+          "status": "accepted",
+          "label": "Coraciiformes",
+          "labelHtml": "Coraciiformes"
+        },
+        {
+          "id": "66F",
+          "name": "Alcedinidae",
+          "authorship": "Rafinesque, 1815",
+          "rank": "family",
+          "code": "zoological",
+          "status": "accepted",
+          "label": "Alcedinidae Rafinesque, 1815",
+          "labelHtml": "Alcedinidae Rafinesque, 1815"
+        },
+        {
+          "id": "J4C",
+          "name": "Alcedininae",
+          "rank": "subfamily",
+          "code": "zoological",
+          "status": "accepted",
+          "label": "Alcedininae",
+          "labelHtml": "Alcedininae"
+        },
+        {
+          "id": "RKP",
+          "name": "Alcedo",
+          "authorship": "Linnaeus, 1758",
+          "rank": "genus",
+          "code": "zoological",
+          "status": "accepted",
+          "label": "Alcedo Linnaeus, 1758",
+          "labelHtml": "<i>Alcedo</i> Linnaeus, 1758"
+        },
+        {
+          "id": "667V7",
+          "name": "Alcedo atthis",
+          "authorship": "(Linnaeus, 1758)",
+          "rank": "species",
+          "code": "zoological",
+          "status": "accepted",
+          "label": "Alcedo atthis (Linnaeus, 1758)",
+          "labelHtml": "<i>Alcedo atthis</i> (Linnaeus, 1758)"
+        }
+      ],
+      "usage": {
+        "created": "2026-10-07T19:34:49.332601",
+        "createdBy": 102,
+        "modified": "2026-10-17T02:14:00.840122",
+        "modifiedBy": 466,
+        "datasetKey": 316691,
+        "id": "667V7",
+        "sectorKey": 1507,
+        "verbatimSourceKey": 362045319,
+        "name": {
+          "created": "2026-10-17T05:08:53.972049",
+          "createdBy": 102,
+          "modified": "2026-10-17T05:08:53.972049",
+          "modifiedBy": 102,
+          "datasetKey": 316691,
+          "id": "6D3vRpv9GbcW9CiWeukrQ2",
+          "sectorKey": 1507,
+          "verbatimSourceKey": 362045319,
+          "namesIndexId": 285563,
+          "scientificName": "Alcedo atthis",
+          "authorship": "(Linnaeus, 1758)",
+          "rank": "species",
+          "genus": "Alcedo",
+          "specificEpithet": "atthis",
+          "basionymAuthorship": {
+            "authors": [
+              "Linnaeus"
+            ],
+            "year": "1758"
+          },
+          "code": "zoological",
+          "nomStatus": "acceptable",
+          "publishedInId": "936ed50d-bc1f-4b0b-8524-c11a1bafd98e",
+          "origin": "source",
+          "type": "scientific",
+          "link": "https://www.itis.gov/servlet/SingleRpt/SingleRpt?search_topic=TSN&search_value=554549",
+          "remarks": "http://purl.obolibrary.org/obo/NOMEN_0000224",
+          "parsed": true,
+          "notho": []
+        },
+        "status": "accepted",
+        "origin": "source",
+        "parentId": "RKP",
+        "identifier": [
+          "worms:urn:lsid:marinespecies.org:taxname:1037300",
+          "avibase:comkin1",
+          "taxref:3571",
+          "taicol:taicol: 53925",
+          "dyntaxa:urn:lsid:dyntaxa.se:Taxon:100004",
+          "inat:2599",
+          "wikidata:Q79915"
+        ],
+        "link": "https://www.itis.gov/servlet/SingleRpt/SingleRpt?search_topic=TSN&search_value=554549",
+        "referenceIds": [
+          "3d1dd49f-c41e-4418-97d7-2a0150017aad",
+          "6617c373-6e6e-4c20-97b5-e4c6e4d7d665"
+        ],
+        "scrutinizer": "Alan P. Peterson, M.D.,Richard C. Banks",
+        "scrutinizerDate": "2022-02-25",
+        "extinct": false,
+        "environments": [
+          "freshwater",
+          "terrestrial"
+        ],
+        "label": "Alcedo atthis (Linnaeus, 1758)",
+        "labelHtml": "<i>Alcedo atthis</i> (Linnaeus, 1758)",
+        "merged": false
+      },
+      "sectorDatasetKey": 2144,
+      "sectorPublisherKey": "bc092ff0-02e4-11dc-991f-b8a03c50a862",
+      "secondarySourceGroups": [
+        "published in",
+        "environment"
+      ],
+      "secondarySourceKeys": [
+        2011,
+        2030
+      ],
+      "group": "chordates",
+      "vernacularNames": [
+        {
+          "name": "Common Kingfisher",
+          "language": "eng"
+        },
+        {
+          "name": "Martin-pêcheur d'Europe",
+          "language": "fra"
+        },
+        {
+          "name": "Martín pescador común",
+          "language": "spa"
+        },
+        {
+          "name": "guarda-rios",
+          "language": "por"
+        },
+        {
+          "name": "European Kingfisher",
+          "language": "eng"
+        },
+        {
+          "name": "Αλκυόνη",
+          "language": "ell"
+        },
+        {
+          "name": "رفراف شائع",
+          "language": "ara"
+        },
+        {
+          "name": "Eisvogel",
+          "language": "deu"
+        },
+        {
+          "name": "Ijsvogel",
+          "language": "nld"
+        },
+        {
+          "name": "kingfisher",
+          "language": "eng"
+        },
+        {
+          "name": "(Ευρωπαϊκή) Αλκυόνη",
+          "language": "ell"
+        },
+        {
+          "name": "Bláþyrill",
+          "language": "isl"
+        },
+        {
+          "name": "Gonagasfiskár",
+          "language": "sme"
+        },
+        {
+          "name": "Isfugl",
+          "language": "dan"
+        },
+        {
+          "name": "Martin pescatore",
+          "language": "ita"
+        },
+        {
+          "name": "Martin-pêcheur d’Europe",
+          "language": "fra"
+        },
+        {
+          "name": "Pescăraş albastru",
+          "language": "ron"
+        },
+        {
+          "name": "Raja-udang erasia",
+          "language": "ind"
+        },
+        {
+          "name": "Vodomar",
+          "language": "srp"
+        },
+        {
+          "name": "Yalıçapkını",
+          "language": "tur"
+        },
+        {
+          "name": "blauet comú",
+          "language": "cat"
+        },
+        {
+          "name": "guarda-rios-comum",
+          "language": "por"
+        },
+        {
+          "name": "jäälind",
+          "language": "est"
+        },
+        {
+          "name": "jégmadár",
+          "language": "hun"
+        },
+        {
+          "name": "kungsfiskare",
+          "language": "swe"
+        },
+        {
+          "name": "kuningaskalastaja",
+          "language": "fin"
+        },
+        {
+          "name": "ledňáček říční",
+          "language": "ces"
+        },
+        {
+          "name": "ordinara alciono",
+          "language": "epo"
+        },
+        {
+          "name": "paprastasis tulžys",
+          "language": "lit"
+        },
+        {
+          "name": "rybárik riečny",
+          "language": "slk"
+        },
+        {
+          "name": "vodomec",
+          "language": "slv"
+        },
+        {
+          "name": "zimorodek (zwyczajny)",
+          "language": "pol"
+        },
+        {
+          "name": "zivju dzenītis",
+          "language": "lav"
+        },
+        {
+          "name": "Звычайны зiмародак",
+          "language": "bel"
+        },
+        {
+          "name": "Зимородок",
+          "language": "rus"
+        },
+        {
+          "name": "Обикновено земеродно рибарче",
+          "language": "bul"
+        },
+        {
+          "name": "рибалочка блакитний",
+          "language": "ukr"
+        },
+        {
+          "name": "рибарче",
+          "language": "mkd"
+        },
+        {
+          "name": "שלדג גמדי",
+          "language": "heb"
+        },
+        {
+          "name": "صياد السمك الشائع",
+          "language": "ara"
+        },
+        {
+          "name": "ماهی خورک کوچک",
+          "language": "fas"
+        },
+        {
+          "name": "ചെറിയ മീൻകൊത്തി",
+          "language": "mal"
+        },
+        {
+          "name": "นกกะเต็นน้อยธรรมดา",
+          "language": "tha"
+        },
+        {
+          "name": "カワセミ",
+          "language": "jpn"
+        },
+        {
+          "name": "普通翠鳥",
+          "language": "zho"
+        },
+        {
+          "name": "普通翠鸟",
+          "language": "zho"
+        },
+        {
+          "name": "물총새",
+          "language": "kor"
+        },
+        {
+          "name": "Kyrrfuglur",
+          "language": "fao"
+        },
+        {
+          "name": "jiekŋaloddi",
+          "language": "sme"
+        },
+        {
+          "name": "Glas y Dorlan",
+          "language": "cym"
+        },
+        {
+          "name": "Gleision y Dorlan",
+          "language": "cym"
+        },
+        {
+          "name": "biorra-crùidein",
+          "language": "gla"
+        },
+        {
+          "name": "iasgair an rìgh",
+          "language": "gla"
+        },
+        {
+          "name": "iasgairean an rìgh",
+          "language": "gla"
+        },
+        {
+          "name": "murlach",
+          "language": "gla"
+        },
+        {
+          "name": "murlaichean",
+          "language": "gla"
+        },
+        {
+          "name": "Arner",
+          "language": "cat"
+        },
+        {
+          "name": "Bayağı Yalıçapkını",
+          "language": "tur"
+        },
+        {
+          "name": "Blauet",
+          "language": "cat"
+        },
+        {
+          "name": "Blauspecht",
+          "language": "deu"
+        },
+        {
+          "name": "Cruidín",
+          "language": "gle"
+        },
+        {
+          "name": "Eisenkeil",
+          "language": "deu"
+        },
+        {
+          "name": "Eurasian Kingfisher",
+          "language": "eng"
+        },
+        {
+          "name": "Eurasiese Visvanger",
+          "language": "afr"
+        },
+        {
+          "name": "Königsfischer",
+          "language": "deu"
+        },
+        {
+          "name": "Martin pescatore comune",
+          "language": "ita"
+        },
+        {
+          "name": "Martinsfischer",
+          "language": "deu"
+        },
+        {
+          "name": "Martín pescador euroasiático",
+          "language": "spa"
+        },
+        {
+          "name": "Pescăraș albastru",
+          "language": "ron"
+        },
+        {
+          "name": "Picapeixe",
+          "language": "glg"
+        },
+        {
+          "name": "River Kingfisher",
+          "language": "eng"
+        },
+        {
+          "name": "Sankt-Martins-Vogel",
+          "language": "deu"
+        },
+        {
+          "name": "Tulžys",
+          "language": "lit"
+        },
+        {
+          "name": "Uferspecht",
+          "language": "deu"
+        },
+        {
+          "name": "Wasserhähnlein",
+          "language": "deu"
+        },
+        {
+          "name": "Wasserspecht",
+          "language": "deu"
+        },
+        {
+          "name": "Zimorodek",
+          "language": "pol"
+        },
+        {
+          "name": "Äisvull",
+          "language": "ltz"
+        },
+        {
+          "name": "Водомар",
+          "language": "srp"
+        },
+        {
+          "name": "Звычайны зімародак",
+          "language": "bel"
+        },
+        {
+          "name": "Земеродно рибарче",
+          "language": "bul"
+        },
+        {
+          "name": "Зымыран",
+          "language": "kaz"
+        },
+        {
+          "name": "Коллоэц кек",
+          "language": "chm"
+        },
+        {
+          "name": "Обыкновенный зимородок",
+          "language": "rus"
+        },
+        {
+          "name": "Пулӑҫ кайӑк",
+          "language": "chv"
+        },
+        {
+          "name": "Рибалочка",
+          "language": "ukr"
+        },
+        {
+          "name": "колгайык",
+          "language": "mhr"
+        },
+        {
+          "name": "кугынер",
+          "language": "mhr"
+        },
+        {
+          "name": "رفراف أوراسي",
+          "language": "ara"
+        },
+        {
+          "name": "صياد السمك الأخضر",
+          "language": "ara"
+        },
+        {
+          "name": "قرلي الشائع",
+          "language": "ara"
+        },
+        {
+          "name": "छोटा किलकिला",
+          "language": "hin"
+        },
+        {
+          "name": "मछरेंगा",
+          "language": "hin"
+        },
+        {
+          "name": "सामान्य ढिवर",
+          "language": "mar"
+        },
+        {
+          "name": "சிறு நீல மீன்கொத்தி",
+          "language": "tam"
+        },
+        {
+          "name": "ನೀಲಿ ಮಿಂಚುಳ್ಳಿ",
+          "language": "kan"
+        },
+        {
+          "name": "นกกระเต็นน้อยธรรมดา",
+          "language": "tha"
+        },
+        {
+          "name": "翠鳥",
+          "language": "zho"
+        },
+        {
+          "name": "물총새속",
+          "language": "kor"
+        },
+        {
+          "name": "Biorra crùidein",
+          "language": "gla"
+        },
+        {
+          "name": "Diredig boutin",
+          "language": "bre"
+        },
+        {
+          "name": "Easteyr beg ny hawin",
+          "language": "glv"
+        },
+        {
+          "name": "Pyscajor an myghtern",
+          "language": "cor"
+        },
+        {
+          "name": "martin-pêcheur",
+          "language": "fra"
+        },
+        {
+          "name": "salaksak",
+          "language": "tgl"
+        },
+        {
+          "name": "samartín",
+          "language": "ast"
+        },
+        {
+          "name": "tikarol",
+          "language": "ceb"
+        },
+        {
+          "name": "zimorodek zwyczajny",
+          "language": "pol"
+        },
+        {
+          "name": "Iisfûgel",
+          "language": "fry"
+        },
+        {
+          "name": "Lodôk",
+          "language": "csb"
+        },
+        {
+          "name": "Aciufa aciufa",
+          "language": "srd"
+        },
+        {
+          "name": "Adi balıqçıl",
+          "language": "aze"
+        },
+        {
+          "name": "Alcedo",
+          "language": "lat"
+        },
+        {
+          "name": "Bilbil uji",
+          "language": "sqi"
+        },
+        {
+          "name": "Biorra cruidein",
+          "language": "gla"
+        },
+        {
+          "name": "Bồng chanh",
+          "language": "vie"
+        },
+        {
+          "name": "Eeasteyr beg ny hawin",
+          "language": "glv"
+        },
+        {
+          "name": "Għasfur ta' San Martin",
+          "language": "mlt"
+        },
+        {
+          "name": "Iesfuugel",
+          "language": "stq"
+        },
+        {
+          "name": "Iesvagel",
+          "language": "nds"
+        },
+        {
+          "name": "Iesveugel",
+          "language": "zea"
+        },
+        {
+          "name": "Lõuna-jäälind",
+          "language": "est"
+        },
+        {
+          "name": "Martin arrantzale",
+          "language": "eus"
+        },
+        {
+          "name": "Martin pëscheur",
+          "language": "pms"
+        },
+        {
+          "name": "Martin-peskero",
+          "language": "ido"
+        },
+        {
+          "name": "Martinet pescataire",
+          "language": "arg"
+        },
+        {
+          "name": "Masîxwerê koçoç ê kesk",
+          "language": "kur"
+        },
+        {
+          "name": "Mdiria wa Ulaya",
+          "language": "swa"
+        },
+        {
+          "name": "Pescăruș albastru",
+          "language": "ron"
+        },
+        {
+          "name": "Pestgaderin",
+          "language": "roh"
+        },
+        {
+          "name": "Picapeci",
+          "language": "ext"
+        },
+        {
+          "name": "Pionbin",
+          "language": "vec"
+        },
+        {
+          "name": "Pêque-roche",
+          "language": "pcd"
+        },
+        {
+          "name": "Raja Udang",
+          "language": "msa"
+        },
+        {
+          "name": "Rivera alciono",
+          "language": "epo"
+        },
+        {
+          "name": "Selast",
+          "language": "che"
+        },
+        {
+          "name": "Uwak-bata",
+          "language": "ceb"
+        },
+        {
+          "name": "Verderríos",
+          "language": "ast"
+        },
+        {
+          "name": "Vodomar / Водомар",
+          "language": "srp"
+        },
+        {
+          "name": "Ysveugel",
+          "language": "vls"
+        },
+        {
+          "name": "Zaply",
+          "language": "tuk"
+        },
+        {
+          "name": "Ísfuglur",
+          "language": "fao"
+        },
+        {
+          "name": "Αλκυόνα",
+          "language": "ell"
+        },
+        {
+          "name": "Балыҡсы турғай",
+          "language": "bak"
+        },
+        {
+          "name": "Зімародак",
+          "language": "bel"
+        },
+        {
+          "name": "Кöк обаа",
+          "language": "kjh"
+        },
+        {
+          "name": "Көк шиижек",
+          "language": "tyv"
+        },
+        {
+          "name": "Морозюк",
+          "language": "rue"
+        },
+        {
+          "name": "Нохой шогшир",
+          "language": "mon"
+        },
+        {
+          "name": "Псыкъуаргъ",
+          "language": "kbd"
+        },
+        {
+          "name": "Сенкер пулăç кайăк",
+          "language": "chv"
+        },
+        {
+          "name": "Қарлық",
+          "language": "cjs"
+        },
+        {
+          "name": "Երկնագույն Ալկիոն",
+          "language": "hye"
+        },
+        {
+          "name": "السّماك الاعتيادي",
+          "language": "ara"
+        },
+        {
+          "name": "ماهیخورک",
+          "language": "fas"
+        },
+        {
+          "name": "कौड़िल्ली",
+          "language": "hin"
+        },
+        {
+          "name": "পাতি মাছরাঙা",
+          "language": "ben"
+        },
+        {
+          "name": "மீன்கொத்தி",
+          "language": "tam"
+        },
+        {
+          "name": "ალკუნი",
+          "language": "kat"
+        }
+      ]
+    }
+  ],
+  "empty": false,
+  "last": false
+}

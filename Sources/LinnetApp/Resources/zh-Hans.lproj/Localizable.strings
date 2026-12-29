@@ -1,0 +1,52 @@
+"nav.dashboard" = "首页";
+"nav.outings" = "出行";
+"nav.species" = "图鉴";
+"nav.photos" = "照片";
+"nav.statistics" = "统计";
+"nav.inbox" = "整理";
+"nav.settings" = "设置";
+"library.loading" = "正在打开资料库…";
+"library.openFailed" = "无法打开资料库";
+"library.failureAdvice" = "资料库文件未作更改。原因：";
+"action.retry" = "重试";
+"inspector.toggle" = "显示或隐藏检查器";
+
+"action.refresh" = "刷新";
+"library.open" = "打开资料库…";
+"library.create" = "新建资料库…";
+"library.openTitle" = "打开资料库";
+"library.openMessage" = "选择已有的资料库文件夹。";
+"library.newTitle" = "新建资料库";
+"library.newMessage" = "为新资料库选择名称与位置。";
+"library.newDefaultName" = "Linnet 资料库";
+"error.duplicate" = "此代码已存在。";
+"error.staleRevision" = "此记录已有变更，请重新打开后再编辑。";
+"error.relationship" = "无法建立此关联，请重新打开后重试。";
+"error.notFound" = "此记录已不存在。";
+"error.busy" = "正在进行其他操作，请稍后重试。";
+"error.invalidInput" = "填写内容不符合要求，请检查后重试。";
+"error.notLibrary" = "所选文件夹不是 Linnet 资料库，或资料库已不在原位置。";
+"error.missingDatabase" = "资料库缺少数据库文件，请从备份恢复。";
+"error.nonemptyLibrary" = "此文件夹不为空，请使用其他名称。";
+"error.newerLibrary" = "此资料库由较新版本的 Linnet 创建，请先更新 App。";
+"error.integrity" = "资料库已损坏，请从备份恢复。文件未作更改。";
+
+"experience.import" = "导入";
+"experience.importCSV" = "导入 eBird 清单…";
+"experience.importJPEG" = "添加成片…";
+"experience.backup" = "备份与恢复…";
+"experience.find" = "搜索当前页面";
+"experience.go" = "前往";
+"experience.resetFilters" = "重置本页筛选";
+"experience.operationFailed" = "操作未完成";
+"experience.dismissMessage" = "关闭提示";
+
+"experience.appearance.system" = "跟随系统";
+"experience.appearance.light" = "浅色";
+"experience.appearance.dark" = "深色";
+
+"validation.name" = "名称不能为空。";
+"validation.scientificName" = "请填写学名。";
+"validation.reason" = "请填写原因。";
+"validation.code" = "代码只能使用英文字母和数字。";
+"validation.alias" = "相机信息不能为空。";

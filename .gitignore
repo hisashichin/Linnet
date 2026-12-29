@@ -1,0 +1,20 @@
+.DS_Store
+xcuserdata/
+*.xcuserstate
+*.xcresult
+__pycache__/
+
+# Builds
+.build/
+.swiftpm/
+DerivedData/
+
+# The bird model (CC BY-NC 4.0) and libraries opened while developing
+LocalModels/
+LocalLibraries/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+
+# AviList's spreadsheet: its source and checksum are in ThirdParty/AviList/SOURCE.json
+ThirdParty/AviList/*.xlsx

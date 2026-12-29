@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="161" height="36" viewBox="0 0 223 50" role="img" aria-label="Mac 版をダウンロード" lang="ja">
+<defs><linearGradient id="blue" x2="0" y2="1"><stop stop-color="#478cff"/><stop offset="1" stop-color="#276ff2"/></linearGradient></defs>
+<path transform="translate(3.5 .5)" d="M20 0 H196 C206 0 209 0 212.4 3.6 S216 10 216 20 V29 C216 39 216 42 212.4 45.4 S206 49 196 49 H20 C10 49 7 49 3.6 45.4 S0 39 0 29 V20 C0 10 0 7 3.6 3.6 S10 0 20 0Z" fill="url(#blue)" stroke="#327cf8"/>
+<text x="111.5" y="31" text-anchor="middle" fill="#fff" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans','Noto Sans CJK SC',sans-serif" font-size="16" font-weight="600">Mac 版をダウンロード</text>
+</svg>

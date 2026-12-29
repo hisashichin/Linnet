@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="133" height="36" viewBox="0 0 185 50" role="img" aria-label="紹介動画を見る" lang="ja">
+<path transform="translate(3.5 .5)" d="M20 0 H158 C168 0 171 0 174.4 3.6 S178 10 178 20 V29 C178 39 178 42 174.4 45.4 S168 49 158 49 H20 C10 49 7 49 3.6 45.4 S0 39 0 29 V20 C0 10 0 7 3.6 3.6 S10 0 20 0Z" fill="#f8fafc" stroke="#dfe3e8"/>
+<g transform="translate(20 14) scale(.91667)" fill="#142336"><path d="M7 4.8v14.4a1 1 0 0 0 1.53.85l11.4-7.2a1 1 0 0 0 0-1.7L8.53 3.95A1 1 0 0 0 7 4.8Z"/></g>
+<text x="105.5" y="31" text-anchor="middle" fill="#142336" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans','Noto Sans CJK SC',sans-serif" font-size="16" font-weight="600">紹介動画を見る</text>
+</svg>

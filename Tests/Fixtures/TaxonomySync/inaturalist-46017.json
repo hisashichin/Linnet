@@ -1,0 +1,479 @@
+{
+  "results": [
+    {
+      "id": 46017,
+      "rank": "species",
+      "name": "Sciurus carolinensis",
+      "is_active": true,
+      "provisional": false,
+      "names": [
+        {
+          "name": "Sciurus carolinensis",
+          "locale": "sci",
+          "lexicon": "scientific-names",
+          "position": 0,
+          "is_valid": true
+        },
+        {
+          "name": "Eastern Gray Squirrel",
+          "locale": "en",
+          "lexicon": "english",
+          "position": 0,
+          "is_valid": true
+        },
+        {
+          "name": "Eastern Grey Squirrel",
+          "locale": "en",
+          "lexicon": "english",
+          "position": 1,
+          "is_valid": true
+        },
+        {
+          "name": "grijze eekhoorn",
+          "locale": "nl",
+          "lexicon": "dutch",
+          "position": 2,
+          "is_valid": true
+        },
+        {
+          "name": "Noord-Amerikaanse grijze eekhoorn",
+          "locale": "nl",
+          "lexicon": "dutch",
+          "position": 3,
+          "is_valid": true
+        },
+        {
+          "name": "Gryseekhoring",
+          "locale": "af",
+          "lexicon": "afrikaans",
+          "position": 4,
+          "is_valid": true
+        },
+        {
+          "name": "Ardilla gris de las Carolinas",
+          "locale": "es",
+          "lexicon": "spanish",
+          "position": 5,
+          "is_valid": true
+        },
+        {
+          "name": "Scoiattolo grigio",
+          "locale": "it",
+          "lexicon": "italian",
+          "position": 6,
+          "is_valid": true
+        },
+        {
+          "name": "harmaaorava",
+          "locale": "fi",
+          "lexicon": "finnish",
+          "position": 7,
+          "is_valid": true
+        },
+        {
+          "name": "Esquirol gris",
+          "locale": "ca",
+          "lexicon": "catalan",
+          "position": 8,
+          "is_valid": true
+        },
+        {
+          "name": "Grey Squirrel",
+          "locale": "en",
+          "lexicon": "english",
+          "position": 9,
+          "is_valid": true
+        },
+        {
+          "name": "Esquilo-cinzento-oriental",
+          "locale": "pt",
+          "lexicon": "portuguese",
+          "position": 10,
+          "is_valid": true
+        },
+        {
+          "name": "misajidamoo",
+          "locale": "oj",
+          "lexicon": "ojibwe",
+          "position": 11,
+          "is_valid": true
+        },
+        {
+          "name": "灰松鼠",
+          "locale": "zh",
+          "lexicon": "chinese-traditional",
+          "position": 12,
+          "is_valid": true
+        },
+        {
+          "name": "veverka popelavá",
+          "locale": "cs",
+          "lexicon": "czech",
+          "position": 13,
+          "is_valid": true
+        },
+        {
+          "name": "Каролинская белка",
+          "locale": "ru",
+          "lexicon": "russian",
+          "position": 14,
+          "is_valid": true
+        },
+        {
+          "name": "Pilkoji voverė",
+          "locale": "lt",
+          "lexicon": "lithuanian",
+          "position": 15,
+          "is_valid": true
+        },
+        {
+          "name": "Black Squirrel",
+          "locale": "en",
+          "lexicon": "english",
+          "position": 16,
+          "is_valid": true
+        },
+        {
+          "name": "Écureuil gris",
+          "locale": "fr",
+          "lexicon": "french",
+          "position": 17,
+          "is_valid": true
+        },
+        {
+          "name": "östlig gråekorre",
+          "locale": "sv",
+          "lexicon": "swedish",
+          "position": 18,
+          "is_valid": true
+        },
+        {
+          "name": "トウブハイイロリス",
+          "locale": "ja",
+          "lexicon": "japanese",
+          "position": 19,
+          "is_valid": true
+        },
+        {
+          "name": "veverica sivá",
+          "locale": "sk",
+          "lexicon": "slovak",
+          "position": 20,
+          "is_valid": true
+        },
+        {
+          "name": "Wiewiórka szara",
+          "locale": "pl",
+          "lexicon": "polish",
+          "position": 25,
+          "is_valid": true
+        },
+        {
+          "name": "东美松鼠",
+          "locale": "zh-CN",
+          "lexicon": "chinese-simplified",
+          "position": 26,
+          "is_valid": true
+        },
+        {
+          "name": "Dzo’kda:gö’",
+          "locale": "und",
+          "lexicon": "seneca",
+          "position": 27,
+          "is_valid": true
+        },
+        {
+          "name": "Ipɬohatkasi",
+          "locale": "und",
+          "lexicon": "alabama",
+          "position": 28,
+          "is_valid": true
+        },
+        {
+          "name": "Carolina Gray Squirrel",
+          "locale": "en",
+          "lexicon": "english",
+          "position": 29,
+          "is_valid": true
+        },
+        {
+          "name": "Carolina Grey Squirrel",
+          "locale": "en",
+          "lexicon": "english",
+          "position": 30,
+          "is_valid": true
+        },
+        {
+          "name": "Amerikaanse Eekhorinkie",
+          "locale": "af",
+          "lexicon": "afrikaans",
+          "position": 31,
+          "is_valid": true
+        },
+        {
+          "name": "American Squirrel",
+          "locale": "en",
+          "lexicon": "english",
+          "position": 32,
+          "is_valid": true
+        },
+        {
+          "name": "Ανατολικός Γκρι Σκίουρος",
+          "locale": "el",
+          "lexicon": "greek",
+          "position": 33,
+          "is_valid": true
+        },
+        {
+          "name": "Griis iikhoarntsje",
+          "locale": "und",
+          "lexicon": "west-frisian",
+          "position": 33,
+          "is_valid": true
+        },
+        {
+          "name": "Boz Sincap",
+          "locale": "tr",
+          "lexicon": "turkish",
+          "position": 34,
+          "is_valid": true
+        },
+        {
+          "name": "Veverița cenușie",
+          "locale": "ro",
+          "lexicon": "romanian",
+          "position": 34,
+          "is_valid": true
+        },
+        {
+          "name": "Gråt egern",
+          "locale": "da",
+          "lexicon": "danish",
+          "position": 35,
+          "is_valid": true
+        },
+        {
+          "name": "hall orav",
+          "locale": "et",
+          "lexicon": "estonian",
+          "position": 35,
+          "is_valid": true
+        },
+        {
+          "name": "Amerikaanse Grijze Eekhoorn",
+          "locale": "nl",
+          "lexicon": "dutch",
+          "position": 36,
+          "is_valid": true
+        },
+        {
+          "name": "cat squirrel",
+          "locale": "en",
+          "lexicon": "english",
+          "position": 36,
+          "is_valid": true
+        },
+        {
+          "name": "Білка сіра",
+          "locale": "uk",
+          "lexicon": "ukrainian",
+          "position": 37,
+          "is_valid": true
+        },
+        {
+          "name": "Østlig Gråekorn",
+          "locale": "nb",
+          "lexicon": "norwegian",
+          "position": 38,
+          "is_valid": true
+        },
+        {
+          "name": "Østamerikansk Gråekorn",
+          "locale": "nb",
+          "lexicon": "norwegian",
+          "position": 39,
+          "is_valid": true
+        },
+        {
+          "name": "Gråekorn",
+          "locale": "nb",
+          "lexicon": "norwegian",
+          "position": 40,
+          "is_valid": true
+        },
+        {
+          "name": "keleti szürkemókus",
+          "locale": "hu",
+          "lexicon": "hungarian",
+          "position": 41,
+          "is_valid": true
+        },
+        {
+          "name": "Grauhörnchen",
+          "locale": "de",
+          "lexicon": "german",
+          "position": 42,
+          "is_valid": true
+        },
+        {
+          "name": "Östliches Grauhörnchen",
+          "locale": "de",
+          "lexicon": "german",
+          "position": 43,
+          "is_valid": true
+        },
+        {
+          "name": "ᏌᎶᎵ",
+          "locale": "und",
+          "lexicon": "cherokee",
+          "position": 44,
+          "is_valid": true
+        },
+        {
+          "name": "סנאי אפור",
+          "locale": "he",
+          "lexicon": "hebrew",
+          "position": 46,
+          "is_valid": true
+        },
+        {
+          "name": "กระรอกเทาแคโรไลนา",
+          "locale": "th",
+          "lexicon": "thai",
+          "position": 47,
+          "is_valid": true
+        },
+        {
+          "name": "сива веверица",
+          "locale": "sr",
+          "lexicon": "serbian",
+          "position": 48,
+          "is_valid": true
+        },
+        {
+          "name": "Gwiwer lwyd",
+          "locale": "und",
+          "lexicon": "welsh",
+          "position": 49,
+          "is_valid": true
+        },
+        {
+          "name": "Siva vjeverica",
+          "locale": "hr",
+          "lexicon": "croatian",
+          "position": 51,
+          "is_valid": true
+        },
+        {
+          "name": "سنجاب رمادي شرقي",
+          "locale": "ar",
+          "lexicon": "arabic",
+          "position": 52,
+          "is_valid": true
+        },
+        {
+          "name": "Pelēkā vāvere",
+          "locale": "lv",
+          "lexicon": "latvian",
+          "position": 53,
+          "is_valid": true
+        },
+        {
+          "name": "동부회색청서",
+          "locale": "ko",
+          "lexicon": "korean",
+          "position": 54,
+          "is_valid": true
+        },
+        {
+          "name": "동부회색다람쥐",
+          "locale": "ko",
+          "lexicon": "korean",
+          "position": 55,
+          "is_valid": true
+        },
+        {
+          "name": "Cindrogriza sciuro",
+          "locale": "eo",
+          "lexicon": "esperanto",
+          "position": 50,
+          "is_valid": false
+        }
+      ],
+      "taxon_changes_count": 0,
+      "current_synonymous_taxon_ids": null,
+      "ancestors": [
+        {
+          "id": 1,
+          "rank": "kingdom",
+          "name": "Animalia"
+        },
+        {
+          "id": 2,
+          "rank": "phylum",
+          "name": "Chordata"
+        },
+        {
+          "id": 355675,
+          "rank": "subphylum",
+          "name": "Vertebrata"
+        },
+        {
+          "id": 40151,
+          "rank": "class",
+          "name": "Mammalia"
+        },
+        {
+          "id": 848317,
+          "rank": "subclass",
+          "name": "Theria"
+        },
+        {
+          "id": 848320,
+          "rank": "infraclass",
+          "name": "Placentalia"
+        },
+        {
+          "id": 848323,
+          "rank": "superorder",
+          "name": "Euarchontoglires"
+        },
+        {
+          "id": 43698,
+          "rank": "order",
+          "name": "Rodentia"
+        },
+        {
+          "id": 129411,
+          "rank": "suborder",
+          "name": "Sciuromorpha"
+        },
+        {
+          "id": 45933,
+          "rank": "family",
+          "name": "Sciuridae"
+        },
+        {
+          "id": 332614,
+          "rank": "subfamily",
+          "name": "Sciurinae"
+        },
+        {
+          "id": 339575,
+          "rank": "tribe",
+          "name": "Sciurini"
+        },
+        {
+          "id": 45994,
+          "rank": "genus",
+          "name": "Sciurus"
+        },
+        {
+          "id": 1431493,
+          "rank": "subgenus",
+          "name": "Neosciurus"
+        }
+      ]
+    }
+  ]
+}

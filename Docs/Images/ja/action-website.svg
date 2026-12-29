@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="110" height="36" viewBox="0 0 153 50" role="img" aria-label="公式サイト" lang="ja">
+<path transform="translate(3.5 .5)" d="M20 0 H126 C136 0 139 0 142.4 3.6 S146 10 146 20 V29 C146 39 146 42 142.4 45.4 S136 49 126 49 H20 C10 49 7 49 3.6 45.4 S0 39 0 29 V20 C0 10 0 7 3.6 3.6 S10 0 20 0Z" fill="#f8fafc" stroke="#dfe3e8"/>
+<g transform="translate(22 15) scale(.83333)" stroke="#142336" fill="none" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><circle cx="12" cy="12" r="10" />
+  <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
+  <path d="M2 12h20" /></g>
+<text x="89.5" y="31" text-anchor="middle" fill="#142336" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans','Noto Sans CJK SC',sans-serif" font-size="16" font-weight="600">公式サイト</text>
+</svg>
