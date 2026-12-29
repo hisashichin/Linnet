@@ -1,0 +1,161 @@
+/* 英文和日文保留相同的滚动几何，分别处理标题宽度与文字换行。 */
+:root:lang(en) {--ff:Figtree,system-ui,sans-serif}
+:root:lang(ja) {--ff:Figtree,"Hiragino Sans","Noto Sans JP","Yu Gothic",sans-serif;line-break:strict}
+:lang(ja):is(h1,h2,h3,summary,.lead) {word-break:auto-phrase;line-height:1.4}
+:lang(en):is(h1,h2) {letter-spacing:-.042em}
+.bar a,.s3 button,.s3 .btn,.s1 .btn,.s9 .btn {white-space:nowrap}
+.s1 h1:lang(en) {font-size:clamp(34px,4.12vw,62px)}
+.s1 h1:lang(ja) {font-size:clamp(34px,4.05vw,60px)}
+.s1 .lead {max-width:min(67vw,820px);text-wrap:balance;line-height:1.52;font-size:clamp(15px,1.38vw,20px)}
+.s1 .lead:lang(ja) {font-size:clamp(15px,1.25vw,19px)}
+.s2 p {max-width:88%;font-size:clamp(17px,1.72vw,25px)}
+.s2 h2:lang(ja) {letter-spacing:-.025em;font-size:clamp(32px,3.35vw,50px)}
+.s2 h2:lang(en) {letter-spacing:-.03em}
+.s2 h2>span {white-space:nowrap}
+.s3 .say {font-size:clamp(14px,1.18vw,16px)}
+.s3 .out .same {line-height:1.65;text-wrap:balance}
+.s3 .bird-name:lang(en) {font-size:clamp(18px,1.99vw,28px)}
+.s3 .bird-name:lang(ja) {font-size:clamp(18px,1.86vw,26px)}
+.side h2:lang(en) {font-size:clamp(32px,min(3.16vw,5.65svh),46px)}
+.side h2:lang(ja) {line-height:1.24}
+.side li i {text-wrap:pretty}
+.s5 h2:lang(en) {max-width:6em;line-height:1.02;font-size:clamp(42px,5.1vw,76px);margin:12px 0}
+.s5 .first {max-width:320px}
+.s8 h2 {padding-right:25px}
+.s8 summary {gap:16px;line-height:1.5}
+#install h3 {line-height:1.35}
+.s8 p:lang(en),#install p:lang(en) {line-height:1.6}
+.s9 h2:lang(ja) {font-size:clamp(38px,4vw,58px)}
+footer .signature a {width:fit-content}
+footer nav {overflow-wrap:anywhere}
+.grid .demo {min-width:0;min-height:0}
+.calendar .monthbar strong:lang(en) {font-size:clamp(13px,1.16vw,17px)}
+.calendar figcaption strong:lang(en) {font-size:clamp(15px,1.47vw,21px);line-height:1.1}
+.choices button {padding:2px 4px;font-size:clamp(12px,1.03vw,14px);line-height:1.16;text-wrap:balance}
+.grid .identify {grid-template-columns:39% minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}
+.identify .choices {align-self:stretch;grid-template-rows:repeat(3,minmax(0,1fr))}
+.identify output {line-height:1.22;min-height:2.45em;text-wrap:pretty}
+.identify output button {margin-left:5px}
+.place {padding-inline:6px;text-wrap:balance}
+.grid article>p {line-height:1.4;text-wrap:pretty}
+.grid .c-ai h3,.grid .c-lr h3 {font-size:clamp(16px,1.5vw,22px)}
+.grid .rating output {line-height:1.35}
+.grid .flags button {font-size:13px;gap:3px}
+#credits h2 {padding-right:32px}
+#viewer .zoom {white-space:nowrap}
+.stack img {height:100%;object-fit:cover;transform:scale(1.039)}
+.dusk .win,.stack {box-shadow:none}
+.dusk .win {border-radius:0}
+.stack {background:transparent;box-shadow:0 16px 45px -16px #1c2c4e4d}
+
+@media(min-width:860px) {
+ .grid {grid-template-rows:clamp(390px,33vw,414px) 357px}
+ .grid article:nth-child(n+3)>p {min-height:2.8em;margin-bottom:13px}
+ .s3 .q:lang(en) {font-size:clamp(39px,4.6vw,72px)}
+ .s3 .q:lang(ja) {font-size:clamp(34px,4vw,62px)}
+ .s3 .say:lang(ja) {column-gap:13px}
+}
+@media(max-width:1150px) {
+ .bar {gap:19px}
+ .bar nav {gap:20px}
+ .grid .identify {padding:11px;gap:7px}
+ .place {padding-block:7px}
+ .grid .flags .lucide {width:15px}
+}
+@media(min-width:860px) and (max-width:1050px) {
+ .s1 .lead:lang(ja) {font-size:1.57vw}
+ .grid article>p {font-size:13px}
+ .grid .month {padding:11px 7px}
+ .grid .monthbar button {width:26px}
+ .grid article:nth-child(-n+2)>p {min-height:2.8em}
+ .grid .flags button:lang(en) {font-size:12px}
+ .grid .identify {grid-template-columns:36% 1fr}
+ .grid .identify output {font-size:12px}
+ .place:lang(en) {font-size:12px}
+ .s3 .opt {gap:7px}
+}
+@media(max-width:859.98px){
+ .bar,.bar nav {gap:12px;font-size:13px}
+ .bar .brand {font-size:19px;gap:5px}
+ .bar .get {padding:8px 11px}
+ .s1 .lead {font-size:clamp(13px,1.75vw,15px);max-width:61vw}
+ .s1 h1:lang(en),.s1 h1:lang(ja) {font-size:4.18vw}
+ .s1 .lead:lang(ja) {font-size:clamp(13px,1.6vw,15px)}
+ .s1 .btn {font-size:15px;padding-inline:15px}
+ .side b {font-size:clamp(13px,1.94vw,16px)}
+ .side ol {padding-bottom:54px}
+ .grid {grid-template-rows:396px 330px 326px}
+ .grid article>p {min-height:2.8em;margin-bottom:12px}
+ .s6>h2,.dusk h2 {font-size:5vw;padding-inline:3vw}
+ .s2 h2:lang(ja) {font-size:4.15vw}
+ .s2 p {font-size:2.12vw}
+ .s8 h2:lang(ja) {font-size:3.55vw}
+ .s5 h2:lang(en) {font-size:6vw}
+ .s5 .first {margin-top:17px}
+ .s5 .first h3 {padding-top:12px}
+ .s5 .first p {font-size:14px}
+ footer {grid-template-columns:1.45fr repeat(3,1fr)}
+}
+@media(max-width:735px) {
+ .bar nav {display:none}
+ .bar .languages {margin-left:auto}
+ .bar .get {margin-left:0}
+ .grid .monthbar button {width:20px}
+ .dates button {width:24px}
+ .side li span {top:46px}
+ .s8 summary {font-size:16px}
+ .s8 h2:lang(ja) {font-size:23px}
+}
+@media(max-width:559.98px) {
+ .s1 h1:lang(en),.s1 h1:lang(ja) {font-size:7.4vw;width:89vw}
+ .s1 h1 span {display:block}
+ .s1 .lead:lang(en),.s1 .lead:lang(ja) {font-size:14px;max-width:90vw;width:88vw}
+ .s1 .acts,.s9 .acts {gap:8px}
+ .s1 .btn,.s9 .btn {font-size:clamp(12px,3.5vw,15px);padding-inline:10px}
+ .s2 h2:lang(ja) {font-size:5.2vw}
+ .s2 h2:lang(en) {font-size:5.55vw}
+ .s2 p {font-size:3.6vw}
+ .s2 p:lang(ja) br {display:none}
+ .s3 .q {font-size:8.1vw}
+ .s3 .opt {gap:5px}
+ .s3 .nm {font-size:16px}
+ .s3 .say {font-size:13px;text-align:center}
+ .s3 .bird-name:lang(en),.s3 .bird-name:lang(ja) {font-size:16px}
+ .s3 .out .same {max-width:90%}
+ .side h2:lang(en) {font-size:7.3vw}
+ .side ol {display:grid;grid-template-columns:repeat(5,1fr);align-items:center}
+ .side li button {text-align:center}
+ .side b {font-size:clamp(11px,3vw,14px);padding-inline:2px;text-wrap:balance}
+ .side li span {top:56px}
+ #trip .side ol:lang(ja) {display:flex;justify-content:space-between;margin-inline:-3px}
+ #trip .side li:lang(ja) {flex:0 0 auto}
+ #trip .side b:lang(ja) {font-size:3.12vw}
+ .side li span:lang(ja) {top:50px}
+ .side li i:lang(ja) {text-wrap:balance}
+ .grid {grid-template-rows:auto}
+ .grid article {height:325px}
+ .grid .c-cal {height:clamp(590px,112vw,627px)}
+ .grid .c-map {height:calc(63vw + 130px)}
+ .grid .identify .sample-photo {max-height:100%;object-fit:cover}
+ .s8 h2:lang(ja) {font-size:27px}
+ .s9 h2:lang(ja) {font-size:6.5vw}
+ .s9 h2:lang(en) {font-size:7.8vw}
+ footer {grid-template-columns:repeat(3,1fr);gap:12px;font-size:13px}
+ #viewer .viewer-bar {gap:8px}
+ #viewer .zoom {font-size:13px;padding:0 10px}
+ #view-title {font-size:13px}
+}
+@media (min-width:560px) and (max-width:690px) {
+ .grid .calendar figure {flex:.94}
+ .grid .month {padding-inline:4px}
+}
+@media (max-width:559.98px) {
+ .s3 .say {font-size:12px}
+ .s3 .q:lang(ja) {font-size:7.8vw}
+ .s3 .nm:lang(en) {font-size:15px}
+ .s3 .out .btn {font-size:13px}
+ .s3 .out .acts {justify-content:center}
+}
+@media(max-width:690px){
+ .s5 h2:lang(en) {max-width:none;font-size:clamp(29px,8vw,40px);margin-inline:auto}
+}

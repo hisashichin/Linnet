@@ -1,0 +1,293 @@
+<!doctype html><html lang="en"><head>
+<meta charset="utf-8">
+<link rel="canonical" href="https://hisashichin.github.io/Linnet/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Linnet">
+<meta property="og:url" content="https://hisashichin.github.io/Linnet/">
+<meta property="og:locale" content="en_US">
+<meta property="og:title" content="Linnet — Your birding life list in photos">
+<meta property="og:description" content="Identify birds on your Mac, match photos to your eBird checklists and revisit the day you first saw each species.">
+<meta property="og:image" content="https://hisashichin.github.io/Linnet/a/brand/linnet-home-osprey-en.jpg">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="The Linnet icon and Mac app home screen showing an Osprey in flight and recent additions to the life list.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Linnet — Your birding life list in photos">
+<meta name="twitter:description" content="Identify birds on your Mac, match photos to your eBird checklists and revisit the day you first saw each species.">
+<meta name="twitter:image" content="https://hisashichin.github.io/Linnet/a/brand/linnet-home-osprey-en.jpg">
+<meta name="twitter:image:alt" content="The Linnet icon and Mac app home screen showing an Osprey in flight and recent additions to the life list.">
+<script>
+// 根页为英文。只在这里根据用户偏好分流，带语言路径的页面始终使用指定语言。
+(() => {
+  const url = new URL(location.href);
+  if (url.protocol === 'file:') return;
+  const explicit = url.searchParams.get('lang');
+  if (explicit === 'en' || explicit === 'zh') {
+    url.searchParams.delete('lang');
+    if (explicit === 'en') {
+      history.replaceState(history.state, '', url);
+      return;
+    }
+  }
+  const supported = ['zh', 'ja', 'en'];
+  let saved;
+  try { saved = localStorage.getItem('linnet.language'); } catch {}
+  const preferred = (navigator.languages?.length ? navigator.languages : [navigator.language])
+    .map(tag => tag.toLowerCase().split('-')[0]).find(lang => supported.includes(lang));
+  const lang = explicit === 'zh' ? 'zh' : supported.includes(saved) ? saved : preferred || 'en';
+  if (lang === 'en') return;
+  const target = new URL(lang === 'zh' ? 'zh-CN/' : 'ja/', url);
+  target.search = url.search;
+  target.hash = url.hash;
+  location.replace(target.href);
+})();
+</script>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Linnet</title>
+<meta name="apple-mobile-web-app-title" content="Linnet">
+<link rel="stylesheet" href="base.css?v=5c0d84df">
+<link rel="stylesheet" href="page.css?v=4b5713df">
+<meta name="description" content="Build a life list from photos, eBird checklists or both. Identify birds, sort bursts and revisit outings on your Mac.">
+<link rel="icon" href="a/brand/icon.webp">
+<link rel="apple-touch-icon" sizes="180x180" href="a/brand/apple-touch-icon.png">
+<link rel="preload" href="a/brand/Figtree.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="quiz.css?v=67efb5ad">
+<link rel="stylesheet" href="motion.css?v=acb7decc">
+<link rel="stylesheet" href="interactions.css?v=f7729a50">
+<link rel="stylesheet" href="languages.css?v=aa3d8933">
+</head>
+<body>
+<svg aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden" xmlns="http://www.w3.org/2000/svg">
+<!-- Lucide · https://github.com/lucide-icons/lucide · a/brand/Lucide-LICENSE.txt -->
+<symbol id="lucide-maximize" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3" /><path d="M21 8V5a2 2 0 0 0-2-2h-3" /><path d="M3 16v3a2 2 0 0 0 2 2h3" /><path d="M16 21h3a2 2 0 0 0 2-2v-3" /></symbol><symbol id="lucide-minimize" viewBox="0 0 24 24"><path d="M8 3v3a2 2 0 0 1-2 2H3" /><path d="M21 8h-3a2 2 0 0 1-2-2V3" /><path d="M3 16h3a2 2 0 0 1 2 2v3" /><path d="M16 21v-3a2 2 0 0 1 2-2h3" /></symbol>
+<symbol id="lucide-calendar-days" viewBox="0 0 24 24"><path d="M8 2v3" />
+  <path d="M16 2v3" />
+  <rect x="3" y="3" width="18" height="18" rx="2" />
+  <path d="M3 9h18" />
+  <path d="M8 13h.01" />
+  <path d="M12 13h.01" />
+  <path d="M16 13h.01" />
+  <path d="M8 17h.01" />
+  <path d="M12 17h.01" />
+  <path d="M16 17h.01" /></symbol>
+<symbol id="lucide-map-pin" viewBox="0 0 24 24"><path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0" />
+  <circle cx="12" cy="10" r="3" /></symbol>
+<symbol id="lucide-chart-no-axes-combined" viewBox="0 0 24 24"><path d="M12 16v5" />
+  <path d="M16 14.639V21" />
+  <path d="M20 10.656V21" />
+  <path d="m22 3-8.646 8.646a.5.5 0 0 1-.708 0L9.354 8.354a.5.5 0 0 0-.707 0L2 15" />
+  <path d="M4 18.463V21" />
+  <path d="M8 14.656V21" /></symbol>
+<symbol id="lucide-star" viewBox="0 0 24 24"><path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.12 2.12 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.12 2.12 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.12 2.12 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.12 2.12 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.12 2.12 0 0 0 1.597-1.16z" /></symbol>
+<symbol id="lucide-bird" viewBox="0 0 24 24"><path d="M16 7h.01" />
+  <path d="M3.4 18H12a8 8 0 0 0 8-8V7a4 4 0 0 0-7.28-2.3L2 20" />
+  <path d="m20 7 2 .5-2 .5" />
+  <path d="M10 18v3" />
+  <path d="M14 17.75V21" />
+  <path d="M7 18a6 6 0 0 0 3.84-10.61" /></symbol>
+<symbol id="lucide-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" /></symbol>
+<symbol id="lucide-x" viewBox="0 0 24 24"><path d="M18 6 6 18" />
+  <path d="m6 6 12 12" /></symbol>
+<symbol id="lucide-chevron-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6" /></symbol>
+<symbol id="lucide-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6" /></symbol>
+<symbol id="lucide-languages" viewBox="0 0 24 24">
+<path d="m5 8 6 6" />
+  <path d="m4 14 6-6 2-3" />
+  <path d="M2 5h12" />
+  <path d="M7 2h1" />
+  <path d="m22 22-5-10-5 10" />
+  <path d="M14 18h6" />
+</symbol>
+<symbol id="lucide-rotate-ccw" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+  <path d="M3 3v5h5" /></symbol>
+</svg>
+<main>
+<section class="s1" id="top">
+<header class="bar"><a class="brand" href="#top"><img src="a/brand/icon.webp" alt="">Linnet</a>
+<nav><a href="#quiz">Bird ID</a><a href="#trip">Outings</a><a href="#more">Features</a><a href="#install">Install</a><a href="#faq">FAQ</a></nav><details class="languages">
+<summary aria-label="Choose a language" title="Choose a language"><svg aria-hidden="true" class="lucide"><use href="#lucide-languages"/></svg></summary>
+<div class="sq"><a href="zh-CN/" hreflang="zh-CN" lang="zh-CN">简体中文</a><a lang="ja" href="ja/" hreflang="ja">日本語</a><a lang="en" href="#top" aria-current="page">English</a></div>
+</details><a class="get sq" href="#get">Download</a></header>
+<h1>Your life list, <span>in your own photos.</span></h1><p class="lead">Identify birds, pick your best shots and keep track of every outing on your Mac.</p><div class="acts"><a class="btn main sq" href="#get">Get Linnet</a><button class="btn soft sq" data-film><span class="pl"></span>Watch the film</button></div><p class="facts">macOS 26+<i></i><span data-release="version">Latest release</span></p>
+<div class="fly" aria-hidden="true"></div>
+<div class="atlas">
+  <img class="win" src="a/s/atlas-en.webp" alt="Birding life list" fetchpriority="high" width="2560" height="1680">
+
+</div></section>
+
+<section class="s2">
+<h2 aria-label="One morning. One checklist. Hundreds of photos."><span>One morning. One<span class="pile" aria-hidden="true"><i class="sheet"><b></b><b></b><b></b></i></span>checklist.</span>
+<span>Hundreds of<span class="pile"><img src="a/pintail.webp" alt=""><img src="a/dunlin.webp" alt=""><img src="a/kingfisher-a.webp" alt=""></span>photos.</span></h2>
+<p>Linnet uses capture times to match photos to your eBird checklists.<br>Your life list includes birds you saw but didn’t photograph, too.</p></section>
+
+<section class="s3" id="quiz" aria-labelledby="q">
+  <div class="pic" role="img" aria-label="A small, grey-headed bird with a red breast perched on a twig"></div>
+  <div class="fill shade"></div>
+  <h2 class="q" id="q">What’s that bird?</h2>
+  <div class="card glass sq">
+    <div class="in9" role="group" aria-labelledby="q"></div>
+
+  </div>
+
+  <svg class="spot" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="47" pathLength="1"/></svg>
+  <div class="fill halo"></div>
+  <div class="say"><p aria-live="polite">Pick a bird or press 1, 2 or 3.</p><button data-skip>Show answer</button></div>
+  <div class="out">
+    <div class="name-card glass sq">
+      <p class="bird-name in" style="--i:0">Eurasian Linnet <i lang="la">Linaria cannabina</i></p>
+      <div class="word" lang="en" aria-label="Linnet"></div>
+    </div>
+    <p class="same in" style="--i:1">This little finch lent us its name.</p>
+    <div class="acts in" style="--i:2"><a class="btn soft sq" href="#trip">Explore an outing <span aria-hidden="true">↓</span></a><button class="again" hidden>Try again</button></div>
+  </div>
+
+</section>
+
+<section class="s4" id="trip" aria-labelledby="trip-title">
+  <div class="pin"><div class="trip-layout">
+  <div class="side">
+    <h2 id="trip-title">From the field <br>to your list.</h2>
+    <ol>
+      <li class="on"><button aria-current="step"><b>Start an<br class="mobile-break"> outing</b><span>Import an eBird checklist or start with photos alone.</span></button></li>
+      <li><button><b>Match<br class="mobile-break"> photos</b><span>Linnet matches photos to checklists by capture time.</span></button></li>
+      <li><button><b>Bird ID</b><span>Country or regional lists help rank suggestions when available. You confirm the ID.</span></button></li>
+      <li><button><b>Pick<br class="mobile-break"> keepers</b><span>Step through a burst. Give a star to the frame where the bird turns your way.</span></button></li>
+      <li><button><b>Life list</b><span>Revisit every sighting of a species from the first onwards, with photos when you have them.</span></button></li>
+    </ol>
+  </div>
+  <button class="stack" aria-label="Enlarge the current outing screen">
+    <img class="on" src="intl/assets/screens/en/calendar-showcase.webp" alt="Your checklist">
+    <img src="intl/assets/screens/en/outing-showcase.webp" alt="Match photos">
+    <img src="intl/assets/screens/en/identify-showcase.webp" alt="Bird ID">
+    <img src="intl/assets/screens/en/select-showcase.webp" alt="Pick keepers">
+    <img src="intl/assets/screens/en/bird-showcase.webp" alt="Life list">
+  </button>
+  </div></div>
+</section>
+
+<section class="s5" id="record">
+  <img src="a/kingfisher-warm.webp" alt="A Common Kingfisher perched on a bare branch">
+  <div class="memory">
+    <span>Life list · #57</span><h2>Common Kingfisher</h2>
+    <p lang="la">Alcedo atthis</p>
+    <section class="first"><h3>First sighting</h3>
+      <p>5 December 2026 · 8:41 am<br>Moonview Wetland Park, Aozora</p>
+      <button class="visit">View outing ↓</button>
+    </section>
+  </div>
+</section>
+
+<section class="s6" id="more">
+<h2>Remember that bird by the water?</h2>
+<div class="grid">
+  <article class="c-cal"><h3><svg aria-hidden="true" class="lucide"><use href="#lucide-calendar-days"/></svg>Calendar</h3><p>Pick a highlighted date to see the birds you photographed.</p>
+    <div class="calendar demo">
+      <div class="month">
+        <div class="monthbar"><button aria-label="Previous month"><svg aria-hidden="true" class="lucide"><use href="#lucide-chevron-left"/></svg></button><strong></strong><button aria-label="Next month"><svg aria-hidden="true" class="lucide"><use href="#lucide-chevron-right"/></svg></button></div>
+        <div class="dates"></div>
+      </div>
+      <figure aria-live="polite">
+        <img class="sample-photo" alt="Common Kingfisher" src="a/kingfisher-a.webp">
+        <figcaption><small><span class="date"></span> · <span class="species"></span></small><strong></strong></figcaption>
+        <span class="badges"></span>
+        <button class="next-bird" aria-label="Next photo from this outing"><svg class="lucide" aria-hidden="true"><use href="#lucide-chevron-right"/></svg></button>
+      </figure>
+    </div>
+  </article>
+  <article class="c-map"><h3><svg aria-hidden="true" class="lucide"><use href="#lucide-map-pin"/></svg>Places</h3><p>Pick a pin to revisit an outing.</p>
+    <div class="map demo">
+      <svg viewBox="0 0 320 220" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        <rect width="320" height="220" fill="#e6efdf"/>
+        <path fill="#b8ddb3" d="M0 0H128L70 80 30 72 0 115ZM134 220L154 133 246 78 279 220Z"/>
+        <path stroke="white" fill="none" stroke-width="5" d="M0 90L95 127 244 0M-25 153L123 180 320 30M150 0L92 100 96 234M31 0L165 135 320 176"/>
+        <path stroke="#f5d194" fill="none" stroke-width="5" d="M0 24Q54 49 66 95T210 186"/>
+        <path fill="#97c9ee" d="M273 0Q312 43 259 83T254 145L160 220H320V0Z"/>
+        <path stroke="#97c9ee" fill="none" stroke-width="14" d="M0 175C55 182 58 113 115 147S196 175 276 81"/>
+        <path stroke="#fff" fill="none" stroke-width="6" d="M0 211L238 31"/>
+      </svg>
+      <div class="pins"></div><div class="place"></div>
+    </div>
+  </article>
+  <article class="c-sta"><h3><svg aria-hidden="true" class="lucide"><use href="#lucide-chart-no-axes-combined"/></svg>Statistics</h3><p>Track your species count over time. Select a point for a first sighting. See separate stats by year, region or family in Linnet.</p>
+    <div class="chart demo"><strong aria-live="polite"></strong>
+      <div class="plot"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M0 95H8V86H29V67H50V54H71V35H92V10H100"/></svg></div>
+      <div class="scale"><span>Nov</span><span>Dec</span></div>
+    </div>
+  </article>
+  <article class="c-lr"><h3><svg aria-hidden="true" class="lucide"><use href="#lucide-star"/></svg>RAW ratings &amp; flags</h3><p>Lightroom reads the .xmp with the same base name. Originals stay intact. Marks on JPEGs and HEIFs straight from a camera or phone stay in Linnet.</p>
+    <div class="rating demo"><div class="flags"><button><svg aria-hidden="true" class="lucide"><use href="#lucide-check"/></svg>Pick</button><button><svg aria-hidden="true" class="lucide"><use href="#lucide-x"/></svg>Reject</button></div>
+      <div class="stars" role="group" aria-label="Star rating"></div><output></output>
+    </div>
+  </article>
+  <article class="c-ai"><h3><svg aria-hidden="true" class="lucide"><use href="#lucide-bird"/></svg>Bird ID on Mac</h3><p>Linnet suggests a few birds. Which one fits?</p>
+    <div class="identify demo"><img class="sample-photo" alt="Common Kingfisher" src="a/kingfisher-a.webp">
+      <div class="choices"><button>Common Kingfisher</button><button>Black-capped Kingfisher</button><button>Black-crowned Night Heron</button></div>
+      <output></output>
+    </div>
+  </article>
+</div>
+<p class="sample">Try the sample photos and suggested IDs. Your choices stay on this page.</p>
+</section>
+
+<section class="s7" id="compare">
+  <div class="dusk">
+    <div class="half day"><h2>One last look before lights out.</h2><img class="win" src="intl/assets/screens/en/home-light-showcase.webp" alt="Linnet in Light Mode"></div>
+    <div class="half night"><h2 aria-hidden="true">One last look before lights out.</h2><img class="win" src="intl/assets/screens/en/home-dark-showcase.webp" alt="Linnet in Dark Mode"></div>
+  </div>
+</section>
+
+<section id="install">
+  <h2>Getting started on Mac</h2>
+  <ol>
+    <li><h3>Install Linnet</h3><p>Open the <a href="#get">downloaded DMG</a>, drag Linnet to Applications, then open it from there.</p></li>
+    <li><h3>If macOS blocks launch</h3><p>Linnet isn’t notarised by Apple. If macOS can’t verify it, check the source before proceeding. Stop if you see a damage or malware warning.</p></li>
+    <li><h3>If macOS can’t verify Linnet</h3><p>Proceed only if the DMG came from Linnet’s official GitHub Releases and you trust this version. In System Settings › Privacy &amp; Security, find Linnet under Security, click Open Anyway and confirm.</p></li>
+  </ol>
+  <p>Set up your library and start with photos or an eBird checklist. <a href="https://github.com/hisashichin/Linnet/blob/main/README.md#install">Full installation guide ↗</a></p>
+</section>
+
+<section class="s8" id="faq">
+<h2>FAQ</h2><div>
+<details open><summary>Do I need an eBird account?</summary><p>No. Start an outing from your photos and confirm the birds you recognise. They’ll go on your life list. If you use eBird, Linnet can also match photos to your checklists by capture time and show you what you recorded that day.</p></details>
+<details><summary>Do I need Lightroom?</summary><p>No. Linnet reads JPEG, TIFF, PNG, JPEG XL, AVIF and HEIC exports from any editor. For RAW files, Linnet saves ratings and flags in an .xmp file alongside the original. Both files share a base name, and the original stays intact. Lightroom reads those marks. This was tested with Lightroom 9.6, but not with Lightroom Classic or Capture One. Ratings and flags for JPEG and HEIF photos straight from a camera or phone stay in Linnet.</p></details>
+<details><summary>Will Linnet run on my Mac?</summary><p>Linnet requires macOS 26 or later. The universal installer includes builds for Apple silicon and Intel Macs. Tested on one Mac with Apple silicon running macOS 27.2. Intel Macs and macOS 26 haven’t been tested.</p></details>
+<details><summary>Which camera formats can I use?</summary><p>Linnet looks for these RAW extensions: NEF, NRW, RAF, CR2, CR3, CRW, ARW, SRF, SR2, ORF, RW2, DNG, PEF, 3FR, FFF, RWL, IIQ, SRW, ERF, MOS. Decoding also depends on macOS support for your camera model. You can also use unedited JPEG and HEIF photos straight from a camera or phone.</p></details>
+<details><summary>Why can’t macOS verify Linnet?</summary><p>Linnet hasn’t been notarised by Apple. See the <a href="#install">first launch instructions</a> before deciding whether to proceed. You can also <a href="https://github.com/hisashichin/Linnet/blob/main/Docs/BUILDING.md">build Linnet from source</a>.</p></details>
+<details><summary>Does Linnet upload or change my photos?</summary><p>Your photos stay on your Mac, where bird identification also takes place. Linnet leaves the files intact. Choosing Move changes their location. Bird names, regional lists, conservation status, Apple Maps and update checks may use the internet.</p></details>
+<details><summary>How do I move my library to another Mac?</summary><p>In Settings › Library, create a full backup and restore it on your new Mac. The backup covers the library only. Copy your originals and exports separately, then select their folders in Settings.</p></details>
+<details><summary>Where can I see my year in birds?</summary><p>From 1 December to 31 January, open Home to revisit the places you went and the birds you saw, with a photo for each month. You can save each page as an image.</p><img src="intl/assets/screens/en/review-light.webp" alt="A year in birds, presented as a set of stamps" loading="lazy"></details></div></section>
+
+<section class="s9 dark" id="get"><div class="fill land"><div class="lpic"></div></div><div class="fill glow"></div><img class="ic" src="a/brand/icon.webp" alt="">
+<h2>What will you spot next?</h2><div class="acts"><a class="btn main sq" data-download href="https://github.com/hisashichin/Linnet/releases/latest">Download for Mac ↓</a><a class="btn soft sq" href="#install">How to install ↑</a></div>
+<p class="facts"><a href="https://github.com/hisashichin/Linnet/releases/latest" data-tag>Linnet <span data-release="version">Latest release</span></a><i></i>macOS 26+ · Universal<i></i><span data-release="size">DMG</span></p></section>
+
+</main>
+<footer><div class="signature"><a class="brand" href="#top"><img src="a/brand/icon.webp" alt="">Linnet</a><a class="author" lang="en" href="https://github.com/hisashichin">Designed by Hisashi</a></div>
+<nav><a href="#quiz">Bird ID</a><a href="#trip">Outings</a><a href="#more">Features</a><a href="#install">Install</a><a href="#faq">FAQ</a></nav>
+<nav><a href="https://github.com/hisashichin/Linnet">GitHub</a><a href="https://github.com/hisashichin/Linnet/issues/new/choose">Report an issue</a><a href="https://github.com/hisashichin/Linnet/blob/main/CHANGELOG.md">What’s new</a></nav>
+<nav><button data-credits>Photo credits</button><a href="https://github.com/hisashichin/Linnet/blob/main/README.md">Licences</a></nav><p>Linnet’s code is licensed under GPL-3.0-or-later. The app icon is excluded. BirdTrace is licensed under CC BY-NC 4.0. eBird names and taxonomy are subject to eBird’s non-commercial terms. The eBird Observation Dataset obtained via GBIF is licensed under CC BY 4.0.</p></footer>
+
+<dialog id="credits" class="sq" aria-labelledby="byline">
+  <button class="x" aria-label="Close">×</button>
+  <h2 id="byline">Photo credits</h2>
+  <p>Eurasian Linnet photographed by <a href="https://unsplash.com/photos/fk1-9yNd120">Amee Fairbank-Brown</a>. Cropped and layered under the <a href="https://unsplash.com/license">Unsplash Licence</a>.</p>
+  <p>The sightings and locations are fictional. Sample photos come from Wikimedia Commons. <a href="https://github.com/hisashichin/Linnet/blob/main/Docs/SCREENSHOTS.md">Photographers and originals</a></p>
+  <p>Icons by <a href="https://lucide.dev">Lucide</a> · <a href="a/brand/Lucide-LICENSE.txt">Icon licence</a>.</p>
+  <p>Typeface <a href="https://github.com/erikdkennedy/figtree">Figtree</a> · <a href="a/brand/OFL.txt">SIL OFL 1.1</a>.</p>
+</dialog>
+<dialog id="viewer" aria-labelledby="view-title">
+  <div class="viewer-bar">
+    <strong id="view-title" tabindex="-1" autofocus aria-live="polite"></strong>
+    <button class="zoom" aria-label="Zoom in" title="Zoom in"><svg class="lucide" aria-hidden="true"><use href="#lucide-maximize"/></svg></button>
+    <button class="x" aria-label="Close"><svg class="lucide" aria-hidden="true"><use href="#lucide-x"/></svg></button>
+  </div>
+  <div class="pan"><div class="view-frame"><img alt=""></div></div>
+  <div class="viewer-foot"><button aria-label="Previous image"><svg aria-hidden="true" class="lucide"><use href="#lucide-chevron-left"/></svg></button><span></span><button aria-label="Next image"><svg aria-hidden="true" class="lucide"><use href="#lucide-chevron-right"/></svg></button></div>
+</dialog>
+<script defer src="release.js"></script>
+<script src="locales.js?v=dd970684"></script>
+<script src="base.js?v=e1db3fc3"></script>
+<script src="quiz.js?v=09fa0325"></script>
+<script src="page.js?v=26115424"></script>
+<script src="examples.js?v=9596ef10"></script>
+</body></html>

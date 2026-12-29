@@ -1,0 +1,347 @@
+/* 导航与图鉴 */
+.bar {gap:clamp(16px,2.1vw,32px)}
+.bar nav {gap:clamp(14px,2vw,30px)}
+.bar nav a:hover {color:var(--blue);opacity:1}
+.languages {position:relative}
+.languages summary {list-style:none;display:grid;place-items:center;width:34px;height:35px;cursor:pointer;border-radius:50%}
+.languages summary::-webkit-details-marker,summary::-webkit-details-marker {display:none}
+.languages[open] summary,.languages summary:hover {background:#ffffffa8}
+.languages div {position:absolute;right:-10px;top:43px;min-width:145px;background:#fffffff5;box-shadow:0 10px 35px #1b354123,inset 0 0 0 1px #2533440d;padding:6px;border-radius:20px}
+.languages a {display:flex;text-align:left;padding:9px 14px;justify-content:space-between;border-radius:12px}
+.languages a:hover {background:#eef3fa}
+.languages [aria-current]::after {content:"✓";color:var(--blue)}
+.slots {clip-path:inset(0 0 calc(100% * 16 / 1680))}
+.atlas .slots span {background:url(a/s/feather-slot.png) center / cover no-repeat}
+.fly span {position:absolute;background-image:url(a/s/species-light.webp);background-repeat:no-repeat;border-radius:10%}
+.s2 {display:flex;flex-direction:column;justify-content:center;gap:clamp(24px,3vw,46px)}
+.s2 h2 {display:grid;gap:.62em;letter-spacing:.005em;line-height:1.28}
+.s2 p {font-size:clamp(17px,2.04vw,30px);color:#65788f;line-height:1.67;font-weight:530;text-wrap:balance}
+.pile {margin-inline:.48em;top:-.09em}
+.pile img,.sheet {width:1.22em;height:1.22em}
+.pile img+img {margin-left:-.15em}
+.pile img:nth-child(2) {z-index:1;margin-top:-.05em}
+.pile img:first-child {object-position:35% 50%}
+.pile img:last-child {object-position:70% 50%}
+@media(prefers-reduced-motion:no-preference){.s2.seen p {animation:focus-in .82s .2s var(--ease) backwards}}
+/* 题目、选项和答案对齐同一条轴线。 */
+.s3 .in9 {padding:10px}
+.s3 .opt {padding:0 16px;gap:14px}
+.s3 .card {--a:.48}
+.s3 .out {gap:20px}
+.s3 .again {position:static;translate:none;padding:0 10px}
+.s3.named .again {opacity:1}
+.bird-name {display:flex;align-items:baseline;justify-content:space-between;gap:10px;font-size:clamp(21px,2vw,29px);font-weight:600}
+.bird-name i {font-size:.7em;font-weight:450;color:#38462a}
+.s3 .same {margin:4px 0 5px}
+.s3 .word {letter-spacing:-.045em}
+.s3 .card .la9 {white-space:nowrap}
+@media(min-width:860px){
+  .s3 .q,.s3 .card,.s3 .say,.s3 .out {left:50%}
+  .s3 .q {top:calc(50% - 213px);font-size:clamp(42px,5vw,77px)}
+  .s3 .card {width:clamp(370px,36vw,492px);top:calc(50% - 101px)}
+  .s3 .say {top:calc(50% + 168px)}
+  .s3 .pic.cut {display:none}
+}
+.s5 .memory {bottom:14%;width:38%}
+.s5 .memory>p {font-style:italic;font-size:clamp(17px,1.8vw,26px);margin-top:6px;color:#655230}
+.first {margin-top:25px;max-width:295px;border-top:1px solid #573a1a47}
+.first h3 {padding:15px 0 10px;font-size:clamp(16px,1.4vw,21px);font-weight:600}
+.first p {line-height:1.65;font-size:16px}
+.visit {font-size:15px;margin-top:18px;padding:11px 16px;border-radius:16px;background:#fff9;box-shadow:0 2px 6px #5b421215}
+.visit:hover {background:white}
+
+/* 可操作的功能片段 */
+.grid {grid-template-rows:clamp(365px,33vw,414px) 323px}
+.grid article {padding:clamp(16px,1.8vw,27px);display:flex;flex-direction:column}
+.grid article h3 {padding:0}
+.grid article>p {margin:6px 0 19px}
+.grid .demo {position:relative;flex:1;background:white;box-shadow:0 4px 18px #26364b0b,0 0 0 1px #1a253808;border-radius:18px;overflow:hidden}
+.grid button {text-align:center;transition:background .22s,color .2s,scale .25s var(--ease)}
+.grid button:hover:not(:disabled) {scale:1.07}
+.grid button:focus-visible {outline-offset:-1px}
+.grid [aria-pressed=true] {color:#175cce}
+.calendar {display:flex;align-items:stretch}
+.month {flex:1.07;padding:13px 15px;display:flex;flex-direction:column}
+.monthbar {display:flex;align-items:center;justify-content:space-between;font-size:clamp(14px,1.24vw,17px)}
+.monthbar button {font-size:23px;width:32px;color:var(--blue);border-radius:12px}
+.monthbar button:disabled {opacity:.25;cursor:default}
+.dates {display:grid;flex:1;grid-template-columns:repeat(7,1fr);grid-auto-rows:1fr;align-items:center;justify-items:center;margin-top:4px;font-size:clamp(13px,1.14vw,16px);color:#a5acb6;font-variant-numeric:tabular-nums}
+.dates small {font-weight:550;color:#586373}
+.dates button {width:31px;height:31px;font-weight:670;position:relative;border-radius:50%;color:var(--blue);background:#e9f2ff;padding-bottom:3px}
+.dates button::after {position:absolute;bottom:3px;left:calc(50% - 1.5px);content:'';width:3px;height:3px;border-radius:50%;background:currentColor}
+.dates button[aria-pressed=true] {background:#2776ec;color:white}
+.calendar figure {flex:1;position:relative;overflow:hidden;margin:10px 10px 10px 0;border-radius:13px}
+.calendar .sample-photo,.map>svg {width:100%;height:100%;position:absolute;inset:0;object-fit:cover}
+.calendar figcaption {position:absolute;inset:auto 0 0;padding:56px 6% 7%;background:linear-gradient(transparent,#091629bd);color:white;text-align:left}
+.calendar figcaption strong,.calendar figcaption small {display:block}
+.calendar figcaption strong {font-size:clamp(17px,1.7vw,23px);margin-top:5px}
+.calendar figcaption small {font-size:clamp(12px,1vw,14px);font-weight:530}
+.pins {position:absolute;inset:0 0 21%}
+.pins button {position:absolute;translate:-50% -74%;width:38px;height:42px;color:#567490;filter:drop-shadow(0 3px 3px #132c4c40)}
+.pins button[aria-pressed=true] {color:#1f6bf0;scale:1.16}
+.pins button:hover:not(:disabled) {scale:1.23}
+.place {position:absolute;bottom:11px;left:10px;right:10px;background:#ffffffeb;padding:12px 3px;text-align:center;border-radius:12px;font-weight:550;font-size:clamp(13px,1.12vw,16px)}
+.grid .chart,.grid .rating,.grid .identify {display:flex;flex-direction:column;justify-content:space-evenly;padding:12px 6.2%;gap:7px}
+.chart strong {font-weight:600;font-size:clamp(14px,1.16vw,17px)}
+.chart small {display:block;color:#657486;margin-top:3px;font-weight:450}
+.plot {position:relative;height:49%;margin:2px 4px;background:repeating-linear-gradient(to bottom,#e6edf4 0 1px,transparent 1px 33.33%)}
+.plot svg {width:100%;height:100%;fill:none;stroke:#3a82f3}
+.plot path {vector-effect:non-scaling-stroke;stroke-width:2}
+.plot button {position:absolute;width:34px;height:34px;translate:-50% -50%;display:grid;place-items:center;border-radius:50%}
+.plot button::before {content:'';display:block;width:9px;height:9px;background:white;border-radius:50%;border:2px solid #3782f1}
+.plot button[aria-pressed=true]::before {box-shadow:0 0 0 5px #3580fc26;background:#2475ef;border-color:white}
+.scale,.flags,.stars {display:flex;align-items:center;justify-content:space-between}
+.scale,.demo output {font-size:13px;color:#53647d}
+.flags,.stars {border-radius:12px;gap:6px}
+.flags button {flex:1;font-size:14px;border-radius:10px;padding:9px 0;background:#f2f4f7}
+.flags button[aria-pressed=true] {background:#e0ecff}
+.flags button:last-child[aria-pressed=true] {color:#ab3934;background:#ffefec}
+.stars {background:#fff3dd;padding:4px 6px;gap:0}
+.stars button {flex:1;color:#dfd1bd;font-size:clamp(22px,2.4vw,32px);line-height:1.45}
+.stars .filled,.stars button:hover {color:#db8b16}
+.rating output {text-align:center;font-variant-numeric:tabular-nums}
+.grid .identify {display:grid;grid-template-columns:42% 1fr;grid-template-rows:1fr auto;gap:11px;padding:16px}
+.identify .sample-photo {height:auto;width:100%;aspect-ratio:1;align-self:center;border-radius:11px}
+.choices {display:grid;gap:4px}
+.choices button {background:#f2f5fa;border-radius:9px;font-size:14px}
+.choices button[aria-pressed=true] {background:#deebff}
+.identify output {grid-column:1/-1;min-height:20px}
+.identify output button {float:right;color:#1260cc}
+.sample {font-size:14px;line-height:1.65;color:var(--sub);margin:26px auto 0;width:90%}
+
+/* 向下滚动，夜色自左侧扫过。 */
+section.s7 {overflow:visible;height:213svh;position:relative}
+.dusk {height:100svh;position:sticky;top:0;overflow:clip}
+.dusk .half {display:flex;flex-direction:column;justify-content:center;align-items:center;gap:min(6svh,60px)}
+.dusk h2 {font-size:clamp(28px,min(4.1vw,6.1svh),52px);padding:0}
+.dusk img.win {position:static;width:min(89vw,112svh,1100px);height:auto}
+.night {mask-image:linear-gradient(100deg,#000 49.45%,transparent 50.55%);mask-size:240% 100%;mask-position:calc(100% - var(--progress,0)*100%) 0}
+.night .win {box-shadow:0 20px 80px -24px #000c}
+#install {width:var(--wide);margin:auto;padding:clamp(70px,8vw,112px) 0 72px;border-bottom:1px solid var(--line)}
+#install h2 {font-size:clamp(32px,3.5vw,50px)}
+#install ol {counter-reset:step;display:grid;list-style:none;grid-template-columns:1fr 1.1fr 1.45fr;gap:5%;padding:0;margin:48px 0 32px}
+#install li::before {counter-increment:step;content:counter(step);background:#e9f1ff;color:#175ece;display:grid;place-items:center;font-weight:600;width:38px;height:38px;border-radius:50%;margin-bottom:19px}
+#install h3 {font-size:clamp(19px,1.8vw,23px);margin-bottom:10px}
+#install p {line-height:1.8;color:var(--sub);font-size:16px}
+#install a,.s8 a {color:#1263cf}
+#install a:hover,.s8 a:hover,.s9 .facts a:hover {text-decoration:underline}
+.s8 details img {width:100%;margin-bottom:18px}
+
+@media (max-width:1020px) {
+ .grid .identify {padding:12px;gap:7px}
+ .grid article h3 {font-size:17px}
+ .grid article>p {font-size:13px}
+ .month {padding:12px 8px}
+ .calendar figure {flex:.9}
+ .s3 .opt {gap:9px;padding-inline:10px}
+ .s3 .card .pc {font-size:13px}
+}
+@media(max-width:859.98px) {
+ .grid {grid-template-rows:375px 320px 310px}
+ .s3 .out {gap:14px;top:calc(100% - 390px)}
+ .bar {gap:12px;font-size:14px}
+ .bar nav {gap:13px}
+ .s5 .memory {width:42%}
+ .first {margin-top:16px}
+ .first p {font-size:14px}
+ #install ol {gap:25px;grid-template-columns:1fr}
+ #install li {position:relative;padding-left:55px}
+ #install li::before {position:absolute;left:0}
+ #install h3 {margin-bottom:3px}
+}
+@media(max-width:690px){
+ .bar nav {font-size:13px;gap:11px}
+ .s5 {height:auto;background:#fff4d3}
+ .s5 img {height:clamp(290px,63vw,395px);object-position:76% 44%;mask-image:linear-gradient(black 73%,transparent 97%)}
+ .s5 .memory {position:relative;left:0;bottom:auto;transform:none;width:90%;margin:-4px auto 0;padding-bottom:42px;text-align:center}
+ .s5 .first {margin-inline:auto}
+ .s5 h2 {font-size:34px}
+ .s3 .acts {justify-content:center}
+ .s3 .again {font-size:14px}
+ .s3 .opt {padding-inline:6px;gap:9px}
+ .s3 .pc {display:none}
+ .s3 .out {top:calc(100% - 377px)}
+ .s2 p {font-size:3.65vw}
+ .s2 .sheet {padding:0 .26em}
+ .s2 .pile {margin-inline:.32em}
+ .s9 .facts {flex-direction:column;gap:5px}
+ .s9 .facts i {display:none}
+ .s9 .ic {margin-top:68px}
+ .grid article h3 {font-size:16px}
+ .grid .demo {border-radius:13px}
+ .grid article {padding:15px}
+ .demo .month {flex:1}
+ .dates button {height:26px;width:26px}
+}
+@media(max-width:559.98px){
+ .bar .languages {margin-left:auto}
+ .bar .get {margin:0}
+ .grid {grid-template-rows:auto}
+ .grid .c-cal {height:clamp(560px,110vw,605px)}
+ .grid .c-ai {min-height:315px}
+ .grid .identify {grid-template-rows:minmax(0,1fr) auto}
+ .grid .identify .sample-photo {max-height:100%;object-fit:cover}
+ .calendar {flex-direction:column}
+ .month {min-height:235px}
+ .calendar figure {margin:0 10px 10px}
+ .dusk h2 {font-size:6.6vw}
+ .dusk {height:66svh}
+ section.s7 {height:153svh}
+}
+@media (prefers-reduced-motion:reduce) {
+ section.s7 {height:auto}
+ .dusk {position:static;display:flex;height:auto}
+ .dusk .half {position:relative;width:50%;padding:60px 0;mask:none}
+ .dusk h2 {font-size:clamp(14px,3vw,36px)}
+ .dusk .win {max-width:46vw}
+}
+
+
+/* Lucide，所有图标共用 24 单位画板。 */
+.lucide {width:21px;height:21px;display:inline-block;vertical-align:middle;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;fill:none;flex:none}
+.grid h3 {display:flex;align-items:center;gap:9px}
+.grid h3 .lucide {color:#366fd1;width:1.1em;height:1.1em}
+.monthbar .lucide,.flags .lucide {width:17px;height:17px}
+.flags button {display:flex;align-items:center;justify-content:center;gap:5px}
+.pins .lucide {width:100%;height:100%;fill:currentColor;stroke:#fff;stroke-width:1.35}
+.pins .lucide use {color:inherit}
+.stars .lucide {width:.98em;height:.98em;fill:currentColor;stroke-width:1.2}
+.stars button {display:grid;place-items:center;height:1.5em}
+.identify output .lucide {width:15px;height:15px;margin-right:4px;vertical-align:-2px}
+@media(max-width:980px){
+ .grid .c-lr h3 {font-size:clamp(14px,1.74vw,17px)}
+ .grid h3 {gap:6px}
+ .grid article>p {font-size:13px}
+}
+@media(max-width:700px){.grid article>p{min-height:40px;margin-bottom:9px}}
+
+
+/* 揭晓后的名字与字标放在同一个半透明组件里。 */
+.s3 .out {
+  position:absolute;isolation:isolate;inset-inline-end:auto;width:min(44%,560px);opacity:0;
+}
+.s3 .name-card {
+  --a:.26;--r:22px;display:grid;gap:clamp(15px,1.4vw,22px);
+  width:clamp(320px,34vw,472px);max-width:100%;padding:clamp(20px,2vw,32px) clamp(28px,2.8vw,41px);
+}
+.s3.named .out {opacity:1;transition:opacity .48s .15s}
+.s3 .out .word {font-size:clamp(92px,10vw,140px)}
+.s3 .out .same {font-size:clamp(15px,1.28vw,18px)}
+.s3 .out .in {--i:0}
+.s3 .out .btn {font-size:15px}
+#quiz {overflow:clip}
+.s3 .pic {height:auto}
+@media(min-width:690.01px){.s5 .memory {bottom:50%;transform:translateY(50%)}}
+.sample-photo {object-fit:cover;background:#d8e4ef}
+.calendar .badges,.next-bird {position:absolute;top:10px;background:#152235a6;color:white;backdrop-filter:blur(10px);border-radius:22px}
+.calendar .badges {left:auto;top:auto;bottom:12px;right:9px;padding:6px 10px;display:flex;gap:4px;align-items:center;font-size:13px;line-height:18px}
+.calendar .badges:empty {display:none}
+.badges .lucide {width:15px;height:15px}
+.next-bird {right:10px;width:31px;height:31px;display:grid;place-items:center}
+.next-bird .lucide {width:17px}
+footer .signature {align-self:start}
+.signature .author {display:inline-block;margin-top:14px;font-size:14px;color:#57677b}
+footer .brand {margin-bottom:0}
+@media (min-width:860px) and (max-width:1050px) {
+ .s3 .out {width:46%;gap:17px}
+ .s3 .out .acts {gap:8px}
+ .s3 .out .btn {padding:0 14px}
+}
+@media(max-width:859.98px){
+ .s3 .out {top:auto;bottom:54px;width:min(92%,460px);left:50%;translate:-50% 0;gap:18px}
+ .s3 .out .word {font-size:92px}
+}
+@media(max-width:559.98px){
+ footer .signature {grid-column:1/-1;margin-bottom:25px}
+ .s3 .name-card {width:min(294px,100%);padding:18px 20px}
+ .s3 .out .word {font-size:clamp(72px,21vw,84px)}
+ .s3 .out .bird-name {font-size:18px;gap:9px}
+ .s3 .out .btn {padding:0 10px;font-size:14px}
+ .s3 .out .acts {gap:4px}
+}
+
+
+#viewer:focus, #view-title:focus {outline:none}
+#viewer[open] {grid-template-columns:minmax(0,1fr)}
+#view-title {
+  flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+#viewer .viewer-bar button {flex:0 0 44px;width:44px;height:44px}
+#viewer .viewer-bar .zoom {display:grid;place-items:center;padding:0}
+#viewer .zoom .lucide {width:20px;height:20px}
+
+.viewer-foot button {display:grid;place-items:center;padding:0}
+.view-frame {position:relative;width:100%;height:100%}
+.pan,.pan * {-webkit-user-select:none;user-select:none}
+.pan img {-webkit-user-drag:none}
+.pan:not(.large) {
+  display:grid;grid-template:100% / 100%;place-items:center;
+  container-type:size;overflow:clip;
+}
+.pan:not(.large) .view-frame {
+  width:min(100cqw,calc(100cqh * var(--shot-ratio,1)));
+  height:auto;max-height:100%;aspect-ratio:var(--shot-ratio,1);
+}
+.pan.large .view-frame {height:auto;width:max(2560px,140%)}
+.pan.large .view-frame img {min-width:0;width:100%;height:auto}
+@media (max-width:1050px) {
+ .calendar .badges {left:10px;right:auto;bottom:72px;background:#0d1e385c;padding:3px 7px;font-size:12px}
+}
+@media (max-width:559.98px) {
+ .calendar .badges {left:auto;right:10px;bottom:14px}
+}
+
+/* 连续圆角沿用玻璃名牌的曲率。圆形日期、地图标记、关闭按钮保持原形。 */
+.s8 details img {display:block;border-radius:16px}
+.view-frame img {border-radius:2.03% / 3.095%}
+@supports (corner-shape:superellipse(1.7)) {
+  :is(.sq,.languages a,.win,.fly span,.slots span,.pile img,.sheet,.stack,.visit,
+    .grid article,.grid .demo,.calendar figure,.monthbar button,.place,.flags button,
+    .stars,.identify img,.choices button,.s8 details img,.view-frame img) {
+    corner-shape:superellipse(1.7)
+  }
+  .grid .demo {border-radius:25px}
+  .calendar figure,.identify img.sample-photo {border-radius:18px}
+  .languages a,.place,.flags button,.stars,.choices button {border-radius:15px}
+  .visit {border-radius:20px}
+}
+@supports not (corner-shape:superellipse(1.7)) {
+  :is(.sq,.languages a,.visit,.flags button,.choices button,.stack):focus-visible {
+    outline-offset:-4px
+  }
+}
+@media(max-width:690px) {
+  .languages summary,.bar .get {min-width:44px;min-height:44px;display:grid;place-items:center}
+  .languages div {top:48px}
+  .languages a {min-height:44px;align-items:center}
+  .grid .stars button,.grid .flags button {min-height:40px}
+  .calendar .monthbar button {min-width:36px;min-height:34px}
+  .dates button {width:30px;height:30px}
+  .s3 .again {min-height:44px}
+  .s3 .say button {min-height:40px}
+  #credits {max-height:90dvh;overflow:auto}
+}
+@media(max-width:359px) {
+  .s1 .acts,.s9 .acts {gap:6px}
+  .s1 .acts .btn,.s9 .acts .btn {padding-inline:9px;font-size:13px;gap:5px}
+  .s3 .card .nm {font-size:15px}
+  .grid .calendar .dates button {width:26px;height:26px}
+}
+
+#viewer .viewer-bar .x {display:grid;place-items:center;padding:0}
+#viewer .x .lucide {width:20px;height:20px}
+.side .mobile-break {display:none}
+@media (max-width:559.98px) {
+  #trip .side b:lang(zh), #trip .side b:lang(ja) {
+    white-space:nowrap;padding:0;font-size:min(3.28vw,15px);
+  }
+  #trip .side .mobile-break {display:inline}
+}
+.s3 .say, .s5 .memory {color-scheme:only light}
+.s3 .say :is(p,button) {color:#26331f;-webkit-text-fill-color:#26331f}
+@media (max-width:690px) {
+  .s5 {background-image:linear-gradient(#fff4d3,#fff4d3)}
+  .s5 .memory, .s5 .memory :is(span,h2,h3,p,button) {
+    color:#33230c;-webkit-text-fill-color:#33230c;
+  }
+}
