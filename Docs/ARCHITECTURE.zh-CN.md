@@ -24,14 +24,14 @@ SwiftUI 页面（Features/<页面>）
 | `Imports/` | CSV 读取、eBird / iNaturalist 适配、导入预览与比对 |
 | `Outings/` | 由 eBird 清单组成出行；原片扫描与识别缓存（`~/Library/Caches/NatureAtlasStudio/Originals`）；原片复制；.xmp 星级与旗标读写 |
 | `BirdID/` | Core ML 识鸟（BirdTrace）、按地区名录排序候选、自动评星的画质分、Nikon 对焦点读取 |
-| `Taxonomy/` | 固定校验值的 eBird 分类快照、分类接口解析、IUCN 等级、AviList |
+| `Taxonomy/` | 固定校验值的 eBird 分类快照、分类接口解析、IUCN 红色名录 |
 | `LifeDex/` | 个人图鉴的证据查询 |
 | `Photos/` | JPEG 检查、命名、受管文件的安全写入 |
 | `Backup/` | 完整备份、校验、恢复到新目录；`SafeLibraryFiles` 的目录描述符式文件操作 |
 
 ## App 结构
 
-- `App/`：`LinnetApp`（入口）、`AppModel` 及扩展、`AtlasCommands`（菜单与快捷键）、`EBirdKeychain`（eBird 密钥只存钥匙串）、`IUCNSync`、`EBirdReleaseWatch`、`L10n`、`LibraryPreferences`。
+- `App/`：`LinnetApp`（入口）、`AppModel` 及扩展、`AtlasCommands`（菜单与快捷键）、`EBirdKeychain`（eBird 密钥只存钥匙串）、`IUCNSync`、`RedListUpdates`、`EBirdReleaseWatch`、`L10n`、`LibraryPreferences`。
 - `Features/<页面>/`：Opening（开场动画，Metal 绘制）、Setup（初次设置）、Dashboard（首页）、Outings（出行、鉴定台、地图）、Species（图鉴与物种页）、Photos（照片墙、大图、检查器）、Statistics、Review（年度回顾与导出的图片）、Organize（整理页）、Import（eBird 导入与名称对照）、Settings、Update（检查和安装新版本，界面自绘，只有 `SparkleUpdates.swift` 接触 Sparkle）、Navigation（左栏、根视图）、Shared（设计系统 `AtlasStyle` 与公共控件）。
 - 页面只读取原片与记录；写入都经 AppModel 调用 Core。
 - 偏好（检查器显隐、排序、原片文件夹、成片文件夹等）存 UserDefaults，跟本机走，不进资料库。

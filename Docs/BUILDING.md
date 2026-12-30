@@ -53,5 +53,5 @@ After adding or removing Swift files or resources, run `python3 -I Scripts/gener
 | `Sources/LinnetCore` | Data and logic, without SwiftUI or AppKit |
 | `Sources/LinnetApp` | The interface, one folder for each page under `Features/` |
 | `Tests` | Tests of both, with made-up data |
-| `Scripts` | The project file, icons, map and AviList data, and the model's conversion |
+| `Scripts` | The project file, icons, map and Red List data, and the model's conversion |
 | `Docs` | [Architecture](ARCHITECTURE.md); in Chinese also the data model, the design guide and the map data |

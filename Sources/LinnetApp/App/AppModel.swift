@@ -126,6 +126,7 @@ final class AppModel: ObservableObject {
     @Published var tourStep: Int?
     /// The year in review while it lies over the window, what the home page's cover says while it opens, and the cover itself.
     @Published var review: ReviewStage?
+    var releaseWatch: Task<Void, Never>?
     var reviewWords: AnyView?
     @Published var reviewCover: ReviewCover?
     /// The library and member it belongs to, so another member's never shows.
@@ -332,9 +333,7 @@ final class AppModel: ObservableObject {
             await reloadSpecies()
             await reloadReviewData()
             watchPhotoFolders()
-            // Whether eBird has published a newer taxonomy (at most once a day; 设置 says so, nothing is downloaded).
-            let client = taxonomyHTTPClient
-            Task { await EBirdReleaseWatch.shared.checkIfDue(store: library, client: client) }
+            watchReleases(library)
             // An import whose names were not matched to the end (no network then, or the app was quit meanwhile): gone on with now.
             if (try? await library.awaitsNamesAfterImport()) == true { Task { await enrichImportedTaxonomyIfEnabled() } }
             else { Task { await countFormsByEBirdRules() } }

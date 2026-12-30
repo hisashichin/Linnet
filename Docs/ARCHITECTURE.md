@@ -24,14 +24,14 @@ SwiftUI pages (Features/<page>)
 | `Imports/` | Reading CSV, adapters for eBird and iNaturalist, previews and comparison |
 | `Outings/` | Outings from eBird checklists; scanning originals and caching what was read; copying originals; stars, flags and times in .xmp |
 | `BirdID/` | Core ML identification with BirdTrace, ranking candidates by regional lists, the quality score behind automatic ratings, focus points of Nikon files |
-| `Taxonomy/` | Snapshots of the eBird taxonomy with fixed checksums, parsing its API, IUCN status, AviList |
+| `Taxonomy/` | Snapshots of the eBird taxonomy with fixed checksums, parsing its API, the IUCN Red List |
 | `LifeDex/` | The evidence behind the life list |
 | `Photos/` | Checking JPEGs, names, safe writing of managed files |
 | `Backup/` | Full backup, verification, restoring into a new folder; file operations by directory descriptor in `SafeLibraryFiles` |
 
 ## Structure of the app
 
-- `App/`: `LinnetApp` (entry), `AppModel` and its extensions, `AtlasCommands` (menus and shortcuts), `EBirdKeychain` (the eBird key is kept in the keychain only), `IUCNSync`, `EBirdReleaseWatch`, `L10n`, `LibraryPreferences`.
+- `App/`: `LinnetApp` (entry), `AppModel` and its extensions, `AtlasCommands` (menus and shortcuts), `EBirdKeychain` (the eBird key is kept in the keychain only), `IUCNSync`, `RedListUpdates`, `EBirdReleaseWatch`, `L10n`, `LibraryPreferences`.
 - `Features/<page>/`: Opening (animation, drawn with Metal), Setup, Dashboard, Outings (with the identification desk and the maps), Species (life list and species pages), Photos (wall, viewer, inspector), Statistics, Review (the year in review and its pictures), Organize, Import (eBird import and name mapping), Settings, Update (only `SparkleUpdates.swift` touches Sparkle), Navigation (sidebar and root view), Shared (the design system `AtlasStyle` and common controls).
 - Pages only read originals and records. Everything written goes through AppModel to the core.
 - Preferences such as sorting and folders are in UserDefaults. They belong to the Mac and not to the library.

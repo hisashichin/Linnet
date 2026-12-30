@@ -1,7 +1,8 @@
 import Compression
 import Foundation
 
-/// Reads the one CSV of a download archive: eBird sends MyEBirdData.csv inside a zip, which only some browsers unpack.
+/// Reads the one CSV of a download archive: eBird sends MyEBirdData.csv inside a zip, which only some browsers unpack. And
+/// the few files wanted of the Red List's (`RedListArchive`).
 /// Stored and deflated entries; no encryption, no split or zip64 archives. Nothing is written to disk.
 enum ZipArchive {
     static func isZip(_ data: Data) -> Bool { data.starts(with: [0x50, 0x4b, 0x03, 0x04]) }
@@ -17,7 +18,12 @@ enum ZipArchive {
         }
         let chosen = files.first { ($0.name as NSString).lastPathComponent.lowercased() == "myebirddata.csv" } ?? (files.count == 1 ? files[0] : nil)
         guard let chosen else { throw ObservationImportError.invalid(files.isEmpty ? L("压缩包中没有 CSV 文件。") : L("压缩包中有多个 CSV 文件，请解压后选择 MyEBirdData.csv。")) }
-        return try unpack(chosen, bytes, limit: limit)
+        return Data(try unpack(chosen, bytes, limit: limit))
+    }
+    /// The files of these names that are in the archive, by name; nothing else is unpacked.
+    static func files(_ names: Set<String>, in data: Data, limit: Int) throws -> [String: [UInt8]] {
+        let bytes = [UInt8](data)
+        return try entries(bytes).filter { names.contains($0.name) }.reduce(into: [:]) { $0[$1.name] = try unpack($1, bytes, limit: limit) }
     }
 
     private static func damaged() -> ObservationImportError { .invalid(L("压缩包已损坏或格式不受支持，请重新下载。")) }
@@ -46,7 +52,7 @@ enum ZipArchive {
         return result
     }
 
-    private static func unpack(_ entry: Entry, _ b: [UInt8], limit: Int) throws -> Data {
+    private static func unpack(_ entry: Entry, _ b: [UInt8], limit: Int) throws -> [UInt8] {
         guard entry.size <= limit else { throw ObservationImportError.limitExceeded }
         guard entry.flags & 1 == 0, try u32(b, entry.offset) == 0x0403_4b50 else { throw damaged() }
         let start = try entry.offset + 30 + u16(b, entry.offset + 26) + u16(b, entry.offset + 28)
@@ -60,17 +66,20 @@ enum ZipArchive {
             var buffer = [UInt8](repeating: 0, count: entry.size + 1)
             let written = compression_decode_buffer(&buffer, buffer.count, packed, packed.count, nil, COMPRESSION_ZLIB)
             guard written == entry.size else { throw damaged() }
-            output = Array(buffer.prefix(written))
+            buffer.removeLast(buffer.count - written); output = buffer
         default: throw damaged()
         }
         guard output.count == entry.size, crc32(output) == entry.crc else { throw damaged() }
-        return Data(output)
+        return output
     }
 
     static func crc32(_ bytes: [UInt8]) -> UInt32 {
-        var crc: UInt32 = 0xffff_ffff
-        for byte in bytes { crc = table[Int((crc ^ UInt32(byte)) & 0xff)] ^ (crc >> 8) }
-        return crc ^ 0xffff_ffff
+        // By pointers: the Red List's files are a hundred megabytes and more.
+        bytes.withUnsafeBufferPointer { bytes in table.withUnsafeBufferPointer { table in
+            var crc: UInt32 = 0xffff_ffff
+            for byte in bytes { crc = table[Int((crc ^ UInt32(byte)) & 0xff)] ^ (crc >> 8) }
+            return crc ^ 0xffff_ffff
+        } }
     }
     private static let table: [UInt32] = (0..<256).map { index in (0..<8).reduce(UInt32(index)) { value, _ in value & 1 == 1 ? 0xedb8_8320 ^ (value >> 1) : value >> 1 } }
 }

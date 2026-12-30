@@ -18,3 +18,5 @@ LocalLibraries/
 
 # AviList's spreadsheet: its source and checksum are in ThirdParty/AviList/SOURCE.json
 ThirdParty/AviList/*.xlsx
+# So for the Red List: ThirdParty/IUCN/SOURCE.json
+ThirdParty/IUCN/*.zip

@@ -53,5 +53,5 @@ bash Scripts/verify.sh
 | `Sources/LinnetCore` | 数据与业务层，不依赖 SwiftUI / AppKit |
 | `Sources/LinnetApp` | 界面，`Features/` 下每页一个目录 |
 | `Tests` | 核心测试与界面状态测试，样例数据均为虚构 |
-| `Scripts` | 生成工程、图标、地图和 AviList 数据，转换识鸟模型 |
+| `Scripts` | 生成工程、图标、地图和红色名录数据，转换识鸟模型 |
 | `Docs` | 架构、数据模型、设计规范、地图数据 |

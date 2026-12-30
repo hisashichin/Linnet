@@ -83,7 +83,8 @@ struct AtlasNativeToolbar: NSViewRepresentable {
     func updateNSView(_ view: WindowAnchor, context: Context) {
         context.coordinator.onChromeHeightChange = onChromeHeightChange
         context.coordinator.update(scheme: scheme)
-        if let window = view.window { context.coordinator.attach(to: window) }
+        // Not to a window that is closing: nothing may hold on to one being taken down (`viewDidMoveToWindow` attaches a new one).
+        if let window = view.window, window.isVisible { context.coordinator.attach(to: window) }
     }
     static func dismantleNSView(_ view: WindowAnchor, coordinator: Coordinator) { coordinator.detach() }
     final class WindowAnchor: NSView {

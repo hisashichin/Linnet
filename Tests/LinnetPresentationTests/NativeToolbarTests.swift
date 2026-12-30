@@ -148,8 +148,8 @@ import XCTest
     }
     /// What the app shows of others is named with a link, and the texts their licenses ask for come with the app.
     func testSourcesAreNamedAndLicenseTextsAreBundled() throws {
-        let credits = AtlasCredit.all(aviList: "AviList v2026")
-        XCTAssertEqual(credits.map(\.site), ["ebird.org", "avilist.org", "gbif.org", "huggingface.co", "naturalearthdata.com", "lucide.dev", "sparkle-project.org"])
+        let credits = AtlasCredit.all(redList: "2026-1")
+        XCTAssertEqual(credits.map(\.site), ["ebird.org", "iucnredlist.org", "gbif.org", "huggingface.co", "naturalearthdata.com", "lucide.dev", "sparkle-project.org"])
         XCTAssertTrue(credits.allSatisfy { $0.url.scheme == "https" })
         XCTAssertTrue(credits[1].detail.contains("CC BY 4.0")); XCTAssertTrue(credits[2].detail.contains("CC BY 4.0")); XCTAssertTrue(credits[3].detail.contains("CC BY-NC 4.0"))
         XCTAssertEqual(LifeDexBrowserModel.eBirdPage(code: "kenplo1")?.absoluteString, "https://ebird.org/species/kenplo1")
@@ -158,7 +158,7 @@ import XCTest
         // The tests run outside the app, so the files are read where the project takes them from.
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let project = try String(contentsOf: root.appendingPathComponent("Linnet.xcodeproj/project.pbxproj"), encoding: .utf8)
-        for (license, words) in [(AtlasLicense.birdTrace, "CC BY-NC 4.0"), (.birdTrace, "Apple Inc."), (.aviList, "CC BY 4.0"), (.lucide, "ISC License"), (.sparkle, "Permission is hereby granted")] {
+        for (license, words) in [(AtlasLicense.birdTrace, "CC BY-NC 4.0"), (.birdTrace, "Apple Inc."), (.iucn, "CC BY 4.0"), (.iucn, "AviList Core Team"), (.lucide, "ISC License"), (.sparkle, "Permission is hereby granted")] {
             let name = license.rawValue + "-LICENSE.txt"
             let text = try String(contentsOf: root.appendingPathComponent("Sources/LinnetApp/Resources/" + name), encoding: .utf8)
             XCTAssertTrue(text.contains(words), name); XCTAssertTrue(project.contains(name), name)

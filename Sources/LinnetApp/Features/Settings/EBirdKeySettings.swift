@@ -73,82 +73,37 @@ struct EBirdKeySettings: View {
     }
 }
 
-/// IUCN statuses in 设置's 物种资料: how many of the atlas' species AviList's table gives, then the token that fills in
-/// the rest. The token is kept only in the keychain; saving it starts the batch that asks for those species, and the row
-/// says how many are kept and when, with 检查更新 to ask for them all again.
-struct IUCNKeySettings: View {
-    @State private var entry = ""
-    @State private var hasKey = false
-    @State private var message: String?
-    @State private var kept: (count: Int, latest: Date?) = (0, nil)
-    @State private var confirmsRemoval = false
+/// The Red List in use and how much of the atlas it has assessed. A later one is mentioned in blue, as eBird's newer table is, with the button
+/// that fetches it; else 检查更新 asks now.
+struct RedListRow: View {
+    @EnvironmentObject private var app: AppModel
     @ObservedObject private var sync = IUCNSync.shared
-
+    @ObservedObject private var updates = RedListUpdates.shared
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            SettingsRow(title: sync.aviList.version.isEmpty ? "AviList" : sync.aviList.version, detail: aviListLine) { SettingsStatus(text: L("随 App 提供")) }
-            SettingsDivider()
-            // The token and what it has filled in are one row: saved, how many of the rest are kept, update and remove.
-            if hasKey {
-                SettingsRow(title: L("IUCN API 密钥（可选）"), detail: progress, detailColor: sync.problem == nil ? AtlasStyle.Palette.soft : AtlasStyle.Palette.red) {
-                    if sync.running { ProgressView().controlSize(.small) }
-                    Button(L("检查更新")) { message = nil; sync.start(force: true) }
-                        .buttonStyle(SettingsButtonStyle()).disabled(sync.running || sync.uncovered.isEmpty || sync.offline).accessibilityIdentifier("iucn.refresh")
-                    Button(L("移除")) { confirmsRemoval = true }
-                        .buttonStyle(SettingsButtonStyle(destructive: true)).accessibilityIdentifier("iucn.key.remove")
-                }
+        SettingsRow(title: [L("IUCN 红色名录"), sync.birds.version].filter { !$0.isEmpty }.joined(separator: " "), detail: line, detailColor: updates.problem == nil ? AtlasStyle.Palette.soft : AtlasStyle.Palette.red) {
+            if updates.step != nil { ProgressView().controlSize(.small).accessibilityIdentifier("iucn.redList.progress") }
+            if updates.isUpdating {
+                Button(L("停止")) { updates.stop() }.buttonStyle(SettingsButtonStyle()).accessibilityIdentifier("iucn.redList.stop")
+            } else if let day = updates.newer {
+                Text(L("新版已发布 · \(OutingText.full(day))")).font(AtlasStyle.Scale.supporting).monospacedDigit().foregroundStyle(AtlasStyle.Palette.blue).lineLimit(1).fixedSize().accessibilityIdentifier("iucn.redList.newer")
+                Button(L("下载更新")) { updates.update() }.buttonStyle(SettingsButtonStyle()).disabled(sync.offline).accessibilityIdentifier("iucn.redList.update")
             } else {
-                SettingsKeyEntry(title: L("IUCN API 密钥（可选）"), placeholder: L("粘贴 IUCN API 密钥"), entry: $entry, working: false,
-                                 actionTitle: L("保存"), fieldIdentifier: "iucn.key.field", actionIdentifier: "iucn.key.save", save: save) {
-                    // As eBird's row offers its key: the Red List's API site, where a free account gives a token.
-                    Button { if let url = URL(string: "https://api.iucnredlist.org/") { NSWorkspace.shared.open(url) } } label: { SettingsLinkLabel(L("申请密钥")) }
-                        .buttonStyle(SettingsButtonStyle())
-                }
-            }
-            if let message {
-                Text(message).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
-                    .padding(.horizontal, SettingsMetrics.rowInset).padding(.bottom, 12)
+                Button(L("检查更新")) { updates.check(client: app.taxonomyHTTPClient) }.buttonStyle(SettingsButtonStyle()).disabled(updates.step != nil || sync.offline).accessibilityIdentifier("iucn.redList.check")
             }
         }
-        .task(id: "\(sync.revision)-\(sync.running)") {
-            hasKey = IUCNKeychain.hasKey
-            let summary = await sync.store.summary(sync.uncovered); kept = (summary.kept, summary.latest)
+    }
+    /// What goes on or went wrong, else "全部成员的图鉴共 163 种，154 种有 IUCN 评估": every member's list, not the one 图鉴 shows.
+    private var line: String {
+        switch updates.step {
+        case .checking: return L("正在检查…")
+        case .downloading(let done, let total): return total.map { L("正在下载 \(AppUpdate.megabytes(done)) / \(AppUpdate.megabytes($0)) MB") } ?? L("正在下载…")
+        case .reading: return L("正在整理…")
+        case nil: break
         }
-        .alert(L("移除 IUCN API 密钥？"), isPresented: $confirmsRemoval) {
-            Button(L("移除"), role: .destructive) { remove() }
-            Button(L("取消"), role: .cancel) {}
-        } message: { Text(L("移除后不再补全 AviList 未涵盖的物种；已取得的保护等级保留。")) }
-    }
-
-    /// As eBird's: said removed only once the keychain no longer has it.
-    private func remove() {
-        let removed = IUCNKeychain.remove() && !IUCNKeychain.hasKey
-        if removed { sync.stop() }
-        hasKey = !removed
-        message = removed ? L("已从钥匙串移除。") : L("钥匙串拒绝移除此密钥。可在“钥匙串访问”中搜索“IUCN Red List API”后手动删除。")
-    }
-    /// "全部成员的图鉴共 163 种，142 种有 IUCN 评估": every member's list, not the one 图鉴 shows.
-    private var aviListLine: String {
-        if sync.aviList.count == 0 { return L("无法读取随 App 提供的资料") }
-        if sync.names.isEmpty { return L("图鉴中尚无物种") }
-        return L("全部成员的图鉴共 \(sync.names.count) 种，\(sync.names.count - sync.uncovered.count) 种有 IUCN 评估")
-    }
-    /// "已保存 · 正在取得 12 / 21" while a batch runs; else "已保存 · 已补全 21 / 21 种 · 12月6日", and why the last
-    /// batch stopped short.
-    private var progress: String {
-        if sync.running, sync.total > 0 { return L("已保存 · 正在取得 \(sync.done) / \(sync.total)") }
-        let date = kept.latest.map { " · " + OutingText.full($0) } ?? ""
-        let rest = sync.uncovered.count
-        let line = sync.names.isEmpty ? L("已保存 · 图鉴中尚无物种") : rest == 0 ? L("已保存 · AviList 已涵盖全部物种") : L("已保存 · 已补全 \(kept.count) / \(rest) 种") + date
-        return [line, sync.problem].compactMap { $0 }.joined(separator: L("；"))
-    }
-
-    private func save() {
-        let key = entry.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !key.isEmpty else { return }
-        guard IUCNKeychain.save(key) else { message = L("无法写入钥匙串。"); return }
-        entry = ""; hasKey = true; message = sync.uncovered.isEmpty ? L("已保存。") : L("已保存，正在取得 AviList 未涵盖物种的保护等级。")
-        sync.start(force: false)
+        if let problem = updates.problem { return problem }
+        if sync.birds.count == 0 { return L("无法读取随 App 提供的资料") }
+        let day = updates.foundCurrent.map { " · " + L("\(OutingText.full($0))检查，已是最新") } ?? ""
+        return (sync.species.isEmpty ? L("图鉴中尚无物种") : L("全部成员的图鉴共 \(sync.species.count) 种，\(sync.assessed) 种有 IUCN 评估")) + day
     }
 }
 

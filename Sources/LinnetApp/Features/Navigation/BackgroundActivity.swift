@@ -33,7 +33,7 @@ struct BackgroundActivityItem: Identifiable {
 }
 
 /// The work that goes on while the person is elsewhere: an outing's identification and suggested stars (or reading its
-/// originals), IUCN statuses, and the taxonomy filled in after an import. Thumbnails and names are left out (too brief to
+/// originals), the Red List's update, and the taxonomy filled in after an import. Thumbnails and names are left out (too brief to
 /// matter), as are imports and backups, which keep their own progress on screen.
 ///
 /// A paused task stays listed until it is continued or its outing or member changes. A task that finishes (not one
@@ -67,8 +67,8 @@ struct BackgroundActivityItem: Identifiable {
         let changes: [AnyPublisher<Void, Never>] = [
             model.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             model.outingsModel.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
-            IUCNSync.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             TaxonomySettingsModel.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
+            RedListUpdates.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             PhotoCopyStatus.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
         ]
         // objectWillChange comes before the change: read the new values on the next turn, once for a burst of changes.
@@ -89,7 +89,7 @@ struct BackgroundActivityItem: Identifiable {
         guard let model else { return 0 }
         switch id {
         case "outing": return model.outingsModel.completedRuns
-        case "iucn": return IUCNSync.shared.completedBatches
+        case "red-list": return RedListUpdates.shared.completed
         case "taxonomy-check": return TaxonomySettingsModel.shared.completedChecks
         case "photo-copy": return PhotoCopyStatus.shared.completed
         default: return model.taxonomyEnrichRuns
@@ -98,7 +98,7 @@ struct BackgroundActivityItem: Identifiable {
 
     private func update() {
         guard let model else { return }
-        let now = Self.current(model: model, outings: model.outingsModel, iucn: IUCNSync.shared)
+        let now = Self.current(model: model, outings: model.outingsModel)
         let ids = Set(now.map(\.id))
         for item in now {
             // Back, or its next step began: not finished after all.
@@ -170,7 +170,7 @@ struct BackgroundActivityItem: Identifiable {
     }
 
     /// What runs or waits now.
-    static func current(model: AppModel, outings: OutingsModel, iucn: IUCNSync) -> [BackgroundActivityItem] {
+    static func current(model: AppModel, outings: OutingsModel) -> [BackgroundActivityItem] {
         var items: [BackgroundActivityItem] = []
         if let outing = outings.selected, outings.work != nil || outings.pausedWithWork {
             let place = OutingText.day(outing.date) + " · " + locationNameParts(outing.placeName).primary
@@ -206,12 +206,17 @@ struct BackgroundActivityItem: Identifiable {
                 action: (L("停止"), run.moving ? L("已移动的照片保留在目标文件夹，其余不再移动") : L("已复制完整的照片保留，其余不再复制"), .plain, "stop.fill", { model.stopPhotoCopy() }),
                 open: { [weak model] in if let kind = PhotoCopyStatus.shared.pending?.kind { model?.openOrganize(.photos(kind)) } }))
         }
-        if iucn.running, iucn.total > 0 {
+        // The Red List's update, asked for in 设置, goes on with 设置 closed.
+        let redList = RedListUpdates.shared
+        if redList.isUpdating {
+            let mega: (Int64) -> Int = { Int(($0 + 500_000) / 1_000_000) }
+            var done = 0, total: Int?
+            if case .downloading(let bytes, let all) = redList.step { done = mega(bytes); total = all.map(mega) }
             items.append(BackgroundActivityItem(
-                id: "iucn", title: L("取得 IUCN 保护等级"), detail: L("AviList 未涵盖的物种 · 仅发送学名"), done: iucn.done, total: iucn.total, unit: L("种"),
-                action: (L("停止"), L("已取得的保护等级将保留；其余物种将在下次启动或导入后继续取得"), .plain, "stop.fill", { iucn.stop() })))
+                id: "red-list", title: L("更新 IUCN 红色名录"), detail: redList.step == .reading ? L("正在整理…") : L("从 GBIF 下载"), done: done, total: total, unit: "MB",
+                action: (L("停止"), L("停止下载，保留现有的资料"), .plain, "stop.fill", { redList.stop() })))
         }
-        // 设置's check goes on with 设置 closed; its preview waits in 物种资料.
+        // So does its check; the preview waits in 物种资料.
         let check = TaxonomySettingsModel.shared
         if check.checking {
             items.append(BackgroundActivityItem(

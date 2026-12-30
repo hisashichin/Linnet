@@ -1,0 +1,18 @@
+{
+  "name": "The IUCN Red List of Threatened Species",
+  "version": "2026-1",
+  "published": "2026-07-28",
+  "page": "https://www.gbif.org/dataset/19491596-35ae-4a91-9a98-85cf505f1bd3",
+  "download": "https://hosted-datasets.gbif.org/datasets/iucn/iucn-latest.zip",
+  "doi": "https://doi.org/10.15468/0qnb58",
+  "citation": "IUCN (2026). The IUCN Red List of Threatened Species. Version 2026-1. https://www.iucnredlist.org. Downloaded on 2026-07-28. https://doi.org/10.15468/0qnb58",
+  "license": "CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)",
+  "downloaded": "2026-12-30",
+  "note": "The archive (21 MB) is kept on this Mac only. Scripts/generate_red_list.py reads its birds and writes Sources/LinnetApp/Resources/red-list-birds.json.",
+  "files": [
+    {
+      "path": "IUCN-Red-List-2026-1.zip",
+      "sha256": "2ed2c5f75667fa2dee9dc718406b5ba094fa9312e548934916b16c0c509ccb7d"
+    }
+  ]
+}

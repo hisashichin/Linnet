@@ -6,12 +6,12 @@ struct AtlasPlume: View {
     /// The year of the first sighting; without a dated record, this year's.
     let year: Int
     @Environment(\.colorScheme) private var scheme
-    /// The feather's box, as a part of the cell's width.
+    /// The feather's box, as a part of the cell's width, or of its height where that is less (on the species' page).
     static let size: CGFloat = 0.27
     var body: some View {
         AtlasStyle.Palette.card.overlay {
             Canvas { c, size in
-                let side = size.width * Self.size
+                let side = min(size.width, size.height) * Self.size
                 AtlasFeather.draw(c, in: CGRect(x: (size.width - side) / 2, y: (size.height - side) / 2, width: side, height: side), palette: ReviewPalette.of(year: year), on: scheme == .dark ? .dark : .light)
             }
         }

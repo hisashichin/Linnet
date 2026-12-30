@@ -147,7 +147,7 @@
 > [!NOTE]
 > **使用前请留意**
 >
-> - 通用安装包包含 Apple 芯片和 Intel Mac 两种架构的版本。已在一台运行 macOS 27.2 的 Apple 芯片 Mac 上测试，尚未在 Intel Mac 或 macOS 26 上实测。
+> - 通用安装包包含 Apple 芯片和 Intel Mac 两种架构的版本。已在一台运行 macOS 27.3 的 Apple 芯片 Mac 上测试，尚未在 Intel Mac 或 macOS 26 上实测。
 > - 识鸟模型 BirdTrace 采用 CC BY-NC 4.0。鸟名与分类遵循 eBird 条款，仅限非商业使用。经 GBIF 获取的 eBird 观测数据集采用 CC BY 4.0。
 > - Linnet 的备份只包含资料库，RAW 和导出的照片请另外备份。
 
@@ -214,7 +214,7 @@ Copyright © 2026 hisashichin。Linnet 自有代码采用 [GNU 通用公共许�
 |---|---|---|
 | 物种名称与分类 | [eBird](https://ebird.org) · 康奈尔鸟类学实验室 | eBird 条款，仅限非商业使用 |
 | 各国鸟种名录 | [eBird 观测数据集](https://doi.org/10.15468/aomfnb) · 康奈尔鸟类学实验室，经 GBIF，已整理为各国鸟种 | CC BY 4.0 |
-| 保护等级 | IUCN 红色名录，经 [AviList v2026](https://www.avilist.org) | CC BY 4.0 |
+| 保护等级 | [IUCN 红色名录 2026-1](https://doi.org/10.15468/0qnb58)，经 GBIF；按 [AviList v2026](https://www.avilist.org) 对应物种 | CC BY 4.0 |
 | 识鸟模型 | [BirdTrace](https://huggingface.co/warden123/BirdTrace-FastViT-MA36-10K) · warden123，已转换为 Core ML 格式 | CC BY-NC 4.0 |
 | 国家与省级边界 | [Natural Earth](https://www.naturalearthdata.com) | 公共领域 |
 | 图标 | [Lucide](https://lucide.dev) | ISC |

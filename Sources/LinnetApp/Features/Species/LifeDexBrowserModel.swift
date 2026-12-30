@@ -408,11 +408,11 @@ struct LifeDexCardRecord: Identifiable {
     }
     /// The species' own page on eBird, or eBird itself when its code is not known; nil for a species that is not eBird's.
     func eBirdPage(_ taxon: Taxon) -> URL? {
-        let known = eBirdNames[taxon.id]
-        guard known != nil || taxon.fields.lineage.className == "Aves" else { return nil }
-        let code = known?.code ?? codeByScientific[taxon.fields.scientificName.lowercased()]
-        return Self.eBirdPage(code: code)
+        guard eBirdNames[taxon.id] != nil || taxon.fields.lineage.className == "Aves" else { return nil }
+        return Self.eBirdPage(code: eBirdCode(taxon))
     }
+    func eBirdCode(_ taxon: Taxon) -> String? { eBirdNames[taxon.id]?.code ?? codeByScientific[taxon.fields.scientificName.lowercased()] }
+    func iucnSpecies(_ taxon: Taxon) -> IUCNSpecies { IUCNSpecies(taxon.fields.scientificName, code: eBirdCode(taxon)) }
     /// Its own page and nothing else: the name of a species does not lead to eBird's front page.
     func eBirdSpeciesPage(_ taxon: Taxon) -> URL? { Self.ownPage(eBirdPage(taxon)) }
     nonisolated static func ownPage(_ page: URL?) -> URL? { page.flatMap { $0.path.hasPrefix("/species/") ? $0 : nil } }
@@ -525,7 +525,7 @@ struct LifeDexCardRecord: Identifiable {
             initialized = status; aliases = names
             // New species (at launch or after an import) get their IUCN status in one batch, in the background.
             let offline = (try? await store.taxonomySyncSettings().offlineOnly) ?? false
-            IUCNSync.shared.update(names: records.map(\.taxon.fields.scientificName), offline: offline)
+            IUCNSync.shared.update(records.map { iucnSpecies($0.taxon) }, offline: offline)
             loadedFor = key
         } catch { if token == request, !Task.isCancelled { self.error = error.localizedDescription; loadedFor = nil } }
         await refreshOriginalCovers(store: store) { if self.request == token { self.loading = false } }

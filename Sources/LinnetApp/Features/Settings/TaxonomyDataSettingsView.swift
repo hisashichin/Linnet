@@ -115,9 +115,7 @@ struct TaxonomyDataSettingsView: View {
                 Text(error).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.red).textSelection(.enabled)
                     .accessibilityIdentifier("taxonomy.error")
             }
-            SettingsGroup(title: L("保护等级"), note: L("AviList 未涵盖的物种可用 IUCN API 密钥补全。密钥只保存在本机钥匙串中。")) {
-                IUCNKeySettings()
-            }
+            SettingsGroup(title: L("保护等级")) { RedListRow() }
             SettingsGroup(title: L("网络"), note: L("联网时只发送物种代码和学名，不上传照片和观察地点。")) {
                 SettingsRow(title: L("离线使用"), detail: L("物种资料和地区名录仅使用本机已有的内容")) {
                     Toggle(L("离线使用"), isOn: $data.settings.offlineOnly).labelsHidden().toggleStyle(SettingsSwitchStyle())

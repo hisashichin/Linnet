@@ -90,9 +90,40 @@ import XCTest
         XCTAssertEqual(Set(tail.feathers.map(\.index)), Set(0..<36)); XCTAssertLessThan(abs(tail.feathers.last!.angle), 3); XCTAssertEqual(tail.feathers.filter { $0.eye != nil }.count, weeks.filter { $0.new > 0 }.count)
         let box = tail.bounds; XCTAssertLessThan(box.width, 860); XCTAssertLessThan(box.height, 440)
     }
-    /// Twenty-six birds of one year, without photos.
-    private func content(outings: [Outing] = []) -> ReviewContent {
-        let life = (1...26).map { YearReview.Entry(taxonID: UUID(), number: $0, firstDate: String(format: "2026-%02d-05", ($0 + 1) / 3 + 1)) }, app = AppModel()
+    /// A year with few new birds shows them large: under the words at the upper right, in the page and none on another, in every window.
+    func testFewBirdsStandClearOfTheWords() {
+        // The written number is not looked at here, and takes long to lay out: one does for all.
+        let number = ReviewNumber.layout(1)
+        for n in 1...19 {
+            let model = ReviewSpeciesModel(content(birds: n), all: number, new: number); XCTAssertTrue(model.isFew)
+            for size in [CGSize(width: 980, height: 640), CGSize(width: 1280, height: 800), CGSize(width: 1200, height: 750), CGSize(width: 1800, height: 1130), CGSize(width: 2560, height: 1330)] {
+                let grid = ReviewGrid(size); model.layout(grid)
+                let r = model.discNew / 2, places = model.birds.map { $0.own ?? $0.home }, words = grid.titleLine + CGFloat(grid.pick(24, 24, 32)) + grid.noteSize * 0.3
+                XCTAssertGreaterThan(r, 24, "\(n) \(size)"); XCTAssertEqual(places.count, n)
+                for (i, p) in places.enumerated() {
+                    XCTAssertGreaterThan(p.y - r, words + 8, "\(n) \(size)"); XCTAssertLessThanOrEqual(p.y + r, grid.foot + 0.5, "\(n) \(size)")
+                    XCTAssertGreaterThanOrEqual(p.x - r, grid.x(4) - 0.5); XCTAssertLessThanOrEqual(p.x + r, grid.width - grid.margin + 0.5)
+                    for q in places.dropFirst(i + 1) { XCTAssertGreaterThanOrEqual(hypot(p.x - q.x, p.y - q.y), 2 * r - 0.01, "\(n) \(size)") }
+                }
+            }
+        }
+    }
+    /// A window closed over the review puts it away; another window, or a panel, does not.
+    func testTheReviewGoesWithItsWindow() async throws {
+        let app = AppModel(), cover = ReviewCover(content()); cover.frame = CGRect(x: 0, y: 0, width: 600, height: 300)
+        let window = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: 900, height: 600), styleMask: [.titled, .closable], backing: .buffered, defer: false); window.isReleasedWhenClosed = false
+        let anchor = ReviewLayer.Anchor(); window.contentView?.addSubview(anchor)
+        app.openReview(cover, words: AnyView(EmptyView())); anchor.show(try XCTUnwrap(app.review), app); XCTAssertTrue(ReviewWindowLayer.current?.window === window)
+        let other = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: 200, height: 200), styleMask: [.titled], backing: .buffered, defer: false); other.isReleasedWhenClosed = false
+        other.close(); XCTAssertNotNil(app.review)
+        window.close(); XCTAssertNotNil(app.review, "not while the window is taken down")
+        try await Task.sleep(for: .milliseconds(50)); XCTAssertNil(app.review); XCTAssertNil(app.reviewWords)
+        // It opens again in the next one.
+        app.openReview(cover, words: AnyView(EmptyView())); XCTAssertNotNil(app.review)
+    }
+    /// Birds of one year, twenty-six when not said otherwise, without photos.
+    private func content(outings: [Outing] = [], birds: Int = 26) -> ReviewContent {
+        let life = (1...birds).map { YearReview.Entry(taxonID: UUID(), number: $0, firstDate: String(format: "2026-%02d-05", ($0 + 1) / 3 + 1)) }, app = AppModel()
         return ReviewContent(YearReview.make(year: 2026, outings: outings, entries: life, works: [], today: "2026-12-26"), person: "Hana Tori", works: [], model: app, browser: app.personalLifeDex, preference: .chinese)
     }
     /// Another milestone chosen while the figures still roll: they go on from the number they show, and the photo not reached yet is not shown.

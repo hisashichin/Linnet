@@ -46,8 +46,12 @@ struct PageTourLayer: NSViewRepresentable {
 
     final class Anchor: NSView {
         private var layerView: PageTourWindowLayer?
+        private weak var model: AppModel?
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        // Closed in the middle of it, the next window goes on with the same page: it asks before this view is in a window.
+        override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); if window != nil, let model { show(model) } }
         func show(_ model: AppModel?) {
+            self.model = model
             guard let model else { layerView?.remove(); layerView = nil; return }
             guard layerView == nil, let window, let frame = window.contentView?.superview else { return }
             let layer = PageTourWindowLayer(model: model)

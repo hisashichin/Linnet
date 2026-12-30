@@ -145,7 +145,7 @@ Linnet needs macOS 26 or later.
 When a new version is out, an icon appears at the bottom left. You decide when to install it.
 
 > [!NOTE]
-> - The universal installer includes builds for Apple silicon and Intel Macs. Tested on one Mac with Apple silicon running macOS 27.2. Intel Macs and macOS 26 haven’t been tested.
+> - The universal installer includes builds for Apple silicon and Intel Macs. Tested on one Mac with Apple silicon running macOS 27.3. Intel Macs and macOS 26 haven’t been tested.
 > - BirdTrace is licensed under CC BY-NC 4.0. eBird names and taxonomy are subject to eBird’s non-commercial terms. The eBird Observation Dataset obtained via GBIF is licensed under CC BY 4.0.
 > - Linnet's own backup covers its library. Back up your RAW files and exported photos separately.
 
@@ -212,7 +212,7 @@ This licence covers Linnet’s own code in the current v1.3.0 distribution, incl
 |---|---|---|
 | Species names and taxonomy | [eBird](https://ebird.org), Cornell Lab of Ornithology | eBird terms, non-commercial |
 | Birds recorded in each country | [eBird Observation Dataset](https://doi.org/10.15468/aomfnb), Cornell Lab of Ornithology, through GBIF | CC BY 4.0 |
-| Conservation status | IUCN Red List, through [AviList v2026](https://www.avilist.org) | CC BY 4.0 |
+| Conservation status | [IUCN Red List 2026-1](https://doi.org/10.15468/0qnb58), via GBIF; species matched by [AviList v2026](https://www.avilist.org) | CC BY 4.0 |
 | Bird identification | [BirdTrace](https://huggingface.co/warden123/BirdTrace-FastViT-MA36-10K) by warden123, converted to Core ML | CC BY-NC 4.0 |
 | Borders | [Natural Earth](https://www.naturalearthdata.com) | Public domain |
 | Icons | [Lucide](https://lucide.dev) | ISC |

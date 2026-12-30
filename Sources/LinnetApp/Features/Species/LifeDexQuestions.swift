@@ -2,7 +2,7 @@ import LinnetCore
 import SwiftUI
 
 /// 待核对: what the app cannot settle by itself about a species, in one sentence with one button that leads to where it is
-/// settled. On the species page it is a line under the title card; on the atlas, the list behind "N 种待核对", which also
+/// settled. On the species page it is a line above the photo; on the atlas, the list behind "N 种待核对", which also
 /// holds species that have no number yet and so no page.
 extension LifeDexQuestion {
     var reason: String {
@@ -42,7 +42,7 @@ extension AppModel {
     }
 }
 
-/// The line under a species page's title card.
+/// The line above a species page's photo.
 struct LifeDexQuestionNotice: View {
     let question: LifeDexQuestion
     @EnvironmentObject private var model: AppModel

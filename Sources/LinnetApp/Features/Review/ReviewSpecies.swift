@@ -55,8 +55,9 @@ import SwiftUI
         for (i, p) in all.at.enumerated() where i < birds.count { birds[i].home = p }
         let fresh = birds.indices.filter { !isTwo || birds[$0].seen.number != nil }
         if isFew {
-            // Too few to write a number with: large pictures, and the number beside them.
-            let x0 = grid.x(4), w = grid.width - grid.margin - x0, h = grid.foot - grid.top, g = grid.gutter, n = fresh.count
+            // Too few to write a number with: large pictures, and the number beside them. They begin under the words at the upper right,
+            // where the written number does too.
+            let x0 = grid.x(4), y0 = box.minY, w = grid.width - grid.margin - x0, h = grid.foot - y0, g = grid.gutter, n = fresh.count
             var best = -1.0, columns = 1, side: CGFloat = 0
             for k in 1...max(1, n) {
                 let rows = (n + k - 1) / k, q = min((w - CGFloat(k - 1) * g) / CGFloat(k), (h - CGFloat(rows - 1) * g) / CGFloat(rows), grid.column * 2 + g), f = q * (1 - CGFloat(k * rows - n) * 0.05)
@@ -64,7 +65,7 @@ import SwiftUI
             }
             discNew = side
             for (i, b) in fresh.enumerated() {
-                let p = CGPoint(x: x0 + CGFloat(i % columns) * (side + g) + side / 2, y: grid.top + CGFloat(i / columns) * (side + g) + side / 2)
+                let p = CGPoint(x: x0 + CGFloat(i % columns) * (side + g) + side / 2, y: y0 + CGFloat(i / columns) * (side + g) + side / 2)
                 birds[b].own = p; if !isTwo { birds[b].home = p; discAll = side }
             }
         } else {

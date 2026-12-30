@@ -1,0 +1,11 @@
+IUCN Red List categories shown on species pages come from the IUCN Red List of Threatened Species.
+
+IUCN (2026). The IUCN Red List of Threatened Species. Version 2026-1. https://www.iucnredlist.org. Downloaded on 2026-07-28. https://doi.org/10.15468/0qnb58
+
+The IUCN Red List of Threatened Species, as published through GBIF.org, is licensed under CC BY 4.0. To view a copy of this license, visit https://creativecommons.org/licenses/by/4.0/
+
+Linnet uses the birds' names, categories and page numbers, unchanged, arranged by eBird's species in red-list-birds.json by Scripts/generate_red_list.py. Which bird of the Red List is which species of eBird's follows AviList:
+
+AviList Core Team. 2026. AviList: The Global Avian Checklist, v2026. https://doi.org/10.2173/avilist.v2026
+
+AviList: The Global Avian Checklist © 2026 by AviList Core Team is licensed under CC BY 4.0. To view a copy of this license, visit https://creativecommons.org/licenses/by/4.0/

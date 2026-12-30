@@ -147,7 +147,7 @@ macOS 26 以降が必要です。
 > [!NOTE]
 > <strong>使う前に</strong>
 >
-> - ユニバーサル版には Apple シリコン用と Intel Mac 用の両方が含まれます。動作を確認したのは macOS 27.2 の Apple シリコン搭載 Mac 1 台です。Intel Mac と macOS 26 では未確認です。
+> - ユニバーサル版には Apple シリコン用と Intel Mac 用の両方が含まれます。動作を確認したのは macOS 27.3 の Apple シリコン搭載 Mac 1 台です。Intel Mac と macOS 26 では未確認です。
 > - 識別モデル BirdTrace は CC BY-NC 4.0、GBIF 経由で取得した eBird 観察データセットは CC BY 4.0 です。鳥名と分類には eBird の利用規約（非商用に限る）が適用されます。
 > - Linnet のバックアップに入るのはライブラリだけです。RAW と書き出した写真は、別にバックアップしてください。
 
@@ -214,7 +214,7 @@ Copyright © 2026 hisashichin. Linnet 独自のコードには、[GNU 一般公�
 |---|---|---|
 | 鳥の名前と分類 | [eBird](https://ebird.org)（コーネル大学鳥類学研究室） | eBird の規約、非商用のみ |
 | 国ごとの鳥のリスト | [eBird 観察データセット](https://doi.org/10.15468/aomfnb)（コーネル大学鳥類学研究室、GBIF 経由）を国ごとに整理 | CC BY 4.0 |
-| 保全状況 | IUCN レッドリスト（[AviList v2026](https://www.avilist.org) 経由） | CC BY 4.0 |
+| 保全状況 | [IUCN レッドリスト 2026-1](https://doi.org/10.15468/0qnb58)（GBIF 経由）。種の対応は [AviList v2026](https://www.avilist.org) による | CC BY 4.0 |
 | 鳥の識別 | [BirdTrace](https://huggingface.co/warden123/BirdTrace-FastViT-MA36-10K)（warden123）を Core ML に変換 | CC BY-NC 4.0 |
 | 国境と州境 | [Natural Earth](https://www.naturalearthdata.com) | パブリックドメイン |
 | アイコン | [Lucide](https://lucide.dev) | ISC |

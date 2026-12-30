@@ -48,7 +48,7 @@ struct ReviewLayer: NSViewRepresentable {
 }
 final class ReviewWindowLayer: NSView {
     let stage: ReviewStage
-    private var keys: Any?, wheel: Any?, rolled: CGFloat = 0
+    private var keys: Any?, wheel: Any?, closing: Any?, rolled: CGFloat = 0
     /// The one on screen, for the window its panels belong to.
     static weak var current: ReviewWindowLayer?
     init(stage: ReviewStage, model: AppModel) {
@@ -69,6 +69,17 @@ final class ReviewWindowLayer: NSView {
         }
     }
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+    /// Closed over the review, the window takes it along: the App goes on without one, and the next window came up as if the review still
+    /// lay over it, with nothing to be clicked but the way back. Said once the window is gone: a change while it is taken down has SwiftUI
+    /// bring a toolbar up to date whose window is going, and that ended the App.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let closing { NotificationCenter.default.removeObserver(closing) }; closing = nil
+        guard let window else { return }
+        closing = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: nil) { [weak self] _ in
+            MainActor.assumeIsolated { if let stage = self?.stage { DispatchQueue.main.async { stage.closed() } } }
+        }
+    }
     private func mine(_ number: Int) -> Bool { number == window?.windowNumber && window?.attachedSheet == nil }
     private func take(_ code: UInt16, held: Bool, window number: Int) -> Bool {
         guard mine(number), !held else { return false }
