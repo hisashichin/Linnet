@@ -7,7 +7,7 @@
 <meta property="og:locale" content="zh_CN">
 <meta property="og:title" content="Linnet — 再遇见那只鸟，在你拍下的照片里">
 <meta property="og:description" content="在 Mac 上识鸟、选片，把照片和 eBird 清单对上。翻开自己的图鉴，看看第一次遇见每种鸟的日子。">
-<meta property="og:image" content="https://hisashichin.github.io/Linnet/a/brand/linnet-home-osprey-zh-CN.jpg?v=2">
+<meta property="og:image" content="https://hisashichin.github.io/Linnet/a/brand/linnet-home-osprey-zh-CN.jpg?v=3">
 <meta property="og:image:type" content="image/jpeg">
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="640">
@@ -15,7 +15,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Linnet — 再遇见那只鸟，在你拍下的照片里">
 <meta name="twitter:description" content="在 Mac 上识鸟、选片，把照片和 eBird 清单对上。翻开自己的图鉴，看看第一次遇见每种鸟的日子。">
-<meta name="twitter:image" content="https://hisashichin.github.io/Linnet/a/brand/linnet-home-osprey-zh-CN.jpg?v=2">
+<meta name="twitter:image" content="https://hisashichin.github.io/Linnet/a/brand/linnet-home-osprey-zh-CN.jpg?v=3">
 <meta name="twitter:image:alt" content="Linnet 图标和 Mac 版首页，展示展翅的鱼鹰、年度观鸟记录和最近加入图鉴的鸟种。">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Linnet</title>
 <meta name="apple-mobile-web-app-title" content="Linnet">
@@ -26,8 +26,8 @@
 <link rel="apple-touch-icon" sizes="180x180" href="../a/brand/apple-touch-icon.png">
 <link rel="preload" href="../a/brand/Figtree.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="stylesheet" href="../quiz.css?v=67efb5ad">
-<link rel="stylesheet" href="../motion.css?v=acb7decc">
-<link rel="stylesheet" href="../interactions.css?v=f7729a50">
+<link rel="stylesheet" href="../motion.css?v=3dc20005">
+<link rel="stylesheet" href="../interactions.css?v=16009a60">
 <style>
 .s1 h1 {line-height:1.16;padding-left:.46em}
 .s1 .lead {word-break:keep-all}
@@ -59,12 +59,10 @@
   <path d="M16 17h.01" /></symbol>
 <symbol id="lucide-map-pin" viewBox="0 0 24 24"><path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0" />
   <circle cx="12" cy="10" r="3" /></symbol>
-<symbol id="lucide-chart-no-axes-combined" viewBox="0 0 24 24"><path d="M12 16v5" />
-  <path d="M16 14.639V21" />
-  <path d="M20 10.656V21" />
-  <path d="m22 3-8.646 8.646a.5.5 0 0 1-.708 0L9.354 8.354a.5.5 0 0 0-.707 0L2 15" />
-  <path d="M4 18.463V21" />
-  <path d="M8 14.656V21" /></symbol>
+<symbol id="lucide-chart-column" viewBox="0 0 24 24"><path d="M3 3v16a2 2 0 0 0 2 2h16" />
+  <path d="M18 17V9" />
+  <path d="M13 17V5" />
+  <path d="M8 17v-3" /></symbol>
 <symbol id="lucide-star" viewBox="0 0 24 24"><path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.12 2.12 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.12 2.12 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.12 2.12 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.12 2.12 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.12 2.12 0 0 0 1.597-1.16z" /></symbol>
 <symbol id="lucide-bird" viewBox="0 0 24 24"><path d="M16 7h.01" />
   <path d="M3.4 18H12a8 8 0 0 0 8-8V7a4 4 0 0 0-7.28-2.3L2 20" />
@@ -134,19 +132,19 @@
   <div class="side">
     <h2 id="trip-title">一次出行，<br>图鉴多一页。</h2>
     <ol>
-      <li class="on"><button aria-current="step"><b>建立出行</b><span>可以导入 eBird 清单，也可以只用照片建立出行。</span></button></li>
+      <li class="on"><button aria-current="step"><b>建立出行</b><span>把照片或 eBird 清单拖进 Linnet，按日期归入出行。没有清单的日子，照片会自己成为一次出行。</span></button></li>
       <li><button><b>匹配照片</b><span>有清单时，Linnet 按拍摄时间匹配照片与清单。</span></button></li>
-      <li><button><b>认出鸟名</b><span>有适用的国家或地区名录时，Linnet 会参考它为候选排序。鸟名由你确认。</span></button></li>
+      <li><button><b>认出鸟名</b><span>先找到鸟，再放大识别一次。有适用的地区名录时，会参考它为候选排序。鸟名由你确认。</span></button></li>
       <li><button><b>挑选佳片</b><span>并排看一组连拍，给鸟儿回头的那一帧打颗星。</span></button></li>
-      <li><button><b>进入图鉴</b><span>翻开物种页，从初见那天起回顾历次观察。有照片时，还能一起看。</span></button></li>
+      <li><button><b>进入图鉴</b><span>物种页一次显示一天。左右滑动，从初见那天起，翻看历次相遇。</span></button></li>
     </ol>
   </div>
   <button class="stack" aria-label="放大查看出行界面">
-    <img class="on" src="../a/s/list-light.webp" alt="导入清单">
-    <img src="../a/s/outing-light.webp" alt="照片归位">
-    <img src="../a/s/identify-light.webp" alt="认出鸟名">
-    <img src="../a/s/select-light.webp" alt="挑选佳片">
-    <img src="../a/s/bird-light.webp" alt="进入图鉴">
+    <img class="on" src="../a/s/list-zh.webp" alt="导入清单">
+    <img src="../a/s/outing-zh.webp" alt="照片归位">
+    <img src="../a/s/identify-zh.webp" alt="认出鸟名">
+    <img src="../a/s/select-zh.webp" alt="挑选佳片">
+    <img src="../a/s/bird-zh.webp" alt="进入图鉴">
   </button>
   </div></div>
 </section>
@@ -154,7 +152,7 @@
 <section class="s5" id="record">
   <img src="../a/kingfisher-warm.webp" alt="停在枯枝上的普通翠鸟">
   <div class="memory">
-    <span>图鉴第 57 种</span><h2>普通翠鸟</h2>
+    <span>图鉴第 110 种</span><h2>普通翠鸟</h2>
     <p lang="la">Alcedo atthis</p>
     <section class="first"><h3>第一次见到它</h3>
       <p>2026 年 12 月 5 日 · 08:41<br>青空市 · 月见湿地公园</p>
@@ -194,7 +192,7 @@
       <div class="pins"></div><div class="place"></div>
     </div>
   </article>
-  <article class="c-sta"><h3><svg aria-hidden="true" class="lucide"><use href="#lucide-chart-no-axes-combined"/></svg>统计 · 种数增长</h3><p>另可按年份、地区或科查看统计。</p>
+  <article class="c-sta"><h3><svg aria-hidden="true" class="lucide"><use href="#lucide-chart-column"/></svg>统计 · 种数增长</h3><p>另可按年份、地区或科查看统计。</p>
     <div class="chart demo"><strong aria-live="polite"></strong>
       <div class="plot"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M0 95H8V86H29V67H50V54H71V35H92V10H100"/></svg></div>
       <div class="scale"><span>11 月</span><span>12 月</span></div>
@@ -217,8 +215,8 @@
 
 <section class="s7" id="compare">
   <div class="dusk">
-    <div class="half day"><h2>天色渐暗，慢慢选片。</h2><img class="win" src="../a/s/home-light.webp" alt="Linnet 的浅色外观"></div>
-    <div class="half night"><h2 aria-hidden="true">天色渐暗，慢慢选片。</h2><img class="win" src="../a/s/home-dark.webp" alt="Linnet 的深色外观"></div>
+    <div class="half day"><h2>天色渐暗，慢慢选片。</h2><img class="win" src="../a/s/home-light-zh.webp" alt="Linnet 的浅色外观"></div>
+    <div class="half night"><h2 aria-hidden="true">天色渐暗，慢慢选片。</h2><img class="win" src="../a/s/home-dark-zh.webp" alt="Linnet 的深色外观"></div>
   </div>
 </section>
 
@@ -234,14 +232,14 @@
 
 <section class="s8" id="faq">
 <h2>常见问题</h2><div>
-<details open><summary>必须使用 eBird 吗？</summary><p>有清单时，Linnet 会按拍摄时间匹配照片，并列出当天记录的鸟。没有清单也可以用照片建立出行、鉴定和选片。确认的鸟种同样会计入图鉴。</p></details>
+<details open><summary>必须使用 eBird 吗？</summary><p>不必。没有清单的日子，照片会自己成为一次出行，同样可以鉴定和选片，确认的鸟种计入图鉴。有清单时，Linnet 会按拍摄时间匹配照片，并列出当天记录的鸟。</p></details>
 <details><summary>必须使用 Lightroom 吗？</summary><p>不必。Linnet 能读取任意软件导出的 JPEG、TIFF、PNG、JPEG XL、AVIF 和 HEIC 成片。RAW 的星级和旗标写入原片旁的同名 .xmp，Lightroom 可以读取，原片不变。已在 Lightroom 9.6 上验证，尚未测试 Lightroom Classic 和 Capture One。相机或手机直出的 JPEG、HEIF 的星级和旗标只保存在 Linnet 里。</p></details>
-<details><summary>哪些 Mac 可以用？</summary><p>需要 macOS 26 或更新版本。通用安装包包含 Apple 芯片和 Intel Mac 两种架构的版本。已在一台运行 macOS 27.2 的 Apple 芯片 Mac 上测试，尚未在 Intel Mac 或 macOS 26 上实测。</p></details>
-<details><summary>支持哪些相机和照片格式？</summary><p>Linnet 扫描以下扩展名的 RAW 文件：NEF、NRW、RAF、CR2、CR3、CRW、ARW、SRF、SR2、ORF、RW2、DNG、PEF、3FR、FFF、RWL、IIQ、SRW、ERF、MOS。能否解码还取决于 macOS 对相机型号的支持。也可以导入相机或手机直出、未经编辑的 JPEG 和 HEIF。</p></details>
+<details><summary>哪些 Mac 可以用？</summary><p>需要 macOS 26 或更新版本。通用安装包包含 Apple 芯片和 Intel Mac 两种架构的版本。已在一台运行 macOS 27.3 的 Apple 芯片 Mac 上测试，尚未在 Intel Mac 或 macOS 26 上实测。</p></details>
+<details><summary>支持哪些相机和照片格式？</summary><p>Linnet 扫描以下扩展名的 RAW 文件：NEF、NRW、RAF、CR2、CR3、CRW、ARW、SRF、SR2、ORF、RW2、DNG、PEF、3FR、FFF、RWL、IIQ、SRW、ERF、MOS。能否解码还取决于 macOS 对相机型号的支持。也可以导入相机或手机直出、未经编辑的 JPEG 和 HEIF。尼康 Z、索尼、佳能和富士相机记录的对焦点，会用于自动识别和评星。接上相机的存储卡时，Linnet 会提示添加卡中的新照片。</p></details>
 <details><summary>为什么系统提示无法验证 App？</summary><p>Linnet 尚未经过 Apple 公证。请参阅<a href="#install">首次打开说明</a>，确认是否可以继续。也可以<a href="https://github.com/hisashichin/Linnet/blob/main/Docs/BUILDING.zh-CN.md">从源码构建</a>。</p></details>
 <details><summary>照片会上传或被修改吗？</summary><p>照片保存在 Mac 上，识鸟也在本机完成。Linnet 不改写照片文件，选择「移动」时会改变文件位置。查询鸟名和地区名录、保护等级、加载 Apple 地图和检查更新时可能联网。</p></details>
 <details><summary>怎样换到另一台 Mac？</summary><p>在「设置 › 资料库」里创建完整备份，到新 Mac 上恢复。备份只包含资料库，原片和成片要另行复制，再到设置里重新选择照片文件夹。</p></details>
-<details><summary>在哪里查看年度回顾？</summary><p>12 月 1 日至次年 1 月 31 日，打开首页就能回顾去过的地方、遇见的鸟和每月照片。每页都可导出为图片。</p><img src="../a/s/review-light.webp" alt="年度回顾的六张邮票式页面" loading="lazy"></details></div></section>
+<details><summary>在哪里查看年度回顾？</summary><p>12 月 1 日至次年 1 月 31 日，打开首页就能回顾去过的地方、遇见的鸟和每月照片。每页都可导出为图片。</p><img src="../a/s/review-zh.webp" alt="年度回顾的六张邮票式页面" loading="lazy"></details></div></section>
 
 <section class="s9 dark" id="get"><div class="fill land"><div class="lpic"></div></div><div class="fill glow"></div><img class="ic" src="../a/brand/icon.webp" alt="">
 <h2>下一次，去看什么鸟？</h2><div class="acts"><a class="btn main sq" data-download href="https://github.com/hisashichin/Linnet/releases/latest">下载 Mac 版 ↓</a><a class="btn soft sq" href="#install">安装说明 ↑</a></div>
@@ -251,7 +249,7 @@
 <footer><div class="signature"><a class="brand" href="#top"><img src="../a/brand/icon.webp" alt="">Linnet</a><a class="author" lang="en" href="https://github.com/hisashichin">Designed by Hisashi</a></div>
 <nav><a href="#quiz">识别</a><a href="#trip">出行</a><a href="#more">功能</a><a href="#install">安装</a><a href="#faq">常见问题</a></nav>
 <nav><a href="https://github.com/hisashichin/Linnet">GitHub</a><a href="https://github.com/hisashichin/Linnet/issues/new/choose">反馈问题</a><a href="https://github.com/hisashichin/Linnet/blob/main/CHANGELOG.md">更新记录</a></nav>
-<nav><button data-credits>照片与署名</button><a href="https://github.com/hisashichin/Linnet/blob/main/Docs/README.zh-CN.md">来源与许可</a></nav><p>Linnet 自有代码采用 GPL-3.0-or-later，App 图标除外。识鸟模型 BirdTrace 采用 CC BY-NC 4.0。鸟名与分类遵循 eBird 条款，仅限非商业使用。经 GBIF 获取的 eBird 观测数据集采用 CC BY 4.0。</p></footer>
+<nav><button data-credits>照片与署名</button><a href="https://github.com/hisashichin/Linnet/blob/main/Docs/README.zh-CN.md">来源与许可</a></nav><p>Linnet 自有代码采用 GPL-3.0-or-later，App 图标除外。识鸟模型 BirdTrace 采用 CC BY-NC 4.0。IUCN 红色名录 2026-1 的鸟类资料采用 CC BY 4.0。鸟名与分类遵循 eBird 条款，仅限非商业使用。经 GBIF 获取的 eBird 观测数据集采用 CC BY 4.0。</p></footer>
 
 <dialog id="credits" class="sq" aria-labelledby="byline">
   <button class="x" aria-label="关闭">×</button>
@@ -271,9 +269,9 @@
   <div class="viewer-foot"><button aria-label="上一张"><svg aria-hidden="true" class="lucide"><use href="#lucide-chevron-left"/></svg></button><span></span><button aria-label="下一张"><svg aria-hidden="true" class="lucide"><use href="#lucide-chevron-right"/></svg></button></div>
 </dialog>
 <script defer src="../release.js"></script>
-<script src="../locales.js?v=dd970684"></script>
+<script src="../locales.js?v=7abb3a5c"></script>
 <script src="../base.js?v=e1db3fc3"></script>
 <script src="../quiz.js?v=09fa0325"></script>
-<script src="../page.js?v=26115424"></script>
-<script src="../examples.js?v=9596ef10"></script>
+<script src="../page.js?v=18df2fbf"></script>
+<script src="../examples.js?v=aa7637a4"></script>
 </body></html>

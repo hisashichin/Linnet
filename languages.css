@@ -43,10 +43,6 @@ footer nav {overflow-wrap:anywhere}
 .grid .flags button {font-size:13px;gap:3px}
 #credits h2 {padding-right:32px}
 #viewer .zoom {white-space:nowrap}
-.stack img {height:100%;object-fit:cover;transform:scale(1.039)}
-.dusk .win,.stack {box-shadow:none}
-.dusk .win {border-radius:0}
-.stack {background:transparent;box-shadow:0 16px 45px -16px #1c2c4e4d}
 
 @media(min-width:860px) {
  .grid {grid-template-rows:clamp(390px,33vw,414px) 357px}

@@ -19,11 +19,11 @@
   // 同一天会见到不同的鸟。始终以照片编号查找记录，不通过日期猜是哪张照片。
   const {places}=ui;
   const samples=[
-    {no:45,month:11,day:14,pin:0,photo:'dunlin',focus:'52% 8%',stars:3,answer:1},
-    {no:48,month:11,day:14,pin:0,photo:'osprey',focus:'40% 35%',stars:5,answer:2},
-    {no:50,month:12,day:5,pin:1,photo:'gadwall',focus:'6% 10%',stars:2,answer:0},
-    {no:53,month:12,day:12,pin:2,photo:'grebe',focus:'68% 69%',stars:3,answer:1},
-    {no:57,month:12,day:5,pin:1,photo:'kingfisher-a',focus:'23% 8%',stars:4,answer:0}
+    {no:104,month:11,day:14,pin:0,photo:'sanderling',focus:'40% 35%',stars:5,answer:2},
+    {no:105,month:11,day:14,pin:0,photo:'dunlin',focus:'52% 8%',stars:3,answer:1},
+    {no:107,month:12,day:5,pin:1,photo:'gadwall',focus:'6% 10%',stars:2,answer:0},
+    {no:108,month:12,day:12,pin:2,photo:'grebe',focus:'68% 69%',stars:3,answer:1},
+    {no:110,month:12,day:5,pin:1,photo:'kingfisher-a',focus:'23% 8%',stars:4,answer:0}
   ];
   const records=samples.map(r=>{
     const options=ui.ids[r.no];
@@ -72,7 +72,7 @@
     next.hidden=sameDay.length<2;
     next.onclick=()=>cycle(sameDay);
   }
-  months.forEach((b,i)=>b.onclick=()=>show(i?57:45));
+  months.forEach((b,i)=>b.onclick=()=>show(i?110:104));
   [[77,49],[30,68],[41,26]].forEach(([x,y],pin)=>{
     const group=records.filter(r=>r.pin===pin);
     const b=button($('.pins'),places[pin],()=>cycle(group));
@@ -114,7 +114,7 @@
       button(message,ui.reset,()=>identify(-1)).innerHTML=icon('rotate-ccw')+ui.retry;
     } else message.textContent=n<0?ui.pending:hint;
     $('.calendar .species').textContent=name+(confirmed?' ✓':'');
-    $('.chart strong').innerHTML=ui.number(no)+' · '+name+(confirmed?' ✓':'')+'<small>'+ui.first(no<50?ui.date(11,14):ui.date(12,5))+'</small>';
+    $('.chart strong').innerHTML=ui.number(no)+' · '+name+(confirmed?' ✓':'')+'<small>'+ui.first(no<107?ui.date(11,14):ui.date(12,5))+'</small>';
     $('.place').textContent=places[current.pin]+' · '+name;
   }
   choices.forEach((b,i)=>b.onclick=()=>identify(i));
@@ -135,9 +135,9 @@
     identify(current.pick);
   }
   $('.visit').onclick=()=>{
-    show(57);
+    show(110);
     $('#more').scrollIntoView({block:'start'});
     $('.dates button[aria-pressed=true]').focus({preventScroll:true});
   };
-  show(57);
+  show(110);
 })();

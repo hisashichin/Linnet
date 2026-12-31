@@ -279,6 +279,5 @@ footer p { color:#63758c }
   position:absolute;inset:0;overflow:hidden;pointer-events:none
 }
 .slots span {
-  position:absolute;translate:-50% -50%;width:14.55%;aspect-ratio:1;
-  border-radius:5%;opacity:1;background:#f1f3f6;
+  position:absolute;translate:-50% -50%;aspect-ratio:1;
 }

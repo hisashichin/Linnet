@@ -11,8 +11,8 @@
 .languages a:hover {background:#eef3fa}
 .languages [aria-current]::after {content:"✓";color:var(--blue)}
 .slots {clip-path:inset(0 0 calc(100% * 16 / 1680))}
-.atlas .slots span {background:url(a/s/feather-slot.png) center / cover no-repeat}
-.fly span {position:absolute;background-image:url(a/s/species-light.webp);background-repeat:no-repeat;border-radius:10%}
+.atlas .slots span,.fly span {background-repeat:no-repeat}
+.fly span {position:absolute;border-radius:10%}
 .s2 {display:flex;flex-direction:column;justify-content:center;gap:clamp(24px,3vw,46px)}
 .s2 h2 {display:grid;gap:.62em;letter-spacing:.005em;line-height:1.28}
 .s2 p {font-size:clamp(17px,2.04vw,30px);color:#65788f;line-height:1.67;font-weight:530;text-wrap:balance}
@@ -295,7 +295,7 @@ footer .brand {margin-bottom:0}
 .s8 details img {display:block;border-radius:16px}
 .view-frame img {border-radius:2.03% / 3.095%}
 @supports (corner-shape:superellipse(1.7)) {
-  :is(.sq,.languages a,.win,.fly span,.slots span,.pile img,.sheet,.stack,.visit,
+  :is(.sq,.languages a,.win,.fly span,.pile img,.sheet,.stack,.visit,
     .grid article,.grid .demo,.calendar figure,.monthbar button,.place,.flags button,
     .stars,.identify img,.choices button,.s8 details img,.view-frame img) {
     corner-shape:superellipse(1.7)
@@ -345,3 +345,7 @@ footer .brand {margin-bottom:0}
     color:#33230c;-webkit-text-fill-color:#33230c;
   }
 }
+/* “图鉴多一页。”不拆成两行，句号右边本来就空着。 */
+@media(min-width:860px) {.side h2:lang(zh) {white-space:nowrap}}
+/* 手机上的说明有两三行，和截图之间留出空。 */
+@media(max-width:690px) {#trip .side ol {padding-bottom:62px}}

@@ -9,36 +9,43 @@ const enter = new IntersectionObserver(entries => {
 $$('.s2,.s5,.s6,.grid article,.s9').forEach(el => enter.observe(el));
 $$('.grid article').forEach((tile,i) => tile.style.setProperty('--wait', (i<2?i:i-2)*.075+'s'));
 
-// 六张新照片和落点都取自同一张 2560 × 1680 的图鉴。末行只使用窗口内可见的部分。
+// 六张新照片和空格子都取自真实的图鉴页，2560 × 1680，格子的位置由 tools/screens/make.py 量出，三种语言相同。
 const atlas=$('.atlas'), intro=$('.s1'), portrait=$('.s5'), kingfisher=$('.s5 img');
 const fly=$('.fly'), slotLayer=atlas.appendChild(document.createElement('span'));
 slotLayer.className='slots';
 slotLayer.setAttribute('aria-hidden','true');
-const columns=[344,736,1128,1520,1912,2304], rowsY=[440,986,1532];
+const cell=354.67, columns=[0,1,2,3,4,5].map(i=>337.33+394.67*i), rowsY=[433.33,1004,1574.67], floor=1664;
+const full='url("'+$('.win',atlas).src+'")', empty='url("'+new URL('a/s/atlas-empty.webp',assetRoot)+'")';
+// 从整张图里取一块，作为元素的背景。
+function cut(el,image,cx,cy,width,height){
+  el.style.backgroundImage=image;
+  el.style.backgroundSize=2560/width*100+'% auto';
+  el.style.backgroundPosition=(cx-width/2)/(2560-width)*100+'% '+(cy-height/2)/(1680-height)*100+'%';
+}
+// 还没有照片的格子，连同四周一圈页面底色，正好盖住底图上的照片。
 function slot(col,row){
-  const el=slotLayer.appendChild(document.createElement('span'));
+  const el=slotLayer.appendChild(document.createElement('span')), around=cell+16;
   el.style.left=columns[col]/25.6+'%';
   el.style.top=rowsY[row]/16.8+'%';
+  el.style.width=around/25.6+'%';
+  cut(el,empty,columns[col],rowsY[row],around,around);
   return el;
 }
-// 列、行、初始中心、宽度、倾角、起飞延迟和弧线偏移。
+// 列、行、初始中心、宽度、倾角、起飞延迟和弧线偏移。末行只用窗口里看得到的部分。
 const photos=[
-  [3,1,123,204,144,-6,125,-108,-28],
-  [0,2,51,396,178,4,250,-34,76],
-  [4,0,296,359,104,-3,175,9,-48],
+  [2,2,123,204,144,-6,125,-108,-28],
+  [5,0,51,396,178,4,250,-34,76],
+  [2,0,296,359,104,-3,175,9,-48],
   [0,0,1318,196,147,5,0,92,44],
-  [2,0,1398,404,168,-5,85,-12,121],
+  [0,2,1398,404,168,-5,85,-12,121],
   [0,1,1143,360,106,4,205,-26,111]
 ].map(([col,row,x,y,size,angle,delay,bow,lift])=>{
   const tile=fly.appendChild(document.createElement('span'));
-  const height=row===2?316:368;
-  const cx=columns[col], cy=rowsY[row]-(368-height)/2;
+  const top=rowsY[row]-cell/2, height=Math.min(cell,floor-top);
+  const cx=columns[col], cy=top+height/2;
   const width=160;
-  Object.assign(tile.style,{
-    width:width+'px',height:width*height/368+'px',left:-width/2+'px',top:-width*height/736+'px',
-    backgroundSize:2560/368*100+'% auto',
-    backgroundPosition:(cx-184)/(2560-368)*100+'% '+(cy-height/2)/(1680-height)*100+'%'
-  });
+  Object.assign(tile.style,{width:width+'px',height:width*height/cell+'px',left:-width/2+'px',top:-width*height/cell/2+'px'});
+  cut(tile,full,cx,cy,cell,height);
   return {tile,empty:slot(col,row),cx,cy,x:x-720,y,size,angle,delay,bow,lift};
 });
 // 前段加速，中段滑行，最后约三成时间留给贴合与回稳。
@@ -63,7 +70,7 @@ function drawFlight(){
     const t=cl((clock-f.delay)/flightMs), p=approach(t), arc=Math.sin(Math.PI*p);
     const x=mix(f.x*scale,(f.cx-1280)*ratio,p)+arc*f.bow*scale;
     const y=mix(f.y*py,top+f.cy*ratio,p)+arc*f.lift*scale;
-    const size=mix(f.size*scale,368*ratio,p)*settle(t);
+    const size=mix(f.size*scale,cell*ratio,p)*settle(t);
     const style=f.tile.style;
     style.transform='translate3d('+x+'px,'+y+'px,0) rotate('+f.angle*(1-p)+'deg) scale('+size/160+')';
     style.boxShadow='0 12px 28px -8px rgba(22,41,71,'+(.3*(1-p))+')';

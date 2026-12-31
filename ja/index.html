@@ -7,7 +7,7 @@
 <meta property="og:locale" content="ja_JP">
 <meta property="og:title" content="Linnet — 自分の写真でつくる、野鳥のライフリスト">
 <meta property="og:description" content="Mac で鳥の名前を調べ、探鳥の記録にお気に入りの一枚を。写真と eBird のチェックリストを結びつけて、初めて出会った日を振り返れます。">
-<meta property="og:image" content="https://hisashichin.github.io/Linnet/a/brand/linnet-home-osprey-ja.jpg">
+<meta property="og:image" content="https://hisashichin.github.io/Linnet/a/brand/linnet-home-osprey-ja.jpg?v=3">
 <meta property="og:image:type" content="image/jpeg">
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="640">
@@ -15,7 +15,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Linnet — 自分の写真でつくる、野鳥のライフリスト">
 <meta name="twitter:description" content="Mac で鳥の名前を調べ、探鳥の記録にお気に入りの一枚を。写真と eBird のチェックリストを結びつけて、初めて出会った日を振り返れます。">
-<meta name="twitter:image" content="https://hisashichin.github.io/Linnet/a/brand/linnet-home-osprey-ja.jpg">
+<meta name="twitter:image" content="https://hisashichin.github.io/Linnet/a/brand/linnet-home-osprey-ja.jpg?v=3">
 <meta name="twitter:image:alt" content="Linnet のアイコンと Mac 版のホーム画面。翼を広げたミサゴの写真と年間の探鳥記録、最近出会った鳥たち。">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Linnet</title>
 <meta name="apple-mobile-web-app-title" content="Linnet">
@@ -26,9 +26,9 @@
 <link rel="apple-touch-icon" sizes="180x180" href="../a/brand/apple-touch-icon.png">
 <link rel="preload" href="../a/brand/Figtree.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="stylesheet" href="../quiz.css?v=67efb5ad">
-<link rel="stylesheet" href="../motion.css?v=acb7decc">
-<link rel="stylesheet" href="../interactions.css?v=f7729a50">
-<link rel="stylesheet" href="../languages.css?v=aa3d8933">
+<link rel="stylesheet" href="../motion.css?v=3dc20005">
+<link rel="stylesheet" href="../interactions.css?v=16009a60">
+<link rel="stylesheet" href="../languages.css?v=6ab63bb8">
 </head>
 <body>
 <svg aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden" xmlns="http://www.w3.org/2000/svg">
@@ -46,12 +46,10 @@
   <path d="M16 17h.01" /></symbol>
 <symbol id="lucide-map-pin" viewBox="0 0 24 24"><path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0" />
   <circle cx="12" cy="10" r="3" /></symbol>
-<symbol id="lucide-chart-no-axes-combined" viewBox="0 0 24 24"><path d="M12 16v5" />
-  <path d="M16 14.639V21" />
-  <path d="M20 10.656V21" />
-  <path d="m22 3-8.646 8.646a.5.5 0 0 1-.708 0L9.354 8.354a.5.5 0 0 0-.707 0L2 15" />
-  <path d="M4 18.463V21" />
-  <path d="M8 14.656V21" /></symbol>
+<symbol id="lucide-chart-column" viewBox="0 0 24 24"><path d="M3 3v16a2 2 0 0 0 2 2h16" />
+  <path d="M18 17V9" />
+  <path d="M13 17V5" />
+  <path d="M8 17v-3" /></symbol>
 <symbol id="lucide-star" viewBox="0 0 24 24"><path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.12 2.12 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.12 2.12 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.12 2.12 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.12 2.12 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.12 2.12 0 0 0 1.597-1.16z" /></symbol>
 <symbol id="lucide-bird" viewBox="0 0 24 24"><path d="M16 7h.01" />
   <path d="M3.4 18H12a8 8 0 0 0 8-8V7a4 4 0 0 0-7.28-2.3L2 20" />
@@ -122,19 +120,19 @@
   <div class="side">
     <h2 id="trip-title">探鳥から<br>帰ったら。</h2>
     <ol>
-      <li class="on"><button aria-current="step"><b>探鳥を記録</b><span>eBird のチェックリストを読み込むか、写真だけで探鳥の記録を作れます。</span></button></li>
+      <li class="on"><button aria-current="step"><b>探鳥を記録</b><span>写真か eBird のチェックリストをドロップすると、日付をもとに探鳥にまとめます。写真だけの日も記録できます。</span></button></li>
       <li><button><b>写真を整理</b><span>撮影時刻をもとに写真とチェックリストを照合します。</span></button></li>
-      <li><button><b>鳥を識別</b><span>国や地域の鳥類リストがあれば候補の順位に反映。鳥名は自分で確定します。</span></button></li>
+      <li><button><b>鳥を識別</b><span>まず鳥を見つけ、拡大してもう一度識別します。国や地域の鳥類リストがあれば候補の順位に反映。鳥名は自分で確定します。</span></button></li>
       <li><button><b>一枚を選ぶ</b><span>連写を一枚ずつ見比べて、こちらを向いた瞬間に星をつけます。</span></button></li>
-      <li><button><b>図鑑を開く</b><span>種ごとのページで初見からの観察を振り返れます。写真があれば記録と一緒に。</span></button></li>
+      <li><button><b>図鑑を開く</b><span>種のページは 1 日ずつ表示します。左右にスワイプして、初めて出会った日からの観察を振り返れます。</span></button></li>
     </ol>
   </div>
   <button class="stack" aria-label="探鳥の画面を拡大">
-    <img class="on" src="../intl/assets/screens/ja/calendar-showcase.webp" alt="探鳥を記録">
-    <img src="../intl/assets/screens/ja/outing-showcase.webp" alt="写真を整理">
-    <img src="../intl/assets/screens/ja/identify-showcase.webp" alt="鳥を識別">
-    <img src="../intl/assets/screens/ja/select-showcase.webp" alt="一枚を選ぶ">
-    <img src="../intl/assets/screens/ja/bird-showcase.webp" alt="図鑑を開く">
+    <img class="on" src="../a/s/list-ja.webp" alt="探鳥を記録">
+    <img src="../a/s/outing-ja.webp" alt="写真を整理">
+    <img src="../a/s/identify-ja.webp" alt="鳥を識別">
+    <img src="../a/s/select-ja.webp" alt="一枚を選ぶ">
+    <img src="../a/s/bird-ja.webp" alt="図鑑を開く">
   </button>
   </div></div>
 </section>
@@ -142,7 +140,7 @@
 <section class="s5" id="record">
   <img src="../a/kingfisher-warm.webp" alt="枝にとまるカワセミ">
   <div class="memory">
-    <span>ライフリスト · 57種目</span><h2>カワセミ</h2>
+    <span>ライフリスト · 110種目</span><h2>カワセミ</h2>
     <p lang="la">Alcedo atthis</p>
     <section class="first"><h3>初めて出会った日</h3>
       <p>2026年12月5日（土）8:41<br>青空市・月見湿地公園</p>
@@ -182,7 +180,7 @@
       <div class="pins"></div><div class="place"></div>
     </div>
   </article>
-  <article class="c-sta"><h3><svg aria-hidden="true" class="lucide"><use href="#lucide-chart-no-axes-combined"/></svg>統計</h3><p>種数の推移と初見日。年別・地域別・科別の集計も。</p>
+  <article class="c-sta"><h3><svg aria-hidden="true" class="lucide"><use href="#lucide-chart-column"/></svg>統計</h3><p>種数の推移と初見日。年別・地域別・科別の集計も。</p>
     <div class="chart demo"><strong aria-live="polite"></strong>
       <div class="plot"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M0 95H8V86H29V67H50V54H71V35H92V10H100"/></svg></div>
       <div class="scale"><span>11月</span><span>12月</span></div>
@@ -205,8 +203,8 @@
 
 <section class="s7" id="compare">
   <div class="dusk">
-    <div class="half day"><h2>夜はゆっくり、写真選び。</h2><img class="win" src="../intl/assets/screens/ja/home-light-showcase.webp" alt="ライトモードの Linnet"></div>
-    <div class="half night"><h2 aria-hidden="true">夜はゆっくり、写真選び。</h2><img class="win" src="../intl/assets/screens/ja/home-dark-showcase.webp" alt="ダークモードの Linnet"></div>
+    <div class="half day"><h2>夜はゆっくり、写真選び。</h2><img class="win" src="../a/s/home-light-ja.webp" alt="ライトモードの Linnet"></div>
+    <div class="half night"><h2 aria-hidden="true">夜はゆっくり、写真選び。</h2><img class="win" src="../a/s/home-dark-ja.webp" alt="ダークモードの Linnet"></div>
   </div>
 </section>
 
@@ -224,12 +222,12 @@
 <h2>よくある質問</h2><div>
 <details open><summary>eBird を使っていなくても大丈夫ですか？</summary><p>はい。写真から探鳥の記録を作って、鳥の識別や写真の選別ができます。名前を確定した鳥はライフリストに加わります。eBird をお使いなら、当日のチェックリストと写真を撮影時刻で照合できます。</p></details>
 <details><summary>Lightroom は必要ですか？</summary><p>必要ありません。どのソフトで書き出した写真でも、JPEG、TIFF、PNG、JPEG XL、AVIF、HEIC を読み込めます。RAW の星とフラグは、元のファイルと同じフォルダに同名の .xmp として保存します。元のファイルは書き換えません。Lightroom はこの .xmp を読み取ります。Lightroom 9.6 で確認済みです。Lightroom Classic と Capture One では未確認です。カメラやスマートフォンで撮ったままの JPEG・HEIF の星とフラグは Linnet 内だけに保存されます。</p></details>
-<details><summary>どの Mac で使えますか？</summary><p>macOS 26 以降が必要です。ユニバーサル版には Apple シリコン用と Intel Mac 用の両方が含まれます。動作を確認したのは macOS 27.2 の Apple シリコン搭載 Mac 1 台です。Intel Mac と macOS 26 では未確認です。</p></details>
-<details><summary>どんな写真を読み込めますか？</summary><p>Linnet が読み込みの対象とする RAW の拡張子は NEF、NRW、RAF、CR2、CR3、CRW、ARW、SRF、SR2、ORF、RW2、DNG、PEF、3FR、FFF、RWL、IIQ、SRW、ERF、MOS です。画像を表示できるかどうかは、macOS の機種別対応状況にもよります。カメラやスマートフォンで撮ったままの JPEG・HEIF も読み込めます。</p></details>
+<details><summary>どの Mac で使えますか？</summary><p>macOS 26 以降が必要です。ユニバーサル版には Apple シリコン用と Intel Mac 用の両方が含まれます。動作を確認したのは macOS 27.3 の Apple シリコン搭載 Mac 1 台です。Intel Mac と macOS 26 では未確認です。</p></details>
+<details><summary>どんな写真を読み込めますか？</summary><p>Linnet が読み込みの対象とする RAW の拡張子は NEF、NRW、RAF、CR2、CR3、CRW、ARW、SRF、SR2、ORF、RW2、DNG、PEF、3FR、FFF、RWL、IIQ、SRW、ERF、MOS です。画像を表示できるかどうかは、macOS の機種別対応状況にもよります。カメラやスマートフォンで撮ったままの JPEG・HEIF も読み込めます。ニコン Z、ソニー、キヤノン、富士フイルムのカメラが記録したフォーカス位置は、自動識別と自動評価に使います。カメラのメモリーカードを接続すると、新しい写真の追加を案内します。</p></details>
 <details><summary>macOS が Linnet を検証できないのはなぜですか？</summary><p>Apple の公証を受けていないためです。<a href="#install">初回の起動手順</a>で、開いてよい条件を確認してください。<a href="https://github.com/hisashichin/Linnet/blob/main/Docs/BUILDING.md">ソースからビルドすることもできます</a>。</p></details>
 <details><summary>写真はアップロードされたり、書き換えられたりしますか？</summary><p>写真は Mac に置いたまま、鳥の識別も Mac 上で行います。写真自体は書き換えません。「移動」を選ぶと保存場所が変わります。鳥の名前や地域の鳥類リスト、保全状況の取得、Apple マップの表示、アップデートの確認には通信が発生することがあります。</p></details>
 <details><summary>別の Mac に引っ越すには？</summary><p>「設定」›「ライブラリ」で完全なバックアップを作り、新しい Mac で復元します。元の写真と書き出した写真はバックアップに含まれないので、別途コピーし、設定でフォルダを選び直してください。</p></details>
-<details><summary>1年の振り返りはどこで見られますか？</summary><p>12月1日から翌年1月31日まで、ホームに表示されます。訪れた場所や出会った鳥を、月ごとの一枚と一緒に振り返れます。各ページは画像として保存できます。</p><img src="../intl/assets/screens/ja/review-light.webp" alt="切手のように並んだ1年の振り返り" loading="lazy"></details></div></section>
+<details><summary>1年の振り返りはどこで見られますか？</summary><p>12月1日から翌年1月31日まで、ホームに表示されます。訪れた場所や出会った鳥を、月ごとの一枚と一緒に振り返れます。各ページは画像として保存できます。</p><img src="../a/s/review-ja.webp" alt="切手のように並んだ1年の振り返り" loading="lazy"></details></div></section>
 
 <section class="s9 dark" id="get"><div class="fill land"><div class="lpic"></div></div><div class="fill glow"></div><img class="ic" src="../a/brand/icon.webp" alt="">
 <h2>次は、どんな鳥に会えるだろう。</h2><div class="acts"><a class="btn main sq" data-download href="https://github.com/hisashichin/Linnet/releases/latest">Mac 版をダウンロード ↓</a><a class="btn soft sq" href="#install">インストール手順 ↑</a></div>
@@ -239,7 +237,7 @@
 <footer><div class="signature"><a class="brand" href="#top"><img src="../a/brand/icon.webp" alt="">Linnet</a><a class="author" lang="en" href="https://github.com/hisashichin">Designed by Hisashi</a></div>
 <nav><a href="#quiz">鳥の識別</a><a href="#trip">探鳥</a><a href="#more">機能</a><a href="#install">インストール</a><a href="#faq">よくある質問</a></nav>
 <nav><a href="https://github.com/hisashichin/Linnet">GitHub</a><a href="https://github.com/hisashichin/Linnet/issues/new/choose">不具合を報告</a><a href="https://github.com/hisashichin/Linnet/blob/main/CHANGELOG.md">更新履歴</a></nav>
-<nav><button data-credits>クレジット</button><a href="https://github.com/hisashichin/Linnet/blob/main/Docs/README.ja.md">ライセンス</a></nav><p>Linnet 独自のコードは GPL-3.0-or-laterです。アプリアイコンは対象外です。識別モデル BirdTrace は CC BY-NC 4.0、GBIF 経由で取得した eBird 観察データセットは CC BY 4.0 です。鳥名と分類には eBird の利用規約（非商用に限る）が適用されます。</p></footer>
+<nav><button data-credits>クレジット</button><a href="https://github.com/hisashichin/Linnet/blob/main/Docs/README.ja.md">ライセンス</a></nav><p>Linnet 独自のコードは GPL-3.0-or-laterです。アプリアイコンは対象外です。識別モデル BirdTrace は CC BY-NC 4.0、IUCN レッドリスト 2026-1 の鳥のデータは CC BY 4.0、GBIF 経由で取得した eBird 観察データセットは CC BY 4.0 です。鳥名と分類には eBird の利用規約（非商用に限る）が適用されます。</p></footer>
 
 <dialog id="credits" class="sq" aria-labelledby="byline">
   <button class="x" aria-label="閉じる">×</button>
@@ -259,9 +257,9 @@
   <div class="viewer-foot"><button aria-label="前の画像"><svg aria-hidden="true" class="lucide"><use href="#lucide-chevron-left"/></svg></button><span></span><button aria-label="次の画像"><svg aria-hidden="true" class="lucide"><use href="#lucide-chevron-right"/></svg></button></div>
 </dialog>
 <script defer src="../release.js"></script>
-<script src="../locales.js?v=dd970684"></script>
+<script src="../locales.js?v=7abb3a5c"></script>
 <script src="../base.js?v=e1db3fc3"></script>
 <script src="../quiz.js?v=09fa0325"></script>
-<script src="../page.js?v=26115424"></script>
-<script src="../examples.js?v=9596ef10"></script>
+<script src="../page.js?v=18df2fbf"></script>
+<script src="../examples.js?v=aa7637a4"></script>
 </body></html>
