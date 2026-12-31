@@ -5,6 +5,8 @@ import SwiftUI
 /// a column of its own — written once for the names of one language — each with where it came from and when, the one in
 /// use marked 当前, another to be used instead. Under it the hand-run check against GBIF and Catalogue of Life.
 struct TaxonomyNamesView: View {
+    /// What the species are called throughout; watched, as eBird's names in a language just chosen come after the list.
+    @ObservedObject var names: LifeDexBrowserModel
     @EnvironmentObject private var app: AppModel
     @Environment(\.dismiss) private var dismiss
     @AppStorage(SpeciesNamePreference.key) private var preference = SpeciesNamePreference.automatic
@@ -21,8 +23,11 @@ struct TaxonomyNamesView: View {
     @State private var busy = false
     @State private var search = ""
     private var selected: Taxon? { taxa.first { $0.id == selectedID } }
-    private func name(_ taxon: Taxon) -> String { SpeciesNamePresentation(taxon.fields, preference: preference).primary }
-    private var shown: [Taxon] { search.trimmingCharacters(in: .whitespaces).isEmpty ? taxa : taxa.filter { TaxonSearch.matches($0.fields, search) } }
+    private func name(_ taxon: Taxon) -> String { names.names(taxon, preference: preference).primary }
+    private var shown: [Taxon] {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        return query.isEmpty ? taxa : taxa.filter { TaxonSearch.matches($0.fields, query) || PinyinName.found(query, in: name($0)) }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -43,9 +48,16 @@ struct TaxonomyNamesView: View {
         .frame(width: 820, height: 620)
         .background(AtlasStyle.Palette.content)
         .foregroundStyle(AtlasStyle.Palette.ink)
-        .task { await loadTaxa() }
+        // The list at once, and in its order again when eBird's names, which may come from the network, are there.
+        .task {
+            await loadTaxa(); await app.prepareSpeciesNames(preference)
+            let first = taxa.first?.id; taxa = sorted(taxa)
+            // Nobody has chosen one yet: the one on top again. A name being typed stays with its species.
+            if selectedID == first, customLanguage == nil { selectedID = taxa.first?.id }
+        }
         .task(id: selectedID) { await loadNames() }
         .interactiveDismissDisabled(busy)
+        .atlasLetsAppQuit()
     }
 
     private var speciesList: some View {
@@ -81,8 +93,8 @@ struct TaxonomyNamesView: View {
                 HStack(alignment: .bottom, spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(name(selected)).font(AtlasStyle.Scale.date)
-                        Text(([selected.fields.scientificName] + [selected.fields.lineage.family].compactMap { $0 }).joined(separator: " · "))
-                            .font(AtlasStyle.Scale.body.italic()).foregroundStyle(AtlasStyle.Palette.soft)
+                        Text.run([Text(selected.fields.scientificName).italic(), selected.fields.lineage.family.map { Text($0) }].compactMap { $0 }, separator: " · ")
+                            .font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.soft)
                     }
                     Spacer(minLength: 8)
                 }
@@ -135,6 +147,8 @@ struct TaxonomyNamesView: View {
     static func languageTitle(_ code: String) -> String {
         ["zh-Hans": "中文", "zh-Hant": L("繁体中文"), "ja": "日本語", "en": "English"][code] ?? code
     }
+    /// The same languages as the interface calls them, for a sentence.
+    static func languageName(_ code: String) -> String { ["zh-Hans": L("中文"), "ja": L("日文"), "en": L("英文")][code] ?? languageTitle(code) }
     static let editable = ["zh-Hans", "ja", "en"]
     static func isCustom(_ option: TaxonomyNameOption) -> Bool { option.source.lowercased().contains("manual") }
     /// Chinese, Japanese and English always (each can take a name of one's own), then any other language that has names;
@@ -154,7 +168,7 @@ struct TaxonomyNamesView: View {
             Text(showsLanguage ? Self.languageTitle(language) : "").font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
                 .frame(width: 64, alignment: .leading)
             if customLanguage == language {
-                SettingsTextField(placeholder: L("输入\(Self.languageTitle(language))名称"), text: $customText, width: 240) { saveCustom(language) }
+                SettingsTextField(placeholder: L("输入\(Self.languageName(language))名称"), text: $customText, width: 240) { saveCustom(language) }
                 Spacer(minLength: 8)
                 Button(L("取消")) { customLanguage = nil; customText = "" }.buttonStyle(SettingsButtonStyle())
                 Button(L("保存")) { saveCustom(language) }.buttonStyle(SettingsButtonStyle(prominent: true))
@@ -209,12 +223,14 @@ struct TaxonomyNamesView: View {
         do {
             let store = try await app.workspace.library(), targets = try await store.taxonomySyncTargets()
             let ids = Set(targets.compactMap(\.taxonID))
-            taxa = try await store.taxa(limit: 10_000).filter { ids.contains($0.id) }.sorted {
-                // In the order of the language the names are shown in: pinyin for Chinese, kana order for Japanese.
-                name($0).compare(name($1), options: [.caseInsensitive, .numeric], range: nil, locale: Self.sortLocale(preference.language())) == .orderedAscending
-            }
+            taxa = sorted(try await store.taxa(limit: 10_000).filter { ids.contains($0.id) })
             if !taxa.contains(where: { $0.id == selectedID }) { selectedID = taxa.first?.id }
         } catch { self.error = app.describe(error) }
+    }
+    /// In the order of the language the names are shown in: pinyin for Chinese, kana order for Japanese.
+    private func sorted(_ taxa: [Taxon]) -> [Taxon] {
+        let locale = Self.sortLocale(preference.language())
+        return taxa.map { (name: name($0), taxon: $0) }.sorted { $0.name.compare($1.name, options: [.caseInsensitive, .numeric], range: nil, locale: locale) == .orderedAscending }.map(\.taxon)
     }
     private func loadNames() async {
         guard let id = selectedID else { options = []; shownID = nil; return }

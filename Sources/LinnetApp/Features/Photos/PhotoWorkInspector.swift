@@ -2,11 +2,16 @@ import MapKit
 import LinnetCore
 import SwiftUI
 
-/// The works wall's inspector: the chosen photo, or how many are chosen and what for when there are several. It slides in over the wall's right
-/// side with the choice and out with it, and the wall stays as it is: beside the wall it made every photo smaller, and the one just clicked was
-/// somewhere else.
+/// The works wall's inspector: the chosen photo, or how many are chosen and what for when there are several. It slides in at the page's right
+/// with the choice and out with it, and the wall makes room (`PhotoWallPlan`): the one just clicked stays at its height and none is covered.
 struct PhotoInspectorDrawer: View {
     private enum Shown { case one(Photo), several(Int) }
+    /// Its place on the way, given anew with every frame: a plain offset is worked out within what it moves, which does not animate.
+    private struct Slide: ViewModifier, @MainActor Animatable {
+        var away: CGFloat
+        var animatableData: CGFloat { get { away } set { away = newValue } }
+        func body(content: Content) -> some View { content.offset(x: away) }
+    }
     static let width = AtlasShellStyle.inspectorIdealWidth
     static func motion(reduceMotion: Bool) -> Animation? { reduceMotion ? nil : .smooth(duration: 0.28) }
     @EnvironmentObject private var model: AppModel
@@ -33,8 +38,9 @@ struct PhotoInspectorDrawer: View {
         .frame(width: Self.width).frame(maxHeight: .infinity)
         .background(AtlasStyle.Palette.content)
         .overlay(alignment: .leading) { Rectangle().fill(AtlasStyle.Palette.ink.opacity(0.1)).frame(width: 1) }
-        .compositingGroup().shadow(color: .black.opacity(isOut ? 0.14 : 0), radius: 16, x: -2)
-        .offset(x: isOut ? 0 : Self.width + 24)
+        // What it holds, laid out for the first time as it comes, had grown to its width on the way: it only slides.
+        .transaction(value: isOut) { $0.animation = nil }
+        .modifier(Slide(away: isOut ? 0 : Self.width + 2))
         .animation(Self.motion(reduceMotion: reduceMotion), value: isOut)
         .frame(maxWidth: .infinity, alignment: .trailing).clipped()
         .allowsHitTesting(isOut && takesClicks).accessibilityHidden(!isOut)
@@ -111,9 +117,9 @@ struct PhotoWorkInspector: View {
 
     // MARK: What
 
-    /// On 照片 the name opens the species' page.
+    /// On 照片, and over the home page, the name opens the species' page.
     private var species: some View {
-        PhotoSpeciesTitle(detail: detail, hints: true, open: model.selection == .photos ? { model.openSpecies($0) } : nil)
+        PhotoSpeciesTitle(detail: detail, hints: true, open: [.photos, .dashboard].contains(model.selection) ? { model.openSpecies($0, photo: photo.id) } : nil)
     }
 
     // MARK: When and where
@@ -121,7 +127,12 @@ struct PhotoWorkInspector: View {
     private var whenAndWhere: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(Self.longDate(captured)).font(AtlasStyle.Scale.body).monospacedDigit()
+                let date = Text(Self.longDate(captured)).monospacedDigit()
+                // Beside a photo looked at large the date opens its outing. On the wall the day's own heading does.
+                if !showsPhoto, let outing, [.dashboard, .photos, .species].contains(model.selection) {
+                    InspectorLink(name: date, font: AtlasStyle.Scale.body, arrow: 11) { model.openOuting(outing.id) }
+                        .accessibilityHint(L("打开本次出行")).accessibilityIdentifier("photos.inspector.outing")
+                } else { date.font(AtlasStyle.Scale.body) }
                 if let outing {
                     // The place as eBird names it; the name already holds the city, so no province follows.
                     AtlasTypesetting.text(locationNameParts(outing.placeName).primary, region: outing.regionCode)
@@ -230,6 +241,7 @@ private struct InspectorMap: View {
     /// The heaviest thing here by far: made once the inspector stands still and the photo has been looked at for a moment.
     @State private var isDue = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.photoFlight) private var flight
     var body: some View {
         ZStack {
             AtlasStyle.Palette.card
@@ -242,7 +254,12 @@ private struct InspectorMap: View {
                 .transition(.opacity)
             }
         }
-        .task { try? await Task.sleep(for: .seconds(0.4)); if !Task.isCancelled { withAnimation(.easeOut(duration: 0.2)) { isDue = true } } }
+        .task {
+            try? await Task.sleep(for: .seconds(0.4))
+            // Nor while the photo is on its way out of its cover: it stopped just short of its place.
+            while !Task.isCancelled, flight?.way != nil { try? await Task.sleep(for: .milliseconds(60)) }
+            if !Task.isCancelled { withAnimation(.easeOut(duration: 0.2)) { isDue = true } }
+        }
         .allowsHitTesting(false)
         .overlay(alignment: .topTrailing) {
             if opens && hovered {
@@ -261,6 +278,7 @@ private struct InspectorMap: View {
         .onHover { hovered = $0 }
         .animation(AtlasStyle.Motion.curve(AtlasStyle.Motion.highlight, reduceMotion: reduceMotion), value: hovered)
         .accessibilityElement().accessibilityLabel(L("拍摄地点地图")).accessibilityAddTraits(opens ? .isButton : [])
+        .accessibilityAction { if opens { open() } }
         .accessibilityIdentifier("photos.inspector.map")
     }
 }
@@ -359,7 +377,8 @@ struct PhotoSpeciesTitle: View {
         let second = secondPreference.name(taxon.fields, primary: names.primary) { model.personalLifeDex.localName(taxon.id, language: $0) }
         return VStack(alignment: .leading, spacing: 4) {
             if let open, model.personalLifeDex.cards.isEmpty || model.personalLifeDex.cards.contains(where: { $0.id == taxon.id }) {
-                SpeciesPageLink(name: AtlasTypesetting.text(names.primary)) { open(taxon.id) }
+                InspectorLink(name: AtlasTypesetting.text(names.primary), font: AtlasStyle.Scale.section, arrow: 12) { open(taxon.id) }
+                    .accessibilityHint(L("打开物种页")).accessibilityIdentifier("photos.inspector.speciesPage")
             } else { AtlasTypesetting.text(names.primary).font(AtlasStyle.Scale.section) }
             if let second { AtlasTypesetting.text(second).font(AtlasStyle.Scale.body) }
             if showScientific, !names.primaryIsScientific {
@@ -369,22 +388,23 @@ struct PhotoSpeciesTitle: View {
     }
 }
 
-/// A species' name that opens its page: a quiet arrow after it, both blue under the pointer.
-private struct SpeciesPageLink: View {
+/// A name or a date that opens its page: a quiet arrow after it, both blue under the pointer.
+private struct InspectorLink: View {
     let name: Text
+    let font: Font
+    let arrow: CGFloat
     let open: () -> Void
     @State private var hovered = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         Button(action: open) {
             HStack(alignment: .center, spacing: 3) {
-                name.font(AtlasStyle.Scale.section).multilineTextAlignment(.leading)
-                AtlasIcon(symbol: "chevron.right", size: 12).foregroundStyle(hovered ? AtlasStyle.Palette.blue : AtlasStyle.Palette.faint)
+                name.font(font).multilineTextAlignment(.leading)
+                AtlasIcon(symbol: "chevron.right", size: arrow).foregroundStyle(hovered ? AtlasStyle.Palette.blue : AtlasStyle.Palette.faint)
             }
             .foregroundStyle(hovered ? AtlasStyle.Palette.blue : AtlasStyle.Palette.ink).contentShape(.rect)
         }
         .buttonStyle(.plain).onHover { hovered = $0 }
         .animation(AtlasStyle.Motion.curve(AtlasStyle.Motion.highlight, reduceMotion: reduceMotion), value: hovered)
-        .accessibilityHint(L("打开物种页")).accessibilityIdentifier("photos.inspector.speciesPage")
     }
 }

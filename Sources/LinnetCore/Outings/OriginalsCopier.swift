@@ -27,14 +27,15 @@ public struct DroppedPhotos: Sendable, Equatable {
     static let unsupportedRawExtensions: Set<String> = ["x3f", "ori", "gpr", "mrw", "mef", "kdc", "dcr", "dcs", "cap", "eip", "bay", "rwz", "lri", "insp"]
     static let videoExtensions: Set<String> = ["mov", "mp4", "m4v", "avi", "mts", "m2ts", "mxf", "nev", "crm", "r3d", "braw", "insv", "3gp", "mpg", "mpeg", "wmv", "mkv"]
 
-    public static func sort(_ sources: [URL]) -> DroppedPhotos {
+    /// `isCancelled`: what came of it is not wanted any more, and it ends where it is.
+    public static func sort(_ sources: [URL], isCancelled: @Sendable () -> Bool = { false }) -> DroppedPhotos {
         var files: [URL] = []
         for source in sources {
             var isDirectory: ObjCBool = false
             guard FileManager.default.fileExists(atPath: source.path, isDirectory: &isDirectory) else { continue }
             if isDirectory.boolValue {
                 let walker = FileManager.default.enumerator(at: source, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles, .skipsPackageDescendants])
-                while let url = walker?.nextObject() as? URL {
+                while !isCancelled(), let url = walker?.nextObject() as? URL {
                     if (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true { files.append(url) }
                 }
             } else { files.append(source) }
@@ -48,6 +49,7 @@ public struct DroppedPhotos: Sendable, Equatable {
         let rawsByStem = Dictionary(grouping: raws) { $0.deletingPathExtension().path.lowercased() }
         sorted.raws = raws
         for file in files where !OriginalScanner.rawExtensions.contains(file.pathExtension.lowercased()) {
+            if isCancelled() { break }
             let kind = file.pathExtension.lowercased()
             if OriginalsCopier.sidecarExtensions.contains(kind) { continue } // Sidecars go with their RAW.
             if OriginalScanner.cameraExtensions.contains(kind), OriginalScanner.isCameraPicture(file) {
@@ -94,7 +96,13 @@ public struct OriginalsCopyPlan: Sendable, Equatable {
     /// Sidecars whose RAW is in the folder already without them (an earlier copy could not bring them): copied on their
     /// own, beside it and under its name.
     public var sidecars: [Item] = []
-    /// Already in the originals folder: the same content in its day folder, under its own name or the number it was given.
+    /// Where they lie in the originals folder already; comparing them again takes a while.
+    public var found = OriginalsFound()
+    /// Camera pictures left where they are: their RAW lies in a folder of the person's own, without them, and nothing is
+    /// put in there.
+    public var withoutRaw: [URL] = []
+    /// Already in the originals folder: the same content in its day folder, under its own name or the number it was given,
+    /// or in any other folder there, under any name.
     public var alreadyIn: Int { present.count }
     /// Those: each with the name it has there, and the sidecars beside its source.
     public var present: [Item] = []
@@ -191,10 +199,21 @@ public enum OriginalsCopier {
     /// it lacks is copied, under that same name. It is known by its RAW: a camera JPEG or a sidecar changed since in the
     /// folder is the same shot's, and is left as it is.
     ///
+    /// So is one whose RAW lies anywhere else in the originals folder: the folders may be the person's own. A sidecar it
+    /// lacks is brought there, as the app writes stars there too, but no picture (`withoutRaw`).
+    ///
     /// A shot whose camera's clock is put right (`corrections`) goes to the day it was really taken; one that is there already,
     /// in the folder of the day its camera said, stays in it.
-    public static func plan(_ files: [URL], into root: URL?, corrections: CaptureCorrections? = nil, known: [URL: ShotFacts] = [:], today: Date = Date()) -> OriginalsCopyPlan {
-        var plan = OriginalsCopyPlan()
+    ///
+    /// `known` and `found` are what an earlier plan read of the same files; `progress` says how many of those that may be
+    /// there already were compared. `isCancelled`: the plan is not wanted any more, and is left as it is.
+    public static func plan(_ files: [URL], into root: URL?, corrections: CaptureCorrections? = nil, known: [URL: ShotFacts] = [:], found: OriginalsFound = .init(),
+                            today: Date = Date(), progress: (@Sendable (Int, Int) -> Void)? = nil, isCancelled: @Sendable () -> Bool = { false }) -> OriginalsCopyPlan {
+        var plan = OriginalsCopyPlan(), found = found
+        if let root {
+            let raws = Set(files.filter(isRaw).map { $0.deletingPathExtension().path.lowercased() })
+            found.look(for: files.filter { isRaw($0) || !raws.contains($0.deletingPathExtension().path.lowercased()) }, in: root, progress: progress, isCancelled: isCancelled)
+        }
         let fileManager = FileManager.default
         /// What this plan puts in each day folder, by lowercased name, and where it comes from.
         var planned: [String: [String: URL]] = [:]
@@ -221,6 +240,7 @@ public enum OriginalsCopier {
             return sidecarsIn[folder]![raw.deletingPathExtension().lastPathComponent.lowercased()] ?? []
         }
         for file in files {
+            if isCancelled() { return plan }
             var key = file.deletingPathExtension().path.lowercased()
             // Files of one name taken at another time are another shot, with a group of its own.
             var other = 0
@@ -229,6 +249,7 @@ public enum OriginalsCopier {
             groups[key, default: []].append(file)
         }
         for key in order {
+            if isCancelled() { return plan }
             // RAW first, so its day and its sidecars lead.
             let members = groups[key]!.sorted { isRaw($0) && !isRaw($1) }
             let days = members.compactMap(time).map { String($0.prefix(10)) }
@@ -240,11 +261,14 @@ public enum OriginalsCopier {
             func name(_ file: URL, _ base: String) -> String { base + "." + file.pathExtension }
             /// The same file is already there under this name, or planned to be: same size, then same content.
             func same(_ file: URL, as name: String) -> Bool {
+                let path = (day.isEmpty ? name : day + "/" + name).lowercased()
+                if exists(name), let known = found.same[file]?[path] { return known }
                 guard let existing = exists(name) ? folder?.appendingPathComponent(name) : planned[day]?[name.lowercased()],
                       let values = try? existing.resourceValues(forKeys: [.fileSizeKey]),
-                      Int64(values.fileSize ?? -1) == Int64((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? -2),
-                      let a = try? JPEGInspector.digest(existing).hash else { return false }
-                return a == (try? JPEGInspector.digest(file).hash)
+                      Int64(values.fileSize ?? -1) == Int64((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? -2) else { return false }
+                let same = holdSame(file, existing)
+                if exists(name) { found.same[file, default: [:]][path] = same }
+                return same
             }
             let raw = members.first(where: isRaw)
             /// A sidecar waits there under this name that is not this RAW's. Its own can be: they go ahead of a RAW that is
@@ -282,6 +306,13 @@ public enum OriginalsCopier {
             var home = there()
             let corrected = members.first { time($0) != nil }.flatMap { corrections?.time(of: stem, facts($0)) }
             if home == nil, let right = corrected.map({ String($0.prefix(10)) }), right != day { day = right; list(); home = there() }
+            // Not where it would be put: in another folder there, whatever that is called.
+            var elsewhere = false
+            if home == nil, let path = (raw.map { [$0] } ?? members).lazy.compactMap({ found.places[$0] }).first {
+                let own = day, name = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
+                day = (path as NSString).deletingLastPathComponent; list()
+                if holds(name) { home = name; elsewhere = day != own } else { day = own }
+            }
             let base: String
             if let home { base = home } else if open(stem) { base = stem } else {
                 var next = 2
@@ -301,6 +332,7 @@ public enum OriginalsCopier {
                     }
                     continue
                 }
+                if elsewhere { plan.withoutRaw.append(file); continue }
                 put(target, day, file)
                 named[day, default: [:]][base.lowercased(), default: []].append(file)
                 let beside = isRaw(file) ? sidecars(of: file) : []
@@ -308,12 +340,12 @@ public enum OriginalsCopier {
                 plan.items.append(.init(source: file, folder: day, name: target, size: size(file), sidecars: beside, undated: days.isEmpty, corrected: corrected))
             }
         }
-        plan.facts = read
+        plan.facts = read; plan.found = found
         return plan
     }
     private static func size(_ file: URL) -> Int64 { Int64((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
     /// "dsc_0001" and 2 for "DSC_0001 2.NEF"; nil for a name that ends in no such number.
-    private static func number(in name: String) -> (stem: String, number: Int)? {
+    static func number(in name: String) -> (stem: String, number: Int)? {
         let base = (name as NSString).deletingPathExtension.lowercased()
         guard let space = base.lastIndex(of: " "), let number = Int(base[base.index(after: space)...]), number > 1 else { return nil }
         return (String(base[..<space]), number)
@@ -384,9 +416,33 @@ public enum OriginalsCopier {
         return result
     }
 
-    private static func holdSame(_ a: URL, _ b: URL) -> Bool {
-        guard let one = try? JPEGInspector.digest(a).hash else { return false }
-        return one == (try? JPEGInspector.digest(b).hash)
+    /// Whether two files hold the same, read side by side to the end or to where they differ.
+    static func holdSame(_ a: URL, _ b: URL) -> Bool {
+        let files = [a, b].map { open($0.path, O_RDONLY | O_NOFOLLOW) }
+        defer { for file in files where file >= 0 { Darwin.close(file) } }
+        let sizes = files.map { file -> Int64? in var info = stat(); return file >= 0 && fstat(file, &info) == 0 && info.st_mode & S_IFMT == S_IFREG ? info.st_size : nil }
+        guard let size = sizes[0], sizes[1] == size else { return false }
+        let step = 1_048_576
+        let blocks = (0..<2).map { _ in UnsafeMutableRawPointer.allocate(byteCount: step, alignment: 16) }
+        defer { blocks.forEach { $0.deallocate() } }
+        func fill(_ index: Int, _ count: Int) -> Bool {
+            var done = 0
+            while done < count {
+                let bytes = read(files[index], blocks[index] + done, count - done)
+                if bytes < 0, errno == EINTR { continue }
+                guard bytes > 0 else { return false }
+                done += bytes
+            }
+            return true
+        }
+        var at: Int64 = 0
+        while at < size {
+            // A small piece first: another photo as large differs in it.
+            let count = Int(min(size - at, Int64(at == 0 ? 65_536 : step)))
+            guard fill(0, count), fill(1, count), memcmp(blocks[0], blocks[1], count) == 0 else { return false }
+            at += Int64(count)
+        }
+        return true
     }
 
     /// One file copied under a hidden name of its own and then given its name, which fails when the name is taken. Only

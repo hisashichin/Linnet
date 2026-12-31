@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import os
 
 struct CSVTable: Sendable {
     struct Row: Sendable { let line: Int; let values: [String] }
@@ -37,8 +38,13 @@ enum CSVReader {
     }
 
     static func normalizeHeader(_ text: String) -> String {
-        text.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.map(String.init).joined()
+        if let known = headers.withLock({ $0[text] }) { return known }
+        let made = text.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.map(String.init).joined()
+        // A file has some twenty columns, asked for again with every row.
+        headers.withLock { if $0.count < 500 { $0[text] = made } }
+        return made
     }
+    private static let headers = OSAllocatedUnfairLock(initialState: [String: String]())
 
     /// The table, its column names checked unless the caller has another way to tell the columns (see `EBirdCSVLayout`).
     static func parse(_ data: Data) throws -> CSVTable { try checked(table(data)) }

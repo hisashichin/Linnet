@@ -93,6 +93,11 @@ public struct OriginalDecision: Equatable, Sendable {
     public let batchID: UUID
     public let decidedAt: String
     public var isBird: Bool { taxonID != nil }
+    /// What a finished photo was named, said as of an original.
+    public static func of(_ work: OutingWork) -> [OriginalDecision] {
+        work.isNonBird ? [.init(taxonID: nil, taxon: nil, ebirdCode: nil, batchID: work.photoID, decidedAt: "")]
+            : work.species.map { .init(taxonID: $0.taxonID, taxon: $0.taxon, ebirdCode: $0.ebirdCode, batchID: work.photoID, decidedAt: "") }
+    }
 }
 
 public struct OriginalDecisionReceipt: Equatable, Sendable {
@@ -118,9 +123,14 @@ public enum OriginalDecisionError: Error, LocalizedError, Equatable, Sendable {
 }
 
 private struct InheritedLink: Codable { var identificationID: UUID; var linkRevision: Int64; var active: Bool }
+/// A "not a bird" that a work took from its original, known by the time it was made: one of another time is the person's own.
+/// `active` until the rule itself takes it back; still so with the mark gone, the person took it back, and it is not made again.
+private struct InheritedMark: Codable { var markedAt: String; var active: Bool }
 
 extension LibraryStore {
     private static let inheritedPrefix = "original.inherited.v1."
+    private static let inheritedMarkPrefix = "original.inherited.nonbird.v1."
+    private static let marksFollowedKey = "original.inherited.nonbird.followed.v1"
 
     /// One person's judgement for a group of originals. Files, observations and permanent numbers are not touched.
     /// `adding` keeps the species already decided on these originals and adds this one; "not a bird" always replaces.
@@ -202,6 +212,17 @@ extension LibraryStore {
         return result
     }
 
+    /// The species decided on the originals of each day (yyyy-MM-dd, as their cameras recorded it): enough to tell which days
+    /// are worth reading photo by photo. With a quarter of a million photos named, reading them all took four seconds.
+    public func decidedSpecies(personID: UUID) throws -> [String: Set<UUID>] {
+        var result: [String: Set<UUID>] = [:]
+        for row in try connection().query("""
+            SELECT DISTINCT substr(o.captured_local,1,10) AS day,i.taxon_id FROM original_identifications i JOIN originals o ON o.id=i.original_id
+            WHERE i.deleted_at IS NULL AND i.taxon_id IS NOT NULL AND o.deleted_at IS NULL AND o.person_id=?
+            """, [.text(personID.uuidString)]) { result[try row.string("day"), default: []].insert(try row.uuid("taxon_id")) }
+        return result
+    }
+
     /// The member's originals with something decided for them, a species or that they show no bird: what is left to identify
     /// is everything else. Only their names and times, so that it can be asked of a whole library.
     public func decidedOriginals(personID: UUID) throws -> Set<OriginalIdentity> {
@@ -223,11 +244,31 @@ extension LibraryStore {
         let marks = personIDs.map { _ in "?" }.joined(separator: ",")
         // Of the species asked for alone: with years of originals named, reading them all took a second and a half.
         let species = taxonIDs.map { "AND i.taxon_id IN (" + $0.map { _ in "?" }.joined(separator: ",") + ")" } ?? ""
-        return try connection().query("""
-            SELECT DISTINCT o.id,o.person_id,i.taxon_id,o.last_path,o.captured_local FROM original_identifications i JOIN originals o ON o.id=i.original_id
-            WHERE i.deleted_at IS NULL AND i.kind='species' AND i.taxon_id IS NOT NULL AND o.deleted_at IS NULL AND o.last_path!='' AND o.person_id IN (\(marks)) \(species)
+        // From the species to its originals (CROSS JOIN keeps to that order): left to itself, SQLite went through every original of the
+        // member for the species of one page, 1.4 seconds with 270,000 of them.
+        return try confirmed(from: "original_identifications i \(taxonIDs == nil ? "" : "CROSS") JOIN originals o ON o.id=i.original_id",
+                             "o.person_id IN (\(marks)) \(species)", (personIDs + (taxonIDs ?? [])).map { .text($0.uuidString) })
+    }
+    /// Those a finished photo may have been made of: named as in `shots` (without the ending, whatever the case) and taken that day ("2026-11-19").
+    public func confirmedOriginals(personID: UUID, shots: Set<[String]>) throws -> [ConfirmedOriginal] {
+        guard !shots.isEmpty else { return [] }
+        return try confirmed(from: """
+            json_each(?) s CROSS JOIN originals o ON o.person_id=? AND o.stem=json_extract(s.value,'$[0]') AND o.captured_local BETWEEN json_extract(s.value,'$[1]') AND json_extract(s.value,'$[1]') || '~'
+            CROSS JOIN original_identifications i ON i.original_id=o.id
+            """, "true", [.text(String(decoding: try JSONEncoder().encode(shots), as: UTF8.self)), .text(personID.uuidString)])
+    }
+    /// All of these days.
+    public func confirmedOriginals(personID: UUID, days: Set<String>) throws -> [ConfirmedOriginal] {
+        guard !days.isEmpty else { return [] }
+        return try confirmed(from: "json_each(?) d CROSS JOIN originals o ON o.person_id=? AND o.captured_local BETWEEN d.value AND d.value || '~' CROSS JOIN original_identifications i ON i.original_id=o.id",
+                             "true", [.text(String(decoding: try JSONEncoder().encode(days), as: UTF8.self)), .text(personID.uuidString)])
+    }
+    private func confirmed(from tables: String, _ condition: String, _ values: [SQLiteValue]) throws -> [ConfirmedOriginal] {
+        try connection().query("""
+            SELECT DISTINCT o.id,o.person_id,i.taxon_id,o.last_path,o.captured_local FROM \(tables)
+            WHERE i.deleted_at IS NULL AND i.kind='species' AND i.taxon_id IS NOT NULL AND o.deleted_at IS NULL AND o.last_path!='' AND \(condition)
             ORDER BY o.captured_local DESC,o.id
-            """, (personIDs + (taxonIDs ?? [])).map { .text($0.uuidString) }).map {
+            """, values).map {
             try ConfirmedOriginal(originalID: $0.uuid("id"), personID: $0.uuid("person_id"), taxonID: $0.uuid("taxon_id"), path: $0.string("last_path"), capturedAt: $0.string("captured_local"))
         }
     }
@@ -243,13 +284,14 @@ extension LibraryStore {
     }
 
     /// Follows the decisions only where the person has not said anything about the work itself.
-    /// A work gets every species decided on its original, and loses those no longer decided.
+    /// A work gets every species decided on its original, or that it shows no bird, and loses what is no longer decided.
     func syncInheritance(originalID: UUID, database db: SQLiteConnection) throws -> Int {
         guard let original = try db.query("SELECT * FROM originals WHERE id=?", [.text(originalID.uuidString)]).first else { return 0 }
-        var wanted: [(taxon: UUID, identification: UUID)] = []
-        for row in try db.query("SELECT id,taxon_id FROM original_identifications WHERE original_id=? AND deleted_at IS NULL AND taxon_id IS NOT NULL ORDER BY created_at,id", [.text(originalID.uuidString)]) {
-            wanted.append((try row.uuid("taxon_id"), try row.uuid("id")))
+        var wanted: [(taxon: UUID, identification: UUID)] = [], showsNoBird = false
+        for row in try db.query("SELECT id,taxon_id FROM original_identifications WHERE original_id=? AND deleted_at IS NULL ORDER BY created_at,id", [.text(originalID.uuidString)]) {
+            if let taxon = try row.optionalUUID("taxon_id") { wanted.append((taxon, try row.uuid("id"))) } else { showsNoBird = true }
         }
+        if !wanted.isEmpty { showsNoBird = false }
         let wantedTaxa = Set(wanted.map(\.taxon))
         let person = try original.uuid("person_id"), stem = try original.string("stem"), time = try original.string("captured_local")
         // Its exports may say the camera's time, or the one it was put right to.
@@ -273,6 +315,11 @@ extension LibraryStore {
                 note.active = false; note.linkRevision += 1
                 try taxonomyMetadata(Self.inheritedPrefix + id.uuidString, value: ImportCanonical.json(note), database: db); touched = true
             }
+            let mark = try inheritedMark(photoID, database: db)
+            if !showsNoBird, let mark, mark.active, try nonBirdMark(photoID, database: db) == mark.markedAt {
+                try setNonBirdMark(photoID, at: nil, database: db)
+                try keep(InheritedMark(markedAt: mark.markedAt, active: false), for: photoID, database: db); touched = true
+            }
             let links = try db.query("SELECT * FROM photo_taxa WHERE photo_id=? AND deleted_at IS NULL", [.text(photoID.uuidString)])
             // Any mark the person made on the work keeps every decision away from it: a species of their own, and "not a bird"
             // too, which leaves no species behind to tell by.
@@ -291,6 +338,11 @@ extension LibraryStore {
                     let note = InheritedLink(identificationID: identification, linkRevision: link.metadata.revision, active: true)
                     try taxonomyMetadata(Self.inheritedPrefix + link.id.uuidString, value: ImportCanonical.json(note), database: db); touched = true
                 }
+                if showsNoBird, mark?.active != true {
+                    let stamp = RecordTimestamp.encode(Date())
+                    try setNonBirdMark(photoID, at: stamp, database: db)
+                    try keep(InheritedMark(markedAt: stamp, active: true), for: photoID, database: db); touched = true
+                }
             }
             if touched {
                 var fields = try PhotoFields(row: photo)
@@ -308,6 +360,49 @@ extension LibraryStore {
               var note = try? JSONDecoder().decode(InheritedLink.self, from: Data(text.utf8)), note.active, note.linkRevision == was else { return }
         note.linkRevision = now
         try taxonomyMetadata(Self.inheritedPrefix + link.uuidString, value: ImportCanonical.json(note), database: db)
+    }
+
+    private func inheritedMark(_ photoID: UUID, database db: SQLiteConnection) throws -> InheritedMark? {
+        try db.query("SELECT value FROM library_metadata WHERE key=?", [.text(Self.inheritedMarkPrefix + photoID.uuidString)]).first
+            .flatMap { try? JSONDecoder().decode(InheritedMark.self, from: Data($0.string("value").utf8)) }
+    }
+    private func keep(_ mark: InheritedMark, for photoID: UUID, database db: SQLiteConnection) throws {
+        try taxonomyMetadata(Self.inheritedMarkPrefix + photoID.uuidString, value: ImportCanonical.json(mark), database: db)
+    }
+
+    /// Called before the person takes "not a bird" back from a work. Where they had said it themselves and its original shows no
+    /// bird either, the work would have it again at once: noted as taken back, so that it stays off.
+    func declineNonBirdMark(of photoID: UUID, database db: SQLiteConnection) throws {
+        guard let at = try nonBirdMark(photoID, database: db) else { return }
+        if let note = try inheritedMark(photoID, database: db), note.active, note.markedAt == at { return }
+        guard let photo = try db.query("SELECT * FROM photos WHERE id=?", [.text(photoID.uuidString)]).first,
+              try decidedOriginals(of: photo, database: db).contains(where: { try showsNoBird($0, database: db) }) else { return }
+        try keep(InheritedMark(markedAt: "", active: true), for: photoID, database: db)
+    }
+    private func showsNoBird(_ originalID: UUID, database db: SQLiteConnection) throws -> Bool {
+        try !db.query("SELECT 1 FROM original_identifications WHERE original_id=? AND kind='not_bird' AND deleted_at IS NULL", [.text(originalID.uuidString)]).isEmpty
+    }
+
+    /// Works whose originals were found to show no bird by 1.3.1 or before, which did not tell the works so. Gone through once
+    /// for each library; from then on they follow as they are decided or come in. Returns how many were marked.
+    @discardableResult
+    public func followNonBirdOriginals() throws -> Int {
+        let db = try connection()
+        guard try db.query("SELECT 1 FROM library_metadata WHERE key=?", [.text(Self.marksFollowedKey)]).isEmpty else { return 0 }
+        return try db.transaction {
+            var changed = 0, found = Set<UUID>()
+            if try !db.query("SELECT 1 FROM original_identifications WHERE kind='not_bird' AND deleted_at IS NULL LIMIT 1").isEmpty {
+                for photo in try db.query("""
+                    SELECT p.* FROM photos p WHERE p.deleted_at IS NULL AND p.media_role='personal' AND p.file_state='ready'
+                    AND NOT EXISTS(SELECT 1 FROM photo_non_birds nb WHERE nb.photo_id=p.id) AND NOT EXISTS(SELECT 1 FROM photo_taxa pt WHERE pt.photo_id=p.id AND pt.deleted_at IS NULL)
+                    """) {
+                    for original in try decidedOriginals(of: photo, database: db) where try showsNoBird(original, database: db) { found.insert(original) }
+                }
+            }
+            for original in found { changed += try syncInheritance(originalID: original, database: db) }
+            try taxonomyMetadata(Self.marksFollowedKey, value: RecordTimestamp.encode(Date()), database: db)
+            return changed
+        }
     }
 
     // MARK: helpers

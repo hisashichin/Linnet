@@ -3,13 +3,14 @@ import LinnetCore
 import SwiftUI
 
 /// 已作废与已移除: everything taken out of the archive stays listed here and can come back. Observations and photos each
-/// have their side of a switch, shown only when both have something.
+/// have their side of a switch, which says how many there are of each; with neither, the window says that there is nothing.
 struct ArchiveRecoveryView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @AppStorage(SpeciesNamePreference.key) private var preference = SpeciesNamePreference.automatic
-    @State private var observations: [WithdrawnObservation] = []
-    @State private var photos: [RemovedPhoto] = []
+    /// All of them, by month (`months`).
+    @State private var observations: [(month: String, items: [WithdrawnObservation])] = []
+    @State private var photos: [(month: String, items: [RemovedPhoto])] = []
     @State private var error: String?
     @State private var loading = true
     @State private var showsPhotos = false
@@ -28,7 +29,7 @@ struct ArchiveRecoveryView: View {
                     .frame(maxWidth: .infinity).padding(.top, 70)
                 } else {
                     // Both kinds always have their side, with how many, so it is clear which one the list is.
-                    AtlasSegmentedControl(items: [(false, L("观察记录 \(observations.count)")), (true, L("照片 \(photos.count)"))], selection: $showsPhotos) { $0 ? "recovery.photos" : "recovery.observations" }
+                    AtlasSegmentedControl(items: [(false, L("观察记录 \(Self.count(observations))")), (true, L("照片 \(Self.count(photos))"))], selection: $showsPhotos) { $0 ? "recovery.photos" : "recovery.observations" }
                         .fixedSize()
                     if showsPhotos ? photos.isEmpty : observations.isEmpty {
                         Text(showsPhotos ? L("没有移除的照片。") : L("没有作废的观察记录。")).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
@@ -37,36 +38,28 @@ struct ArchiveRecoveryView: View {
                         // By the month they were taken out, newest first, the month staying up while its rows scroll by.
                         LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                             if showsPhotos {
-                                ForEach(Self.months(photos, at: \.removedAt), id: \.month) { group in
+                                ForEach(photos, id: \.month) { group in
                                     Section {
-                                        SettingsGroup {
-                                            ForEach(Array(group.items.enumerated()), id: \.element.id) { index, item in
-                                                if index > 0 { SettingsDivider() }
-                                                SettingsRow(title: MissingWorksView.name(item.photo), detail: photoDetail(item)) {
-                                                    RecoveryThumbnail(photoID: item.photo.id)
-                                                } trailing: {
-                                                    RecoveryCause(text: L("已移除"), attention: false)
-                                                    restoreButton { try await model.restoreArchive(photos: [item.id]) }
-                                                }
+                                        rows(group.items) { item in
+                                            SettingsRow(title: MissingWorksView.name(item.photo), detail: photoDetail(item)) {
+                                                RecoveryThumbnail(photoID: item.photo.id)
+                                            } trailing: {
+                                                RecoveryCause(text: L("已移除"), attention: false)
+                                                restoreButton { try await model.restoreArchive(photos: [item.id]) }
                                             }
                                         }
-                                        .padding(.bottom, 14)
-                                    } header: { monthHeader(group.month, count: group.items.count, unit: L("张")) }
+                                    } header: { monthHeader(group.month, count: L("\(group.items.count) 张")) }
                                 }
                             } else {
-                                ForEach(Self.months(observations, at: \.withdrawnAt), id: \.month) { group in
+                                ForEach(observations, id: \.month) { group in
                                     Section {
-                                        SettingsGroup {
-                                            ForEach(Array(group.items.enumerated()), id: \.element.id) { index, item in
-                                                if index > 0 { SettingsDivider() }
-                                                SettingsRow(title: observationTitle(item), detail: observationDetail(item)) {
-                                                    RecoveryCause(text: item.bySource ? L("随文件作废") : L("手动作废"), attention: item.bySource)
-                                                    restoreButton { try await model.restoreArchive(observations: [item.id]) }
-                                                }
+                                        rows(group.items) { item in
+                                            SettingsRow(title: observationTitle(item), detail: observationDetail(item)) {
+                                                RecoveryCause(text: item.bySource ? L("随文件作废") : L("手动作废"), attention: item.bySource)
+                                                restoreButton { try await model.restoreArchive(observations: [item.id]) }
                                             }
                                         }
-                                        .padding(.bottom, 14)
-                                    } header: { monthHeader(group.month, count: group.items.count, unit: L("条")) }
+                                    } header: { monthHeader(group.month, count: L("\(group.items.count) 条")) }
                                 }
                             }
                         }
@@ -83,6 +76,20 @@ struct ArchiveRecoveryView: View {
         .task { await model.prepareSpeciesNames(preference); await reload() }
     }
 
+    /// A month's card, each row carrying its own part of it: the rows are made as they are scrolled to, however many a month holds.
+    private func rows<Item: Identifiable>(_ items: [Item], @ViewBuilder row: @escaping (Item) -> some View) -> some View {
+        ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+            let top = index == 0 ? AtlasStyle.Radius.card : 0, foot = index == items.count - 1 ? AtlasStyle.Radius.card : 0
+            VStack(alignment: .leading, spacing: 0) {
+                if index > 0 { SettingsDivider() }
+                row(item)
+            }
+            .background(AtlasStyle.Palette.card, in: .rect(topLeadingRadius: top, bottomLeadingRadius: foot, bottomTrailingRadius: foot, topTrailingRadius: top))
+            .padding(.bottom, index == items.count - 1 ? 14 : 0)
+        }
+    }
+    private static func count<Item>(_ months: [(month: String, items: [Item])]) -> Int { months.reduce(0) { $0 + $1.items.count } }
+
     private func observationTitle(_ item: WithdrawnObservation) -> String {
         let f = item.observation.fields
         let name = model.speciesName(scientific: f.originalScientificName, fileName: f.originalCommonName, preference: preference)
@@ -98,11 +105,11 @@ struct ArchiveRecoveryView: View {
         return [captured.map { Self.day(String($0.prefix(10))) } ?? L("拍摄时间未记录"), item.reason].filter { !$0.isEmpty }.joined(separator: " · ")
     }
     /// "2026年12月" and how many, with a line under it; it stays at the top while its month scrolls by.
-    private func monthHeader(_ month: String, count: Int, unit: String) -> some View {
+    private func monthHeader(_ month: String, count: String) -> some View {
         HStack(alignment: .firstTextBaseline) {
             Text(month.isEmpty ? L("时间不明") : OutingText.month(month)).font(AtlasStyle.Scale.body.weight(.semibold))
             Spacer()
-            Text(verbatim: "\(count.grouped) \(unit)").font(AtlasStyle.Scale.supporting).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft)
+            Text(count).font(AtlasStyle.Scale.supporting).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft)
         }
         .padding(.horizontal, 2).padding(.top, 4).padding(.bottom, 8)
         .overlay(alignment: .bottom) { Rectangle().fill(AtlasStyle.Palette.ink.opacity(0.12)).frame(height: 1) }
@@ -133,7 +140,7 @@ struct ArchiveRecoveryView: View {
     private func reload() async {
         do {
             let store = try await model.workspace.library()
-            observations = try await store.withdrawnObservations(); photos = try await store.removedPhotos()
+            observations = Self.months(try await store.withdrawnObservations(), at: \.withdrawnAt); photos = Self.months(try await store.removedPhotos(), at: \.removedAt)
             if loading, observations.isEmpty, !photos.isEmpty { showsPhotos = true }
         } catch { self.error = model.describe(error) }
         loading = false
@@ -182,7 +189,7 @@ struct ArchiveReasonSheet: View {
         SettingsSheet(title: title, subtitle: message) {
             VStack(alignment: .leading, spacing: 16) {
                 SettingsGroup {
-                    SettingsRow(title: L("原因")) { SettingsTextField(placeholder: "", text: $reason, width: 300, onSubmit: run).accessibilityLabel(L("原因")).accessibilityIdentifier("archive.reason") }
+                    SettingsRow(title: L("原因")) { SettingsTextField(placeholder: L("必填"), text: $reason, width: 300, onSubmit: run).accessibilityLabel(L("原因")).accessibilityIdentifier("archive.reason") }
                 }
                 if let error { SettingsError(text: error) }
             }

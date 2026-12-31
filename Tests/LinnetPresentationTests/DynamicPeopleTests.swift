@@ -48,6 +48,18 @@ import XCTest
         let stillUntouched = try await store.personalLifeDex(personID: person.id)
         XCTAssertFalse(stillUntouched.isInitialized)
     }
+    /// Somebody is always shown: the last member in use stays so, and one taken out of use can come back.
+    func testTheLastMemberInUseStaysInUse() async throws {
+        let first = try XCTUnwrap(app.perspectivePeople.first), other = try XCTUnwrap(app.perspectivePeople.last); XCTAssertNotEqual(first.id, other.id)
+        XCTAssertFalse(app.isOnlyActive(first))
+        var out = PersonInput(other); out.isActive = false; try await app.savePerson(out, existing: other)
+        XCTAssertTrue(app.isOnlyActive(first)); XCTAssertFalse(app.isOnlyActive(try XCTUnwrap(app.snapshot?.people.first { $0.id == other.id })), "already out of use")
+        var last = PersonInput(first); last.isActive = false
+        do { try await app.savePerson(last, existing: first); XCTFail("nobody left") } catch { XCTAssertEqual(error as? AtlasDataError, .invalidField("lastMember")) }
+        XCTAssertEqual(app.perspectivePeople.map(\.id), [first.id]); XCTAssertFalse(app.isBusy)
+        last.isActive = true; last.displayName = "Mori Aoi"; try await app.savePerson(last, existing: first)
+        XCTAssertEqual(app.perspectiveName, "Mori Aoi", "anything else about them can change")
+    }
     /// A member added in 设置 has a feather of their own, as those of the first setup have, and keeps it whatever the others choose.
     func testAMemberAddedLaterHasAFeatherToldApartFromTheOthersAndKeepsIt() async throws {
         for index in 0..<3 {
@@ -146,7 +158,7 @@ import XCTest
         let browser = app.personalLifeDex
         browser.personID = people[0].id; browser.update { $0.search = "Alcedo"; $0.year = "2020"; $0.family = "Alcedinidae"; $0.selectedID = one; $0.path = [one]; $0.sort = .classification }
         XCTAssertTrue(browser.state.hasFilters)
-        browser.showAll()
+        ScrollMemory.saved["atlas"] = .init(context: people[0].id.uuidString, areas: []); browser.showAll(); XCTAssertNil(ScrollMemory.saved["atlas"], "from the top")
         XCTAssertFalse(browser.state.hasFilters); XCTAssertEqual(browser.state.search, ""); XCTAssertEqual(browser.state.path, []); XCTAssertNil(browser.state.selectedID)
         XCTAssertEqual(browser.filtered.count, 2); XCTAssertEqual(browser.state.sort, .classification)
     }

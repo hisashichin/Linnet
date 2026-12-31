@@ -13,7 +13,7 @@ struct PageIntroduction: Identifiable {
         .init(page: .species, text: L("记录过的鸟种，按首次记录的顺序编号。打开可查看每次观察、成片和分类。")),
         .init(page: .photos, text: L("全部成片，可按鸟名、地点和日期搜索。打开可查看大图和拍摄参数。")),
         .init(page: .statistics, text: L("种数随时间的增长，以及各地区、各科的种数。")),
-        .init(page: .inbox, text: L("导入清单和照片，处理尚未鉴定的成片和尚未对照的名称。")),
+        .init(page: .inbox, text: L("拖入照片或 eBird 清单，按拍摄日期归入出行。需要确认的事也列在这里。")),
     ]
 }
 

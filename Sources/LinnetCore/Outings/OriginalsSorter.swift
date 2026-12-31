@@ -89,6 +89,8 @@ public struct UnplacedPhotos: Equatable, Sendable {
         public let start: String?
         public let end: String?
         public var count: Int { originals.count + works.count }
+        /// Those that are identified in an outing, and so have to be of one: originals, and finished photos nobody has named.
+        public var waiting: Int { originals.count + works.filter { !$0.isNamed }.count }
         /// Whether an outing can be made of it.
         public var makesOuting: Bool { reason == .noOuting || reason == .away }
         fileprivate init(id: String, reason: Reason, date: String?, shots: [Shot], latitude: Double? = nil, longitude: Double? = nil) {
@@ -113,8 +115,8 @@ public struct UnplacedPhotos: Equatable, Sendable {
     public var groups: [Group] = []
     public init() {}
     public var count: Int { groups.reduce(0) { $0 + $1.count } }
-    /// Finished photos are seen by day whether or not they are of an outing; an original waits to be identified and picked.
-    public var originalCount: Int { groups.reduce(0) { $0 + $1.originals.count } }
+    /// Finished photos that have a name are seen by day whether or not they are of an outing; the others wait to be identified in one.
+    public var waitingCount: Int { groups.reduce(0) { $0 + $1.waiting } }
     /// How many originals were taken on that day, or the day before or after: worth saying on an outing's page.
     public func count(near date: String) -> Int {
         guard let day = Self.day(date) else { return 0 }
@@ -124,7 +126,7 @@ public struct UnplacedPhotos: Equatable, Sendable {
 
     /// `today` as yyyy-MM-dd on this Mac: a day ahead is still another time zone, two are a wrong clock.
     public init(_ sorted: [OriginalsSorter.Sorted], works: [(work: OutingWork, placement: OriginalPlacement)] = [], outings: [Outing], today: String) {
-        let limit = Self.day(today).map { Self.text($0.addingTimeInterval(86_400)) } ?? today, known = Dictionary(outings.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let limit = Self.latestDay(today), known = Dictionary(outings.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         var noTime: [Shot] = [], future: [String: [Shot]] = [:], none: [String: [Shot]] = [:], away: [String: [Shot]] = [:], undecided: [String: (keys: [OutingKey], shots: [Shot])] = [:]
         // A landscape among the finished photos wants no outing of its own.
         for (shot, placement) in sorted.map({ (Shot($0.photo), $0.placement) }) + works.filter({ !$0.work.isNonBird }).map({ (Shot($0.work), $0.placement) }) {
@@ -166,11 +168,45 @@ public struct UnplacedPhotos: Equatable, Sendable {
         }
         return places
     }
+    /// The outing photos without a time are most likely of. A camera counts on, so a shot belongs with those numbered just
+    /// before and after it: for each photo the nearest on both sides, within fifty, are of one outing (or on one side alone,
+    /// within ten), and all of the photos say the same. Those in its own folder are asked first; a number met on several
+    /// outings, as the counter starts again, says nothing.
+    public static func neighbour(of photos: [OriginalPhoto], among placed: [(photo: OriginalPhoto, outing: OutingKey)]) -> OutingKey? {
+        struct Name: Hashable { let folder: String, prefix: String }
+        func parts(_ photo: OriginalPhoto) -> (name: Name, number: Int)? {
+            let url = photo.path as NSString, stem = (url.lastPathComponent as NSString).deletingPathExtension, digits = String(stem.reversed().prefix { $0.isASCII && $0.isNumber }.reversed())
+            guard (3...6).contains(digits.count), let number = Int(digits) else { return nil }
+            return (Name(folder: url.deletingLastPathComponent, prefix: String(stem.dropLast(digits.count)).lowercased()), number)
+        }
+        let mine = photos.map(parts), prefixes = Set(mine.compactMap { $0?.name.prefix })
+        guard !mine.isEmpty, mine.allSatisfy({ $0 != nil }) else { return nil }
+        var beside: [Name: [Int: Set<OutingKey>]] = [:]
+        for item in placed {
+            guard let found = parts(item.photo), prefixes.contains(found.name.prefix) else { continue }
+            beside[found.name, default: [:]][found.number, default: []].insert(item.outing)
+            beside[Name(folder: "*", prefix: found.name.prefix), default: [:]][found.number, default: []].insert(item.outing)
+        }
+        /// Nil when none is near enough, empty when they say different things.
+        func outing(_ name: Name, _ number: Int) -> Set<OutingKey>? {
+            guard let numbers = beside[name] else { return nil }
+            func nearest(_ range: some Sequence<Int>) -> (away: Int, outings: Set<OutingKey>)? { range.lazy.compactMap { away in numbers[number + away].map { (abs(away), $0) } }.first }
+            let before = nearest((1...50).lazy.map { -$0 }), after = nearest(1...50)
+            let said = [before, after].compactMap { $0 }
+            guard said.count == 2 || said.first.map({ $0.away <= 10 }) ?? false else { return nil }
+            let keys = Set(said.flatMap(\.outings)); return keys.count == 1 ? keys : []
+        }
+        let answers = mine.compactMap { $0 }.map { outing($0.name, $0.number) ?? outing(Name(folder: "*", prefix: $0.name.prefix), $0.number) ?? [] }
+        guard let first = answers.first?.first, answers.allSatisfy({ $0 == [first] }) else { return nil }
+        return first
+    }
     private static let calendar: DateFormatter = {
         let value = DateFormatter(); value.locale = Locale(identifier: "en_US_POSIX"); value.timeZone = TimeZone(secondsFromGMT: 0); value.dateFormat = "yyyy-MM-dd"; return value
     }()
     static func day(_ text: String) -> Date? { calendar.date(from: text) }
     static func text(_ day: Date) -> String { calendar.string(from: day) }
+    /// The last day a photo can have been taken on: tomorrow is still another time zone.
+    static func latestDay(_ today: String) -> String { day(today).map { text($0.addingTimeInterval(86_400)) } ?? today }
 
     /// These times moved so that the first is `first`: a wrong clock is wrong by as much for all. Photos without a time follow one
     /// another in their order, three seconds apart, so none reads as part of a burst.

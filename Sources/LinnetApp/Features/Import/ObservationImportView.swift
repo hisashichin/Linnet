@@ -1,246 +1,6 @@
 import LinnetCore
 import SwiftUI
 
-/// eBird CSV on 整理's right side: the way to start, the check of a chosen file, or one import looked back at. The check
-/// and the look back are written as an outing is: a title row with the action, a row of cards (the choices open the app's
-/// menus), notes, then every line of the file in its checklists.
-struct ObservationImportView: View {
-    @EnvironmentObject private var model: AppModel
-    @State private var showsAccountEditor = false
-    @State private var filter = CSVLineFilter.all
-    @State private var opened: Int?
-    @State private var logFilter = CSVLogFilter.all
-    @State private var showsReconciliations = false
-    /// The question asked before an import that withdraws records or may be the wrong file.
-    @State private var confirmation: CSVImportWording.Confirmation?
-    @AppStorage(SpeciesNamePreference.key) private var preference = SpeciesNamePreference.automatic
-
-    var body: some View {
-        Group {
-            if case .csvBatch(let id) = model.shownOrganizeSection, let batch = model.csvBatches.first(where: { $0.id == id }) {
-                detail(batch).task(id: id) { logFilter = .all; await model.reloadCSVLog() }
-            } else if model.csvFile != nil || model.isPreparingCSV || model.isImportingCSV {
-                ImportPage { if let file = model.csvFile { title(file) } } content: {
-                    if let file = model.csvFile { review(file) }
-                    else { ProgressView(L("正在读取…")).controlSize(.small).frame(maxWidth: .infinity).padding(.top, 40) }
-                }
-            }
-            else { start }
-        }
-        .accessibilityElement(children: .contain).accessibilityIdentifier("page.csvImport")
-        .sheet(isPresented: $showsAccountEditor) { SourceAccountEditor() }
-        .alert(confirmation?.title ?? "", isPresented: Binding(get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }), presenting: confirmation) { asked in
-            if asked.cautious {
-                Button(L("取消"), role: .cancel) {}.keyboardShortcut(.defaultAction)
-                Button(asked.proceed, role: .destructive) { model.startCSVImport() }
-            } else {
-                Button(L("取消"), role: .cancel) {}
-                Button(asked.proceed) { model.startCSVImport() }.keyboardShortcut(.defaultAction)
-            }
-        } message: { asked in Text(asked.message) }
-        .onChange(of: model.csvAccountID) { _, _ in model.scheduleCSVPreview() }
-        .onChange(of: model.csvObserverIDs) { _, _ in model.scheduleCSVPreview() }
-        .onChange(of: model.csvPolicy) { _, _ in model.scheduleCSVPreview() }
-        .onChange(of: model.csvFile?.sha256) { _, _ in filter = .all; opened = nil; showsReconciliations = false }
-        .task(id: preference) { await model.prepareSpeciesNames(preference) }
-    }
-
-    // MARK: Step 2: check the file
-
-    private var toImport: Int { model.csvPlan.map { $0.newCount + $0.changedCount } ?? 0 }
-    private var problems: Int { model.csvPlan.map { $0.conflictCount + $0.invalidCount } ?? 0 }
-
-    private func title(_ file: ObservationImportFile) -> some View {
-        let plan = model.csvPlan
-        let checklists = Set(file.rows.compactMap { $0.checklist?.submissionID }).count
-        return ImportTitleRow(title: file.filename, subtitle: L("\(file.format.title) · \(file.rows.count.grouped) 行") + (checklists > 0 ? L(" · \(checklists) 份清单") : "")) {
-            if model.isImportingCSV {
-                ProgressView(value: Double(model.csvProgress?.completed ?? 0), total: Double(max(1, model.csvProgress?.total ?? 1))).frame(width: 140)
-                Button(L("取消导入")) { model.cancelCSVWork() }.buttonStyle(AtlasButtonStyle(kind: .secondary))
-            } else {
-                Button(L("取消")) { model.clearCSVPreview() }.buttonStyle(AtlasButtonStyle(kind: .secondary)).disabled(model.isBusy)
-                    .accessibilityIdentifier("import.csv.cancel")
-                if let plan, toImport == 0, problems == 0, plan.reconciliations.isEmpty {
-                    AtlasStatusChip(L("无需导入"), tone: .done)
-                } else if let plan, !plan.canImport {
-                    // Nothing can come of this file as it is; a button naming what it would do only worries.
-                    Button(L("重新选择文件…")) { Task { await model.chooseObservationCSV() } }.buttonStyle(AtlasButtonStyle(kind: .primary)).disabled(model.isBusy)
-                        .accessibilityIdentifier("import.csv.another")
-                } else {
-                    Button(plan.map { CSVImportWording.button(toImport: toImport, withdrawals: $0.withdrawalsApplied) } ?? L("导入")) {
-                        if let plan, plan.needsConfirmation {
-                            confirmation = CSVImportWording.confirmation(toImport: toImport, withdrawals: plan.withdrawalsApplied, doubt: plan.doubt, member: memberName)
-                        } else { model.startCSVImport() }
-                    }
-                        .buttonStyle(AtlasButtonStyle(kind: .primary)).disabled(!model.canStartCSVImport)
-                        .accessibilityIdentifier("import.csv.confirm")
-                }
-            }
-        }
-    }
-
-    @ViewBuilder private func review(_ file: ObservationImportFile) -> some View {
-        let plan = model.csvPlan
-        if file.format != .ebirdLifeList { cards(file, plan: plan) }
-        if let source = model.csvSource, let plan, plan.canImport, toImport > 0 || problems > 0 || !plan.reconciliations.isEmpty {
-            ImportChoiceRow(title: L("原文件"), detail: source.note, items: [(false, L("保留")), (true, L("移到废纸篓"))],
-                            selection: Binding(get: { source.leaves }, set: { model.csvSource?.choose(trash: $0) }), enabled: source.place.canMove && !model.isBusy) { $0 ? "import.csv.source.trash" : "import.csv.source.keep" }
-        }
-        notes(file, plan: plan, toImport: toImport, problems: problems)
-        let options: [(value: CSVLineFilter, title: String, count: Int)] = [(.new, L("新增"), plan?.newCount ?? 0), (.changed, L("有变更"), plan?.changedCount ?? 0), (.problem, L("异常"), problemLines(file))]
-        ImportFilterBar(all: CSVLineFilter.all, total: file.rows.count, options: options, selection: $filter) { "import.csv.filter.\($0)" }
-        CSVReviewSections(file: file, filter: ImportFilterBar.active(filter, all: .all, options: options, total: file.rows.count), opened: $opened)
-        if plan?.canImport != false {
-            Text(L("无法对应的物种名称将列入“名称待对照”，对照前不计入图鉴。"))
-                .font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).padding(.top, AtlasStyle.Spacing.medium)
-        }
-    }
-
-    private var memberName: String { model.snapshot?.people.first { $0.id == model.selectedPersonID }?.displayName ?? "" }
-
-    private func problemLines(_ file: ObservationImportFile) -> Int {
-        let statuses = Dictionary(uniqueKeysWithValues: (model.csvPlan?.rows ?? []).map { ($0.id, $0) })
-        return file.rows.filter { if case .problem = CSVReviewGroup.state($0, statuses[$0.id]) { true } else { false } }.count
-    }
-
-    /// 结果, then the three choices, each a card opening the app's own menu.
-    private func cards(_ file: ObservationImportFile, plan: ObservationImportPlan?) -> some View {
-        // The file is the shown member's: their accounts only, and they are its observer.
-        let accounts = model.csvMemberAccounts(file)
-        let account = accounts.first { $0.id == model.csvAccountID }
-        let people = model.snapshot?.people.filter(\.isActive) ?? []
-        let member = people.first { $0.id == model.selectedPersonID }?.displayName ?? ""
-        return ImportCardRow {
-            if let plan, !plan.canImport {
-                ImportCard(label: L("结果"), value: L("暂不能导入"), detail: L("资料库未更改"), valueColor: AtlasStyle.Palette.amberText) { _ in EmptyView() }
-            } else {
-                ImportCard(label: L("结果"), value: plan.map { L("\($0.newCount) 新增 · \($0.duplicateCount.grouped) 已存在") } ?? (model.isPlanningCSV ? L("比对中…") : L("请选择来源账号")),
-                           detail: plan.map(CSVImportWording.changes),
-                           valueColor: (plan?.newCount ?? 0) > 0 ? AtlasStyle.Palette.blue : AtlasStyle.Palette.ink) { _ in EmptyView() }
-            }
-            ImportCard(label: L("来源账号"), value: account?.fields.username ?? L("请选择"), detail: account == nil ? nil : L("\(member) 的 eBird 账号"),
-                       valueColor: account == nil ? AtlasStyle.Palette.amberText : AtlasStyle.Palette.ink, identifier: "import.csv.account") { close in
-                ForEach(accounts) { item in
-                    AtlasMenuRow(title: item.fields.username, selected: item.id == model.csvAccountID) { model.csvAccountID = item.id; close() }
-                }
-                AtlasMenuRow(title: L("为 \(member) 新增账号…")) { close(); showsAccountEditor = true }
-            }
-            ImportCard(label: L("归入"), value: member, detail: nil, identifier: "import.csv.observers") { _ in EmptyView() }
-            ImportCard(label: L("与已有记录不同时"), value: model.csvPolicy.shortTitle, detail: model.csvPolicy.detail, menuWidth: 380, identifier: "import.csv.policy") { close in
-                ForEach(ObservationChangePolicy.allCases, id: \.self) { policy in
-                    AtlasMenuRow(title: policy.title, selected: model.csvPolicy == policy) { model.csvPolicy = policy; close() }
-                }
-            }
-            .atlasTooltip(L("在 eBird 中修改或删除过记录时，选择“以文件为准”"))
-        }
-        .disabled(model.isBusy)
-    }
-
-    @ViewBuilder private func notes(_ file: ObservationImportFile, plan: ObservationImportPlan?, toImport: Int, problems: Int) -> some View {
-        if file.format == .ebirdLifeList, let error = model.csvError {
-            ImportNote(icon: "exclamationmark.triangle", tint: AtlasStyle.Palette.red, text: error) { EmptyView() }
-        } else {
-            // Whether it can be imported first; then what else the file says, and what it would have meant.
-            if let plan, !plan.canImport {
-                let invalid = Set(plan.rows.filter { $0.disposition == .invalid }.map(\.id)), bad = file.rows.filter { invalid.contains($0.id) }
-                ImportNote(icon: "exclamationmark.triangle", tint: AtlasStyle.Palette.amber, text: CSVImportWording.blocked(rows: plan.invalidCount, checklists: Set(bad.compactMap { $0.checklist?.submissionID }).count)) { EmptyView() }
-                    .accessibilityIdentifier("import.csv.blocked")
-            }
-            // A file with nothing in it says only that: it is no one else's, and lacks nothing in particular.
-            let empty = file.rows.isEmpty
-            if let doubt = plan?.doubt, !empty {
-                ImportNote(icon: "exclamationmark.triangle", tint: AtlasStyle.Palette.amber, text: CSVImportWording.note(doubt, member: memberName)) { EmptyView() }
-                    .accessibilityIdentifier("import.csv.doubt")
-            }
-            if let plan, toImport == 0, problems == 0, plan.reconciliations.isEmpty {
-                ImportNote(icon: "checkmark.circle", text: L("本文件的 \(file.rows.count.grouped) 条记录均已在资料库中。")) { EmptyView() }
-            }
-            if let conflicts = plan?.conflictCount, conflicts > 0 {
-                ImportNote(icon: "exclamationmark.triangle", tint: AtlasStyle.Palette.amber, text: L("\(conflicts) 行与已有记录冲突，不会导入，原因见各行。")) { EmptyView() }
-            }
-            if let plan, !plan.reconciliations.isEmpty, !empty {
-                ImportNote(icon: "exclamationmark.arrow.triangle.2.circlepath", tint: plan.canImport ? AtlasStyle.Palette.amber : AtlasStyle.Palette.blue,
-                           text: CSVImportWording.differences(renamed: plan.renameCount, absent: plan.withdrawalCount, wholeChecklists: plan.missingChecklistCount, applies: plan.policy == .reconcileChecklists, canImport: plan.canImport)) {
-                    Button(showsReconciliations ? L("收起") : L("逐条查看")) { showsReconciliations.toggle() }.buttonStyle(AtlasTintedButtonStyle(symbol: showsReconciliations ? "chevron.up" : "chevron.down"))
-                    if plan.canImport, plan.policy != .reconcileChecklists {
-                        Button(L("以文件为准")) { model.csvPolicy = .reconcileChecklists }.buttonStyle(AtlasTintedButtonStyle(role: .pending)).disabled(model.isBusy)
-                            .accessibilityIdentifier("import.csv.reconcile")
-                    }
-                }
-                if showsReconciliations {
-                    VStack(alignment: .leading, spacing: 0) {
-                        ForEach(plan.reconciliations.prefix(200)) { item in
-                            HStack(alignment: .firstTextBaseline, spacing: AtlasStyle.Spacing.small) {
-                                Text(CSVReviewGroup.dayTitle(item.observedOn)).font(AtlasStyle.Scale.supporting).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft).frame(width: 90, alignment: .leading)
-                                if let name = item.newName { Text(item.oldName + " → " + name).italic() } else { Text(item.oldName).italic().strikethrough() }
-                                Spacer(minLength: 8)
-                                Text(item.reason).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
-                            }
-                            .font(AtlasStyle.Scale.body).padding(.vertical, 7)
-                            .overlay(alignment: .bottom) { Rectangle().fill(AtlasStyle.Palette.ink.opacity(0.06)).frame(height: 1) }
-                        }
-                        if plan.reconciliations.count > 200 { Text(L("显示前 200 条。")).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).padding(.top, 6) }
-                    }
-                    .padding(.horizontal, 14).padding(.bottom, AtlasStyle.Spacing.small)
-                }
-            }
-            if let error = model.csvError {
-                ImportNote(icon: "exclamationmark.triangle", tint: AtlasStyle.Palette.red, text: error) { EmptyView() }
-            }
-        }
-    }
-
-    // MARK: Step 1, and an import looked back at
-
-    private var start: some View {
-        ImportStartPanel(icon: "tablecells", title: L("拖入 eBird 的 MyEBirdData"), message: L("支持 eBird 邮件中的 ZIP，或其中的 CSV。"),
-                         choose: L("选择文件…"), identifier: "import.csv.choose", perform: { Task { await model.chooseObservationCSV() } }) {
-            if let refusal = model.csvRefusal {
-                ImportNote(icon: "exclamationmark.triangle", tint: AtlasStyle.Palette.amber, text: refusal.text) { EmptyView() }.accessibilityIdentifier("import.csv.refusal")
-            }
-        }
-    }
-
-    private func detail(_ batch: ObservationImportBatch) -> some View {
-        let pending = model.organizeCounts[.pendingMappings] ?? 0
-        return ImportPage(step: model.justImportedBatchID == batch.id ? 3 : nil) {
-            // One next step on the right; names still to map are a note below, the withdrawn records live in 设置.
-            ImportTitleRow(title: batch.filename, subtitle: ImportStatus.date(batch.createdAt) + " · " + ImportStatus.title(batch.status)) {
-                Button(L("查看出行")) { Task { await model.showImportedOuting(batch) } }.buttonStyle(AtlasTintedButtonStyle(symbol: "arrow.right"))
-            }
-        } content: {
-            ImportCardRow {
-                ImportCard(label: L("新增"), value: batch.inserted.grouped, detail: L("条"), valueColor: batch.inserted > 0 ? AtlasStyle.Palette.blue : AtlasStyle.Palette.ink) { _ in EmptyView() }
-                ImportCard(label: L("更新"), value: batch.updated.grouped, detail: L("条")) { _ in EmptyView() }
-                ImportCard(label: L("已存在"), value: batch.duplicates.grouped, detail: L("条")) { _ in EmptyView() }
-                ImportCard(label: L("冲突"), value: batch.conflicts.grouped, detail: L("条")) { _ in EmptyView() }
-            }
-            .accessibilityIdentifier("import.csv.batchSummary")
-            if model.justImportedBatchID == batch.id, let message = model.csvMessage {
-                ImportNote(icon: "checkmark.circle", text: message) { EmptyView() }
-            }
-            if pending > 0 {
-                ImportNote(icon: "link", tint: AtlasStyle.Palette.amber, text: L("\(pending) 个名称待对照，对照前相应记录不计入图鉴。")) {
-                    Button(L("前往对照")) { model.openOrganize(.mappings) }.buttonStyle(AtlasTintedButtonStyle(role: .pending, symbol: "arrow.right"))
-                }
-            }
-            if let message = batch.message { ImportNote(icon: "exclamationmark.triangle", tint: AtlasStyle.Palette.amber, text: message) { EmptyView() } }
-            if let error = model.csvError { ImportNote(icon: "exclamationmark.triangle", tint: AtlasStyle.Palette.red, text: error) { EmptyView() } }
-            if let message = model.taxonomySyncMessage { ImportNote(icon: "info.circle", text: message) { EmptyView() } }
-            let options: [(value: CSVLogFilter, title: String, count: Int)] = [(.inserted, L("新增"), batch.inserted), (.updated, L("更新"), batch.updated),
-                (.duplicate, L("已存在"), batch.duplicates), (.other, L("其他"), model.csvLog.filter { CSVLogFilter.other.matches($0.status) }.count)]
-            let total = batch.inserted + batch.updated + batch.duplicates + options[3].count
-            let active = ImportFilterBar.active(logFilter, all: .all, options: options, total: total)
-            ImportFilterBar(all: CSVLogFilter.all, total: total, options: options, selection: $logFilter) { "import.csv.log.\($0)" }
-            CSVLogSections(items: model.csvLog.filter { active.matches($0.status) })
-            if model.csvLogHasMore {
-                Button(L("载入更多")) { Task { await model.reloadCSVLog(loadMore: true) } }.buttonStyle(AtlasButtonStyle(kind: .secondary)).padding(.vertical, 12)
-            }
-        }
-        .accessibilityIdentifier("import.csv.log")
-    }
-}
-
 /// Which lines of the file being checked are shown.
 enum CSVLineFilter: Hashable {
     case all, new, changed, problem
@@ -268,7 +28,7 @@ enum CSVLogFilter: Hashable {
         }
     }
     static func title(_ status: String) -> String {
-        ["inserted": L("已新增"), "updated": L("已更新"), "duplicate": L("已存在"), "kept": L("保留原记录"), "conflict": L("冲突，保留原记录"), "cancelled": L("已取消"), "failed": L("失败")][status] ?? status
+        ["inserted": L("已新增"), "updated": L("已更新", as: "status"), "duplicate": L("已存在"), "kept": L("保留原记录"), "conflict": L("冲突，保留原记录"), "cancelled": L("已取消"), "failed": L("失败")][status] ?? status
     }
     static func tone(_ status: String) -> AtlasStatusTone? {
         switch status { case "inserted", "updated": .neutral; case "duplicate", "kept": nil; case "failed": .error; default: .attention }
@@ -358,7 +118,7 @@ struct CSVReviewGroup: Identifiable {
 /// Every line of the file being checked, in its checklists, with what it will come to; a line opens to its raw fields.
 /// Every line of the file being checked, in its checklists (headers pinned), with what it will come to: lines already in
 /// the library read quietly with no capsule; new, changed and problem lines carry one. A line opens to its raw fields.
-private struct CSVReviewSections: View {
+struct CSVReviewSections: View {
     @EnvironmentObject private var model: AppModel
     @AppStorage(SpeciesNamePreference.key) private var preference = SpeciesNamePreference.automatic
     let file: ObservationImportFile
@@ -456,7 +216,7 @@ private struct CSVReviewSections: View {
 
 /// A finished import's lines as the check showed them: in their checklists (day and place, pinned), each by its bird
 /// with what became of it; lines already in the library read quietly, what changed the library carries a capsule.
-private struct CSVLogSections: View {
+struct CSVLogSections: View {
     @EnvironmentObject private var model: AppModel
     @AppStorage(SpeciesNamePreference.key) private var preference = SpeciesNamePreference.automatic
     let items: [ObservationImportLogItem]
@@ -499,7 +259,7 @@ private struct CSVLogSections: View {
                 if let tone = CSVLogFilter.tone(item.status) { AtlasStatusChip(CSVLogFilter.title(item.status), tone: tone) }
             }
             .frame(height: CSVReviewGroup.lineHeight)
-            if let message = item.message { Text(message).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).textSelection(.enabled) }
+            if let message = item.message { Text(item.status == "failed" ? AddChecklistRecord.reason(message) : message).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).textSelection(.enabled) }
         }
         .padding(.vertical, 9).padding(.horizontal, 6)
         .overlay(alignment: .bottom) { Rectangle().fill(AtlasStyle.Palette.ink.opacity(0.06)).frame(height: 1).padding(.horizontal, 6) }
@@ -528,7 +288,7 @@ struct CSVLogGroup: Identifiable {
 
 /// A new source account, written with the app's own parts: whose it is as a card opening the app's menu, the two
 /// fields on soft plates, the note and any error in the supporting size, 取消 and 保存账号 as the app's buttons.
-private struct SourceAccountEditor: View {
+struct SourceAccountEditor: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var username = ""
@@ -592,9 +352,9 @@ enum CSVImportWording {
     }
 
     /// The result card's second line: what comes besides new records. Never "无变更" beside a button that withdraws.
-    static func changes(_ plan: ObservationImportPlan) -> String { changes(changed: plan.changedCount, renamed: plan.policy == .reconcileChecklists ? plan.renameCount : 0, withdrawn: plan.withdrawalsApplied) }
-    static func changes(changed: Int, renamed: Int, withdrawn: Int) -> String {
-        let parts = [changed > 0 ? L("有变更 \(changed)") : nil, renamed > 0 ? L("更名 \(renamed)") : nil, withdrawn > 0 ? L("作废 \(withdrawn)") : nil].compactMap { $0 }
+    static func changes(_ plan: ObservationImportPlan) -> String { changes(changed: plan.changesApplied, kept: plan.changedCount - plan.changesApplied, renamed: plan.policy == .reconcileChecklists ? plan.renameCount : 0, withdrawn: plan.withdrawalsApplied) }
+    static func changes(changed: Int, kept: Int = 0, renamed: Int, withdrawn: Int) -> String {
+        let parts = [changed > 0 ? L("有变更 \(changed)") : nil, kept > 0 ? L("保留原记录 \(kept)") : nil, renamed > 0 ? L("更名 \(renamed)") : nil, withdrawn > 0 ? L("作废 \(withdrawn)") : nil].compactMap { $0 }
         return parts.isEmpty ? L("无变更") : parts.joined(separator: " · ")
     }
     /// A file with lines that cannot be read: nothing of it is imported, and the reasons stand with the lines.
@@ -603,8 +363,8 @@ enum CSVImportWording {
         checklists > 0 ? L("暂不能导入：\(rows) 行需要修正，涉及 \(checklists) 份清单，原因见各清单和各行。") : L("暂不能导入：\(rows) 行需要修正，原因见各清单和各行。")
     }
     /// Records the library has and the file has not: said as that, not as if they were gone already.
-    static func differences(renamed: Int, absent: Int, wholeChecklists: Int, applies: Bool, canImport: Bool) -> String {
-        let counts = [renamed > 0 ? L("更名 \(renamed) 条") : nil, absent > 0 ? L("文件中没有 \(absent) 条") + (wholeChecklists > 0 ? L("（含整份清单 \(wholeChecklists) 份）") : "") : nil].compactMap { $0 }.joined(separator: " · ")
+    static func differences(changed: Int = 0, renamed: Int, absent: Int, wholeChecklists: Int, applies: Bool, canImport: Bool) -> String {
+        let counts = [changed > 0 ? L("内容有变更 \(changed) 条") : nil, renamed > 0 ? L("更名 \(renamed) 条") : nil, absent > 0 ? L("文件中没有 \(absent) 条") + (wholeChecklists > 0 ? L("（含整份清单 \(wholeChecklists) 份）") : "") : nil].compactMap { $0 }.joined(separator: " · ")
         guard canImport else { return L("与资料库中已有记录相比：\(counts)。") }
         guard applies else { return L("与资料库中已有记录不一致：\(counts)。") }
         let what = absent == 0 ? L("导入时以本文件为准，更名的沿用原记录。") : renamed > 0 ? L("导入时以本文件为准，更名的沿用原记录，缺少的作废，可在设置中恢复。") : L("导入时以本文件为准，缺少的记录作废，可在设置中恢复。")
@@ -619,19 +379,25 @@ enum CSVImportWording {
         }
     }
 
-    static func confirmation(toImport: Int, withdrawals: Int, doubt: ObservationImportDoubt?, member: String) -> Confirmation {
+    /// Sentences one after another: only Chinese and Japanese put nothing between them.
+    private static func said(_ sentences: String...) -> String {
+        sentences.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: InterfaceLanguage.current == .english ? " " : "")
+    }
+
+    /// `toImport` counts records, for a file that may be the wrong one; `new` and `changed` the outings the button named.
+    static func confirmation(toImport: Int, new: Int = 0, changed: Int = 0, withdrawals: Int, doubt: ObservationImportDoubt?, member: String) -> Confirmation {
         let restore = L("作废后可在“设置 › 资料库”中恢复。")
-        let parts = [withdrawals > 0 ? L("作废 \(withdrawals) 条", as: "clause") : nil, toImport > 0 ? L("导入 \(toImport) 条", as: "clause") : nil].compactMap { $0 }.joined(separator: L("、"))
+        let parts = withdrawals > 0 && toImport > 0 ? L("作废 \(withdrawals) 条、导入 \(toImport) 条", as: "clause") : withdrawals > 0 ? L("作废 \(withdrawals) 条", as: "clause") : toImport > 0 ? L("导入 \(toImport) 条", as: "clause") : ""
         let goingOn = parts.isEmpty ? "" : L("继续导入将\(parts)。")
         switch doubt {
         case .noSharedChecklist:
-            let counted = L("文件中的记录将计入 \(member) 的图鉴。") + (withdrawals > 0 ? restore : "")
-            return Confirmation(title: L("本文件可能不是 \(member) 的"), message: note(doubt!, member: member) + goingOn + counted, proceed: L("仍然导入"), cautious: true)
+            return Confirmation(title: L("本文件可能不是 \(member) 的"), message: said(note(doubt!, member: member), goingOn, L("文件中的记录将计入 \(member) 的图鉴。"), withdrawals > 0 ? restore : ""), proceed: L("仍然导入"), cautious: true)
         case .olderFile:
-            return Confirmation(title: L("这可能是较旧的下载"), message: note(doubt!, member: member) + goingOn + (withdrawals > 0 ? restore : ""), proceed: L("仍然导入"), cautious: true)
+            return Confirmation(title: L("这可能是较旧的下载"), message: said(note(doubt!, member: member), goingOn, withdrawals > 0 ? restore : ""), proceed: L("仍然导入"), cautious: true)
         case nil:
-            let title = toImport > 0 ? L("导入 \(toImport) 条，并作废 \(withdrawals) 条？") : L("作废 \(withdrawals) 条？")
-            return Confirmation(title: title, message: L("这些记录已不在文件中。") + restore, proceed: toImport > 0 ? L("导入并作废") : L("作废"), cautious: false)
+            let title = new > 0 && changed > 0 ? L("导入 \(new) 次、更新 \(changed) 次出行，并作废 \(withdrawals) 条？") : new > 0 ? L("导入 \(new) 次出行，并作废 \(withdrawals) 条？") : changed > 0 ? L("更新 \(changed) 次出行，并作废 \(withdrawals) 条？")
+                : toImport > 0 ? L("导入 \(toImport) 条，并作废 \(withdrawals) 条？") : L("作废 \(withdrawals) 条？")
+            return Confirmation(title: title, message: said(L("作废的记录已不在文件中。"), restore), proceed: toImport > 0 ? L("导入并作废") : L("作废"), cautious: false)
         }
     }
 }

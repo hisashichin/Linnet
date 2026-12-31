@@ -2,6 +2,22 @@ import Foundation
 
 extension LibraryStore {
     public func taxonMapping(id: UUID) throws -> TaxonSourceMapping { try ArchiveRepository.record(TaxonMappingFields.self, id: id, in: connection()) }
+    /// The name behind "记录的名称与物种不一致" of a species: one its records carry that is matched to another species, or to none;
+    /// else one that is matched to it or reads as it does. The member's own records come first: a name that waits is only listed for
+    /// whoever recorded it.
+    public func mappingInQuestion(taxonID: UUID, personID: UUID? = nil) throws -> UUID? {
+        let db = try connection()
+        let carried = try db.query("""
+            SELECT m.id FROM observations o JOIN taxon_source_mappings m ON m.source=o.source AND m.deleted_at IS NULL
+                AND ((o.original_taxon_id IS NOT NULL AND m.source_taxon_id=o.original_taxon_id) OR (o.original_taxon_id IS NULL AND m.source_taxon_id IS NULL AND m.original_scientific_name=o.original_scientific_name))
+            WHERE o.taxon_id=?1 AND o.deleted_at IS NULL AND (m.status!='confirmed' OR m.taxon_id IS NOT o.taxon_id)
+            ORDER BY EXISTS(SELECT 1 FROM observation_observers oo WHERE oo.observation_id=o.id AND oo.person_id=?2 AND oo.deleted_at IS NULL) DESC,o.observed_on DESC,m.id LIMIT 1
+            """, [.text(taxonID.uuidString), .optional(personID)])
+        return try (carried.first ?? db.query("""
+            SELECT m.id FROM taxon_source_mappings m LEFT JOIN taxa t ON t.id=?1
+            WHERE m.deleted_at IS NULL AND (m.taxon_id=?1 OR m.original_scientific_name=t.scientific_name COLLATE NOCASE) ORDER BY m.taxon_id IS ?1,m.id LIMIT 1
+            """, [.text(taxonID.uuidString)]).first)?.uuid("id")
+    }
     public func inboxCounts(_ filter: InboxFilter = InboxFilter()) throws -> [InboxCount] {
         let db = try connection()
         return try db.readTransaction {
@@ -21,9 +37,11 @@ extension LibraryStore {
             let query = InboxQuery.make(category, filter: filter, settled: category == .pendingMappings ? try uncountedMappings(database: db) : [:])
             let total = try Int(db.query("SELECT COUNT(*) AS n FROM (\(query.sql))", query.values).first!.integer("n"))
             let entries = try db.query("SELECT * FROM (\(query.sql)) ORDER BY sort_date DESC,id LIMIT ? OFFSET ?", query.values + [.integer(Int64(limit)), .integer(Int64(offset))]).map { row in
-                try InboxEntry(id: row.string("id"), title: row.string("title"), detail: row.string("detail"), photoID: row.optionalUUID("photo_id"),
+                var entry = try InboxEntry(id: row.string("id"), title: row.string("title"), detail: row.string("detail"), photoID: row.optionalUUID("photo_id"),
                     observationID: row.optionalUUID("observation_id"), mappingID: row.optionalUUID("mapping_id"),
                     photoImportBatchID: row.optionalUUID("photo_batch_id"), observationImportBatchID: row.optionalUUID("observation_batch_id"))
+                if category == .sourceConflicts, let raw = try? JSONDecoder().decode([String: String].self, from: Data(row.string("raw_payload").utf8)) { entry.source = CSVSourceLine(raw) }
+                return entry
             }
             return InboxPage(entries: entries, total: total)
         }
@@ -51,6 +69,9 @@ extension LibraryStore {
 
 enum InboxQuery {
     struct Query { let sql: String; let values: [SQLiteValue] }
+    /// A later import of the same account that went through is what the library holds now: what an earlier one left differing, or
+    /// failed to bring, is no longer asked about.
+    private static let notSettledSince = " AND NOT EXISTS(SELECT 1 FROM observation_import_batches later WHERE later.source_account_id=b.source_account_id AND later.status='completed' AND later.deleted_at IS NULL AND later.created_at>b.created_at)"
     // Every variant returns one consistent, typed navigation target.
     /// `settled`: names eBird counts as no species, which nobody has to decide.
     static func make(_ category: InboxCategory, filter: InboxFilter, settled: [UUID: EBirdUncountedName] = [:]) -> Query {
@@ -99,10 +120,10 @@ enum InboxQuery {
             if let id = filter.personID { values.append(.text(id.uuidString)) }
             return Query(sql: """
                 SELECT i.id,COALESCE(i.source_record_id,'\(L("未命名"))') AS title,
-                    b.filename||' · '||i.status||' · '||COALESCE(i.message,'') AS detail,i.created_at AS sort_date,
-                    NULL AS photo_id,NULL AS observation_id,NULL AS mapping_id,NULL AS photo_batch_id,b.id AS observation_batch_id
+                    i.status||' · '||COALESCE(i.message,'') AS detail,i.created_at AS sort_date,
+                    NULL AS photo_id,NULL AS observation_id,NULL AS mapping_id,NULL AS photo_batch_id,b.id AS observation_batch_id,i.raw_payload
                 FROM observation_import_items i JOIN observation_import_batches b ON b.id=i.batch_id
-                WHERE i.deleted_at IS NULL AND b.deleted_at IS NULL AND i.status IN ('kept','conflict')\(scope)
+                WHERE i.deleted_at IS NULL AND b.deleted_at IS NULL AND i.status IN ('kept','conflict')\(scope)\(notSettledSince)
                 """, values: values)
         case .importIssues:
             let photoScope: String
@@ -118,7 +139,7 @@ enum InboxQuery {
                 UNION ALL
                 SELECT b.id,b.filename AS title,'CSV · '||b.status||' · '||COALESCE(b.message,'') AS detail,b.created_at AS sort_date,
                     NULL AS photo_id,NULL AS observation_id,NULL AS mapping_id,NULL AS photo_batch_id,b.id AS observation_batch_id
-                FROM observation_import_batches b WHERE b.deleted_at IS NULL AND b.status IN ('failed','running')\(csvScope)
+                FROM observation_import_batches b WHERE b.deleted_at IS NULL AND b.status IN ('failed','running')\(csvScope)\(notSettledSince)
                 """, values: values)
         }
     }

@@ -3,8 +3,6 @@ import SwiftUI
 import XCTest
 
 final class OrganizePageTests: XCTestCase {
-    private func counts(_ values: [InboxCategory: Int]) -> [InboxCategory: Int] { values }
-
     /// A confirmed original of a folder chosen for one outing (its path runs from the top of the disk) can stand for its species too.
     @MainActor func testAnOriginalOfAChosenFolderIsFoundForItsSpecies() throws {
         let base = TestFolder.url.appendingPathComponent("covers-" + UUID().uuidString), root = base.appendingPathComponent("原片"), elsewhere = base.appendingPathComponent("外拍"), manager = FileManager.default
@@ -31,19 +29,21 @@ final class OrganizePageTests: XCTestCase {
         XCTAssertEqual(List.rows(hidden: 34 * 90, rowHeight: 34), 91, "a hundred checklists, room for ten, the tenth under the line that says so")
     }
 
-    func testTheMostPressingItemIsShownWhenNoneIsPicked() {
-        XCTAssertEqual(OrganizeSection.first(counts: counts([.sourceConflicts: 2, .unidentifiedPhotos: 13, .pendingMappings: 1])), .unidentified)
-        XCTAssertEqual(OrganizeSection.first(counts: counts([.sourceConflicts: 2, .pendingMappings: 1, .unassociatedPhotos: 9])), .mappings)
-        XCTAssertEqual(OrganizeSection.first(counts: counts([.sourceConflicts: 2, .importIssues: 1])), .importIssues)
-        XCTAssertEqual(OrganizeSection.first(counts: counts([.unlinkedObservations: 57])), .unidentified, "nothing left: the latest works, for a look back")
-        // In the column's order: works not found and old copies come before the names.
-        XCTAssertEqual(OrganizeSection.first(counts: counts([.pendingMappings: 1]), missingWorks: 2), .missingWorks)
-        XCTAssertEqual(OrganizeSection.first(counts: counts([.pendingMappings: 1]), unplacedPhotos: 3, missingWorks: 2), .unplacedPhotos)
-        XCTAssertEqual(OrganizeSection.first(counts: counts([.pendingMappings: 1]), leftoverCopies: 10), .leftoverCopies)
-        XCTAssertEqual(OrganizeSection.first(counts: counts([.unidentifiedPhotos: 3]), missingWorks: 2), .unidentified)
+    func testAPageLoadsTheListItIsAbout() {
         XCTAssertEqual(OrganizeSection.unidentified.inboxCategory, .unidentifiedPhotos)
-        XCTAssertEqual(OrganizeSection.mappings.inboxCategory, .pendingMappings, "the names the left column counts are the names listed")
+        XCTAssertEqual(OrganizeSection.mappings.inboxCategory, .pendingMappings, "the names counted are the names listed")
         XCTAssertNil(OrganizeSection.csvBatch(UUID()).inboxCategory, "an import's page loads no inbox list")
+    }
+
+    /// Its photos looked at large lead back to the record they were opened on, which was named as the page 照片 is.
+    func testTheRecordOfAddedPhotosIsNotNamedAsThePageOfPhotos() {
+        XCTAssertEqual(OrganizeSection.photoCopy(UUID()).backTitle, "添加记录")
+    }
+
+    func testAnUnfinishedImportSaysItsStateInWords() {
+        XCTAssertEqual(ImportStatus.told("CSV · failed · "), "CSV · 失败"); XCTAssertEqual(ImportStatus.told("JPEG · needs_review · 文件已改动"), "JPEG · 需要检查 · 文件已改动")
+        XCTAssertEqual(ImportStatus.told("a.csv · conflict · 数量不同"), "a.csv · 与清单不一致 · 数量不同")
+        XCTAssertEqual(ImportStatus.told("CSV · failed · SQLite (13): database or disk is full"), "CSV · 失败 · 写入资料库时出错，请重新导入。", "kept by an earlier version")
     }
 
     func testADropOnThePageImportsOneCSVOrPhotosAndRefusesTheRest() throws {
@@ -87,20 +87,19 @@ final class OrganizePageTests: XCTestCase {
     func testBothKindsOfImportShareOneTimelineInMonthsNewestFirst() {
         let a = UUID(), b = UUID(), c = UUID(), d = UUID()
         let entries = [
-            OrganizeImportEntry(id: a, kind: .csv, day: "2026-11-26", detail: "x"),
-            OrganizeImportEntry(id: b, kind: .photos, day: "2026-11-26", detail: "x"),
-            OrganizeImportEntry(id: c, kind: .csv, day: "2026-12-04", detail: "x"),
-            OrganizeImportEntry(id: d, kind: .csv, day: "2026-10-29", detail: "x"),
+            OrganizeImportEntry(id: a, kind: .csv, day: "2026-11-26"),
+            OrganizeImportEntry(id: b, kind: .photos, day: "2026-11-26"),
+            OrganizeImportEntry(id: c, kind: .csv, day: "2026-12-04"),
+            OrganizeImportEntry(id: d, kind: .csv, day: "2026-10-29"),
         ]
         let order = [a: "2026-11-26T03:00:00Z", b: "2026-11-26T09:00:00Z", c: "2026-12-04T01:00:00Z", d: "2026-10-29T01:00:00Z"]
         let months = OrganizeImportEntry.months(entries, order: order)
         XCTAssertEqual(months.map(\.month), ["2026-12", "2026-11", "2026-10"])
         XCTAssertEqual(months[1].entries.map(\.id), [b, a], "two on one day keep the order they came in, latest first")
-        XCTAssertEqual(months[1].entries.map(\.title), ["成片", "eBird 清单"])
         XCTAssertEqual(months[0].entries.first?.section, .csvBatch(c))
         // New works found in the works folder join the same timeline and open their own page.
-        let arrival = OrganizeImportEntry(id: UUID(), kind: .arrival, day: "2026-12-09", detail: "成片文件夹里新增 3 张", arrivalKey: "p|2026-12-09")
-        XCTAssertEqual(arrival.title, "成片"); XCTAssertEqual(arrival.section, .worksArrival("p|2026-12-09"))
+        let arrival = OrganizeImportEntry(id: UUID(), kind: .arrival, day: "2026-12-09", arrivalKey: "p|2026-12-09")
+        XCTAssertEqual(arrival.section, .worksArrival("p|2026-12-09"))
     }
 
     func testWorksFolderPathsAndTimesReadShort() {
@@ -111,12 +110,7 @@ final class OrganizePageTests: XCTestCase {
         XCTAssertEqual(WorksFolderText.time(Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 9, hour: 10, minute: 32))!, now: now), "10:32")
     }
 
-    func testAnImportSaysWhatItBroughtInTheCardsWords() {
-        XCTAssertEqual(OrganizeImportEntry.checklistDetail(inserted: 37, updated: 0, existing: 1310), "新增 37 条 · 已存在 1310 条")
-        XCTAssertEqual(OrganizeImportEntry.checklistDetail(inserted: 0, updated: 2, existing: 0), "更新 2 条")
-        XCTAssertEqual(OrganizeImportEntry.checklistDetail(inserted: 0, updated: 0, existing: 12), "无新增 · 已存在 12 条")
-        XCTAssertEqual(OrganizeImportEntry.photoDetail(ready: 57, duplicates: 0, failed: 0), "新增 57 张 · 导入资料库")
-        XCTAssertEqual(OrganizeImportEntry.photoDetail(ready: 0, duplicates: 3, failed: 1), "无新增 · 已存在 3 张 · 失败 1 张 · 导入资料库")
+    func testTheDayOfAnImportIsThisMacs() {
         let day = OrganizeImportEntry.localDay("2026-12-04T12:00:00Z")
         XCTAssertTrue(["2026-12-04", "2026-12-05"].contains(day), "the day in this Mac's time zone")
         XCTAssertEqual(OrganizeImportEntry.localDay("not a date"), "not a date")
@@ -174,6 +168,19 @@ final class CSVImportWordingTests: XCTestCase {
         XCTAssertEqual(asked.title, "导入 37 条，并作废 46 条？"); XCTAssertEqual(asked.proceed, "导入并作废"); XCTAssertFalse(asked.cautious)
         XCTAssertTrue(asked.message.contains("设置 › 资料库"))
         XCTAssertEqual(CSVImportWording.confirmation(toImport: 0, withdrawals: 6, doubt: nil, member: "Helen Clark").proceed, "作废")
+        // In outings, as the button names them.
+        XCTAssertEqual([(1, 2), (1, 0), (0, 2)].map { CSVImportWording.confirmation(toImport: 6, new: $0.0, changed: $0.1, withdrawals: 2, doubt: nil, member: "Helen Clark").title },
+                       ["导入 1 次、更新 2 次出行，并作废 2 条？", "导入 1 次出行，并作废 2 条？", "更新 2 次出行，并作废 2 条？"])
+    }
+
+    /// Its sentences stand apart in English, whichever of them their translations end with a space.
+    func testTheQuestionsSentencesStandApart() throws {
+        let table = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Sources/LinnetApp/Resources/Translations.json")
+        try InterfaceLanguage.load(Data(contentsOf: table)); InterfaceLanguage.use(.english); defer { InterfaceLanguage.use(.chinese) }
+        for doubt in [ObservationImportDoubt.noSharedChecklist(stored: 20), .olderFile(fileLatest: "2019-11-19", storedLatest: "2019-12-02"), nil] as [ObservationImportDoubt?] {
+            let message = CSVImportWording.confirmation(toImport: 158, withdrawals: 334, doubt: doubt, member: "Hana Tori").message
+            XCTAssertFalse(message.contains(/[.][A-Z“]/), message); XCTAssertFalse(message.contains("  "), message)
+        }
     }
 
     func testADoubtfulFileSaysWhyAndWhatCannotBeUndone() {
@@ -205,6 +212,7 @@ final class MissingWorksHeldTests: XCTestCase {
         XCTAssertEqual(CSVImportWording.differences(renamed: 0, absent: 4, wholeChecklists: 4, applies: true, canImport: true), "与资料库中已有记录不一致：文件中没有 4 条（含整份清单 4 份）。导入时以本文件为准，缺少的记录作废，可在设置中恢复。")
         XCTAssertEqual(CSVImportWording.differences(renamed: 2, absent: 0, wholeChecklists: 0, applies: true, canImport: true), "与资料库中已有记录不一致：更名 2 条。导入时以本文件为准，更名的沿用原记录。")
         XCTAssertEqual(CSVImportWording.differences(renamed: 0, absent: 3, wholeChecklists: 0, applies: false, canImport: true), "与资料库中已有记录不一致：文件中没有 3 条。")
+        XCTAssertEqual(CSVImportWording.differences(changed: 1, renamed: 0, absent: 2, wholeChecklists: 0, applies: true, canImport: true), "与资料库中已有记录不一致：内容有变更 1 条 · 文件中没有 2 条。导入时以本文件为准，缺少的记录作废，可在设置中恢复。")
         XCTAssertEqual(CSVImportWording.changes(changed: 0, renamed: 0, withdrawn: 0), "无变更"); XCTAssertEqual(CSVImportWording.changes(changed: 2, renamed: 1, withdrawn: 46), "有变更 2 · 更名 1 · 作废 46")
     }
 
@@ -234,6 +242,11 @@ final class ConfirmingWordsTests: XCTestCase {
         XCTAssertNil(IdentificationDesk.scope(confirming: 1, of: 1), "a photo alone needs no count"); XCTAssertEqual(IdentificationDesk.scope(confirming: 0, of: 1), "已移出")
     }
 
+    func testTheDeskSaysWhichPhotosItGoesThrough() {
+        XCTAssertEqual(IdentificationDesk.place(0, of: 3, only: nil), "第 1 / 3 组"); XCTAssertEqual(IdentificationDesk.place(0, of: 3, only: "留用"), "留用 · 第 1 / 3 组")
+        XCTAssertEqual(IdentificationDesk.place(3, of: 3, only: "≥3★"), "≥3★ · 第 3 / 3 组", "past the last it stays on it")
+    }
+
     func testAnOutingIsToldByItsDayAndByItsStartWhenTheDayHasAnother() {
         let start = "17:25:00"
         XCTAssertEqual(OutingText.when(date: "2026-12-02", start: start, sharesDay: false), "2026年12月2日"); XCTAssertEqual(OutingText.when(date: "2026-12-02", start: start, sharesDay: true), "2026年12月2日 17:25")
@@ -254,7 +267,7 @@ final class PhotoCopyRenameTests: XCTestCase {
         plan.items = [.init(source: card.appendingPathComponent("DSC_9001.NEF"), folder: "2026-12-02", name: "DSC_9001 2.NEF", size: 1),
                       .init(source: card.appendingPathComponent("DSC_9001.JPG"), folder: "2026-12-02", name: "DSC_9001 2.JPG", size: 1),
                       .init(source: card.appendingPathComponent("DSC_9002.NEF"), folder: "2026-12-02", name: "DSC_9002.NEF", size: 1)]
-        XCTAssertEqual(PhotoCopyPage.renamedShots(plan), 1)
+        XCTAssertEqual(AddPhotosFlow.renamedShots(plan), 1)
     }
     /// Any of a species' names finds it, whatever the case, accents or width: the whole name first, then a name's beginning.
     /// The photo page's 更改物种 looks through all of eBird's species too, not only those the library has.

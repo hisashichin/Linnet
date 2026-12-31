@@ -1,3 +1,4 @@
+import Combine
 import LinnetCore
 import SwiftUI
 
@@ -38,6 +39,8 @@ struct LifeDexBrowsingState: Codable, Equatable {
         if !search.isEmpty { value.visibleCount = 60; value.scrollID = nil }
         value.search = ""; value.path = []; return value
     }
+    /// What decides which species there are, and in what order; not the one chosen or open.
+    var shape: Self { var value = self; value.selectedID = nil; value.path = []; value.scrollID = nil; return value }
     var hasFilters: Bool { region != nil || year != nil || order != nil || family != nil || pictures != nil }
     var hasQuery: Bool { hasFilters || !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     init() {}
@@ -109,6 +112,8 @@ struct OriginalCover: Equatable {
     var crop: CoverCrop? = nil
     /// Chosen by a person, so shown although the species has finished photos.
     var isChosen = false
+    /// When and where it was taken is known from this: the species' page opens on that day.
+    var original: ConfirmedOriginal? = nil
 
     /// How sure the model has to be of a bird in a place for that place to stand for the bird's own outline.
     static let sure = 0.8
@@ -150,6 +155,8 @@ struct LifeDexCardRecord: Identifiable {
     var observed: Bool { entries.contains { $0.state.observed } }
     var photographed: Bool { entries.contains { $0.state.photographed } }
     var firstDate: String? { entries.compactMap { $0.state.discovery?.firstKnownOn }.min() }
+    /// Among the species counted everywhere; one that waits for an answer (待核对), with nothing that dates it, is not.
+    var counts: Bool { entries.contains(where: \.counts) }
     var group: ObservationGroup? {
         let l = taxon.fields.lineage
         return ObservationGroup.resolve(className: l.className, phylum: l.phylum, kingdom: l.kingdom, source: .manual, iconicName: nil)
@@ -158,7 +165,9 @@ struct LifeDexCardRecord: Identifiable {
     var photoCount: Int { photoIDs.count }
     /// The works of these species, each once: a photo of two species is on both cards and still one photo.
     static func workCount(_ records: [Self]) -> Int { records.reduce(into: Set<UUID>()) { $0.formUnion($1.photoIDs) }.count }
-    func number(personID: UUID) -> Int? { entries.first { $0.owner.id == personID }?.number }
+    /// Nil while it does not count; `place` is what it keeps meanwhile, for the order alone.
+    func number(personID: UUID) -> Int? { entries.first { $0.owner.id == personID && $0.counts }?.number }
+    func place(personID: UUID) -> Int? { entries.first { $0.owner.id == personID }?.number }
 }
 
 @MainActor final class LifeDexBrowserModel: ObservableObject {
@@ -186,6 +195,14 @@ struct LifeDexCardRecord: Identifiable {
     private var codeByScientific: [String: String] = [:]
     /// Per member, per species: the years and places of their outings that list it.
     @Published private(set) var sightings: [UUID: [UUID: LifeDexSightings]] = [:] { didSet { derivedRevision &+= 1 } }
+    /// Per member and species: every outing that lists it, earliest first; and per member and day, where they were. Set with `sightings`.
+    private(set) var visits: [UUID: [UUID: [SpeciesVisit]]] = [:]
+    private(set) var outingDays: [UUID: [String: [SpeciesVisit]]] = [:]
+    func visits(_ taxonID: UUID) -> [SpeciesVisit] { personID.flatMap { visits[$0]?[taxonID] } ?? [] }
+    /// How high the sun stood at the last sighting, for the sky of a card without a photo.
+    func sun(_ record: LifeDexCardRecord) -> Double { visits(record.id).last?.sun ?? SkyLight.unknown }
+    /// The pictures chosen for species on single outings, by outing and by `SpeciesVisit.slot`: the same ones the outing's own cards show.
+    @Published private(set) var outingCovers: [OutingKey: [String: CoverChoice]] = [:] { didSet { derivedRevision &+= 1 } }
     /// Per member, per species without a finished photo: the confirmed original shown instead (see `refreshOriginalCovers`).
     @Published private(set) var originalCovers: [UUID: [UUID: OriginalCover]] = [:] { didSet { derivedRevision &+= 1 } }
     /// A member's originals folder on this Mac, as 设置 keeps it for this library (the outings page reads the same key).
@@ -196,6 +213,7 @@ struct LifeDexCardRecord: Identifiable {
     /// filtered and sorted on every read, and a page reads them many times per draw.
     private(set) var derivedRevision = 0
     private var cardsCache: (revision: Int, value: [LifeDexCardRecord])?
+    private var countedCache: (revision: Int, value: [LifeDexCardRecord])?
     private var filteredCache: (revision: Int, iucn: Int, state: LifeDexBrowsingState, value: [LifeDexCardRecord])?
     /// Per member, per year ("yyyy").
     @Published private(set) var outingYears: [UUID: [String: LifeDexOutingYear]] = [:]
@@ -206,6 +224,8 @@ struct LifeDexCardRecord: Identifiable {
     private var root: URL?
     private var libraryID: UUID?
     var state: LifeDexBrowsingState { personID.flatMap { browsing[$0] } ?? LifeDexBrowsingState() }
+    /// The search each time it is another, wherever it was changed, for the field in the toolbar.
+    var searches: some Publisher<String, Never> { $browsing.combineLatest($personID) { browsing, person in person.flatMap { browsing[$0]?.search } ?? "" }.removeDuplicates() }
     var selected: LifeDexCardRecord? { cards.first { $0.id == state.selectedID } }
     var currentPeople: [Person] { people.filter { $0.id == personID } }
     var scopeTitle: String { currentPeople.first?.displayName ?? "" }
@@ -219,6 +239,13 @@ struct LifeDexCardRecord: Identifiable {
             return entries.isEmpty ? nil : LifeDexCardRecord(taxon: record.taxon, entries: entries)
         }
         cardsCache = (derivedRevision, value)
+        return value
+    }
+    /// The species counted: every number of species in the app is one of these. Those that wait for an answer have a card, and count again once settled.
+    var counted: [LifeDexCardRecord] {
+        if let cache = countedCache, cache.revision == derivedRevision { return cache.value }
+        let value = cards.filter(\.counts)
+        countedCache = (derivedRevision, value)
         return value
     }
     /// Every name a species is known by here: the library's own (often only scientific and English), aliases, and eBird's
@@ -241,7 +268,8 @@ struct LifeDexCardRecord: Identifiable {
         return Set(records.filter { names($0, match: term) }.map(\.taxon.id))
     }
     var filtered: [LifeDexCardRecord] {
-        let state = state, iucn = IUCNSync.shared.revision
+        // Which species is open has no part in it.
+        let state = state.shape, iucn = IUCNSync.shared.revision
         if let cache = filteredCache, cache.revision == derivedRevision, cache.iucn == iucn, cache.state == state { return cache.value }
         let value = computeFiltered(state)
         filteredCache = (derivedRevision, iucn, state, value)
@@ -257,7 +285,7 @@ struct LifeDexCardRecord: Identifiable {
             switch state.sort {
             case .number:
                 if let person = numberingPerson {
-                    let left = a.number(personID: person.id), right = b.number(personID: person.id)
+                    let left = a.place(personID: person.id), right = b.place(personID: person.id)
                     if let left, let right, left != right { return compare(left, right) }
                     if (left != nil) != (right != nil) { return left != nil }
                 }
@@ -276,7 +304,7 @@ struct LifeDexCardRecord: Identifiable {
                 let left = iucnSeverity(a), right = iucnSeverity(b)
                 if let left, let right, left != right { return compare(left, right) }
                 if (left != nil) != (right != nil) { return left != nil }
-                if let person = numberingPerson, let x = a.number(personID: person.id), let y = b.number(personID: person.id), x != y { return x < y }
+                if let person = numberingPerson, let x = a.place(personID: person.id), let y = b.place(personID: person.id), x != y { return x < y }
             }
             return (a.taxon.fields.scientificName, a.id.uuidString) < (b.taxon.fields.scientificName, b.id.uuidString)
         }
@@ -295,7 +323,99 @@ struct LifeDexCardRecord: Identifiable {
         if let original, original.isChosen || record.representativePhoto == nil { return .original(original) }
         // The mark on the photo is one for the whole library: another member's cover takes it, but not what this one chose.
         if let choice = coverChoice(record), case .work(let id) = choice.picture, holds(id, record) { return .work(id, choice.crop) }
-        return record.representativePhoto.map { .work($0.id, nil) }
+        guard let photo = bestWork(record) else { return nil }
+        // The card shows one of the days as that day shows itself: what was chosen for it there counts here too.
+        if let date = SpeciesDay.taken(photo)?.prefix(10), let chosen = visits(record.id).first(where: { $0.date == date }).flatMap(outingCover), case .work(let id) = chosen.picture, holds(id, record) { return .work(id, chosen.crop) }
+        return .work(photo.id, nil)
+    }
+    /// The finished photo a species shows while nobody chose one: 精选, then the stars, then the auto-rating of the originals, then the latest day.
+    @Published private(set) var bestWorks: [UUID: [UUID: Photo]] = [:] { didSet { derivedRevision &+= 1 } }
+    func bestWork(_ record: LifeDexCardRecord) -> Photo? {
+        for entry in record.entries.sorted(by: LifeDexMemberOrder.precedes) { if let photo = entry.representativePhoto { return bestWorks[entry.owner.id]?[record.id] ?? photo } }
+        return nil
+    }
+    /// Of photos as good as each other by hand: every day's own, and of these the one the auto-rating found best, else the latest.
+    nonisolated static func best(of equals: [Photo], score: (Photo) -> Double?) -> Photo? {
+        Dictionary(grouping: equals) { SpeciesDay.taken($0).map { String($0.prefix(10)) } ?? "" }
+            .compactMap { day, photos in SpeciesDay.best(photos, score: score).map { (score: score($0) ?? -1, day: day, photo: $0) } }
+            .max { ($0.score, $0.day) < ($1.score, $1.day) }?.photo
+    }
+    private func readBestWorks(store: LibraryStore) async {
+        let entries = records.flatMap { record in record.entries.filter { !$0.equalPhotos.isEmpty }.map { (person: $0.owner.id, taxon: record.id, photos: $0.equalPhotos) } }, library = libraryID
+        // Without the ratings first, unless what stood there before is still among them.
+        var best: [UUID: [UUID: Photo]] = [:]
+        for entry in entries {
+            let before = bestWorks[entry.person]?[entry.taxon]
+            best[entry.person, default: [:]][entry.taxon] = entry.photos.first { $0.id == before?.id } ?? Self.best(of: entry.photos) { _ in nil }
+        }
+        if best != bestWorks { bestWorks = best }
+        // One photo alone is the best whatever its rating.
+        for (person, own) in Dictionary(grouping: entries.filter { $0.photos.count > 1 }, by: \.person) {
+            let works = own.flatMap(\.photos), originals = await originals(behind: works, person: person, store: store)
+            guard !originals.isEmpty else { continue }
+            let scores = await scores(works: works, originals: originals, person: person)
+            for entry in own { best[person]?[entry.taxon] = Self.best(of: entry.photos) { scores[$0.id] } }
+        }
+        guard library == libraryID, !Task.isCancelled else { return }
+        if best != bestWorks { bestWorks = best }
+    }
+    /// The originals these finished photos may have been made of. They are looked up by the words of the photos' names, and all of a day are read only
+    /// for a photo whose name does not have one as a word: every original of every species was read here, two seconds of each launch with years of them.
+    private func originals(behind works: [Photo], person: UUID, store: LibraryStore) async -> [ConfirmedOriginal] {
+        let shots = await Task.detached(priority: .userInitiated) {
+            Set(works.flatMap { work in SpeciesDay.taken(work).map { taken in Self.words(of: work).map { [String($0), String(taken.prefix(10))] } } ?? [] })
+        }.value
+        let found = (try? await store.confirmedOriginals(personID: person, shots: shots)) ?? []
+        let days = await Task.detached(priority: .userInitiated) {
+            let named = Set(Self.madeOf(works: works, originals: found).map(\.work))
+            return Set(works.filter { !named.contains($0.id) }.compactMap { SpeciesDay.taken($0).map { String($0.prefix(10)) } })
+        }.value
+        return found + ((try? await store.confirmedOriginals(personID: person, days: days)) ?? [])
+    }
+    private nonisolated static func words(of work: Photo) -> [Substring] { work.fields.originalFilename.split { !($0.isLetter || $0.isNumber || $0 == "_") } }
+    /// The original each finished photo was made of: of the same day, its name within the photo's. Most often the name stands there as a word of its own,
+    /// which is looked up; only for the others is every original of the day gone through.
+    nonisolated static func madeOf(works: [Photo], originals: [ConfirmedOriginal]) -> [(work: UUID, path: String)] {
+        var days: [String: [(stem: String, path: String)]] = [:], words: [String: [String: String]] = [:]
+        for original in originals {
+            let name = original.path[(original.path.lastIndex(of: "/").map { original.path.index(after: $0) } ?? original.path.startIndex)...], stem = String(name.lastIndex(of: ".").map { name[..<$0] } ?? name)
+            guard !stem.isEmpty else { continue }
+            let day = String(original.capturedAt.prefix(10))
+            days[day, default: []].append((stem, original.path))
+            if words[day]?[stem] == nil { words[day, default: [:]][stem] = original.path }
+        }
+        return works.compactMap { work in
+            guard let day = SpeciesDay.taken(work).map({ String($0.prefix(10)) }), let there = days[day] else { return nil }
+            let name = work.fields.originalFilename
+            for word in Self.words(of: work) { if let path = words[day]?[String(word)] { return (work.id, path) } }
+            return there.first { name.contains($0.stem) }.map { (work.id, $0.path) }
+        }
+    }
+    /// How good the auto-rating found the original each finished photo was made of, told by the day and the name in the file's name.
+    func scores(works: [Photo], originals: [ConfirmedOriginal], person: UUID) async -> [UUID: Double] {
+        // Thousands of names against thousands: not where the window is drawn, which stood still for seconds.
+        let pairs = await Task.detached(priority: .userInitiated) { Self.madeOf(works: works, originals: originals) }.value
+        guard !pairs.isEmpty else { return [:] }
+        // A photo of a folder chosen for one outing is known by its whole path.
+        var found = await OriginalsCache.chosenFolders().coverHints(paths: pairs.map(\.path)).compactMapValues(\.score)
+        if let root = originalsRoot(person) { found.merge(await OriginalsCache.shared(root: root).coverHints(paths: pairs.map(\.path)).compactMapValues(\.score)) { a, _ in a } }
+        return pairs.reduce(into: [:]) { if let score = found[$1.path] { $0[$1.work] = score } }
+    }
+    /// What a person chose for a species on one outing.
+    func outingCover(_ visit: SpeciesVisit) -> CoverChoice? { visit.outing.flatMap { key in visit.slot.flatMap { outingCovers[key]?[$0] } } }
+    func setOutingCover(_ choice: CoverChoice?, outing: OutingKey, slot: String, store: LibraryStore) async throws {
+        try await store.setOutingCoverChoice(choice, outing: [outing], slot: slot)
+        tookOutingCover(choice, outing: outing, slot: slot)
+    }
+    /// Also when it was chosen on 出行.
+    func tookOutingCover(_ choice: CoverChoice?, outing: OutingKey, slot: String) { outingCovers[outing, default: [:]][slot] = choice }
+    /// The original to show for each of these days of one species, chosen as for a species without a finished photo.
+    func originalCovers(of days: [(id: String, originals: [ConfirmedOriginal])], taxon: UUID, person: UUID, store: LibraryStore, found: (String, OriginalCover) -> Void) async {
+        let roots = originalsRoot(person).map { [person: $0] } ?? [:]
+        for day in days {
+            guard !Task.isCancelled else { return }
+            if let cover = await covers(day.originals, store: store, roots: roots, picked: [:], bare: [[person, taxon]])[person]?[taxon] { found(day.id, cover) }
+        }
     }
     /// Whether this finished photo is still counted as the species, its file there.
     func holds(_ photoID: UUID, _ record: LifeDexCardRecord, person: UUID? = nil) -> Bool {
@@ -320,7 +440,7 @@ struct LifeDexCardRecord: Identifiable {
     }
     /// How many of these species have a finished photo (the rest of `hasPicture` show an original).
     func worksCount(_ records: [LifeDexCardRecord]) -> Int { records.filter { $0.representativePhoto != nil }.count }
-    var pictured: [LifeDexCardRecord] { filtered.filter(hasPicture) }
+    var pictured: [LifeDexCardRecord] { filtered.filter { $0.counts && hasPicture($0) } }
 
     // MARK: Filters
 
@@ -342,7 +462,7 @@ struct LifeDexCardRecord: Identifiable {
     /// Species a menu counts from: everything the other filters leave, so each count says what choosing it would show.
     private func pool(ignoring kind: FilterKind) -> [LifeDexCardRecord] {
         let state = state
-        return cards.filter { matches($0, state, ignoring: kind) }
+        return counted.filter { matches($0, state, ignoring: kind) }
     }
     var regionOptions: [LifeDexFilterOption] {
         let pool = pool(ignoring: .region)
@@ -462,6 +582,7 @@ struct LifeDexCardRecord: Identifiable {
     func showAll() {
         clearFilters()
         update(resetPage: true) { $0.search = ""; $0.selectedID = nil; $0.path = [] }
+        ScrollMemory.saved["atlas"] = nil
     }
     func select(_ id: UUID?) { update { $0.selectedID = id } }
     func openSelected() { if let id = state.selectedID, filtered.contains(where: { $0.id == id }) { update { $0.path = [id] } } }
@@ -507,8 +628,11 @@ struct LifeDexCardRecord: Identifiable {
             guard token == request, self.root == root, !Task.isCancelled else { return }
             eBirdNames = ebird
             var seen: [UUID: [UUID: LifeDexSightings]] = [:], perYear: [UUID: [String: LifeDexOutingYear]] = [:]
+            var met: [UUID: [UUID: [SpeciesVisit]]] = [:], places: [UUID: [String: [SpeciesVisit]]] = [:]
             for outing in outings {
-                let places = [OutingRegions.country(outing), OutingRegions.province(outing)].compactMap { $0 }
+                let regions = [OutingRegions.country(outing), OutingRegions.province(outing)].compactMap { $0 }
+                places[outing.person.id, default: [:]][outing.date, default: []].append(SpeciesVisit(outing, species: nil))
+                for species in outing.species { if let taxon = species.taxonID { met[outing.person.id, default: [:]][taxon, default: []].append(SpeciesVisit(outing, species: species)) } }
                 let year = String(outing.date.prefix(4)), month = String(outing.date.prefix(7))
                 perYear[outing.person.id, default: [:]][year, default: LifeDexOutingYear()].outings += outing.listCount
                 // 份完整清单: the complete checklists themselves, not the outings that have one.
@@ -516,9 +640,10 @@ struct LifeDexCardRecord: Identifiable {
                 for taxon in Set(outing.species.compactMap(\.taxonID)) {
                     seen[outing.person.id, default: [:]][taxon, default: LifeDexSightings()].years.insert(year)
                     seen[outing.person.id, default: [:]][taxon, default: LifeDexSightings()].months.insert(month)
-                    seen[outing.person.id, default: [:]][taxon, default: LifeDexSightings()].regions.formUnion(places)
+                    seen[outing.person.id, default: [:]][taxon, default: LifeDexSightings()].regions.formUnion(regions)
                 }
             }
+            visits = met.mapValues { $0.mapValues { $0.sorted(by: SpeciesVisit.before) } }; outingDays = places.mapValues { $0.mapValues { $0.sorted(by: SpeciesVisit.before) } }
             sightings = seen; outingYears = perYear
             questions = Dictionary(grouping: overview.questions, by: \.personID)
             records = overview.joint.map { LifeDexCardRecord(taxon: $0.taxon, entries: $0.personalEntries) }
@@ -543,6 +668,8 @@ struct LifeDexCardRecord: Identifiable {
     func refreshOriginalCovers(store: LibraryStore, ready: () -> Void = {}) async {
         let choices = (try? await store.speciesCoverChoices(personIDs: Array(Set(records.flatMap { $0.entries.map(\.owner.id) })))) ?? [:]
         if choices != coverChoices { coverChoices = choices }
+        if let single = try? await store.outingCovers(personIDs: Array(Set(records.flatMap { $0.entries.map(\.owner.id) }))), single != outingCovers { outingCovers = single }
+        await readBestWorks(store: store)
         // By member and species: the original chosen, or (without a finished photo) the one the app would choose.
         var wanted: [UUID: Set<UUID>] = [:], roots: [UUID: URL] = [:], picked: [[UUID]: (key: String, crop: CoverCrop?)] = [:], bare = Set<[UUID]>()
         for record in records {
@@ -598,7 +725,7 @@ struct LifeDexCardRecord: Identifiable {
             for (key, group) in Dictionary(grouping: candidates, by: { [$0.personID, $0.taxonID] }) {
                 if let choice = chosenByHand[key], let original = group.first(where: { OriginalNoteKey(path: $0.path, capturedAt: $0.capturedAt, fileSize: 0).text == choice.key }), let picture = url(original) {
                     let bird = (hint(original)?.frame ?? nil) ?? hint(original)?.subject
-                    result[key[0], default: [:]][key[1]] = OriginalCover(originalID: original.originalID, url: picture, subject: bird, size: hint(original)?.size, crop: choice.crop?.standing(in: picture), isChosen: true); continue
+                    result[key[0], default: [:]][key[1]] = OriginalCover(originalID: original.originalID, url: picture, subject: bird, size: hint(original)?.size, crop: choice.crop?.standing(in: picture), isChosen: true, original: original); continue
                 }
                 // Its file is away: the finished photos stand for the species meanwhile.
                 guard without.contains(key) else { continue }
@@ -624,17 +751,17 @@ struct LifeDexCardRecord: Identifiable {
                                                                 width: $0.width / looked.size.width, height: $0.height / looked.size.height) })
                     }
                     if let bird = frame ?? nil, let size = hint(original)?.size {
-                        result[key[0], default: [:]][key[1]] = OriginalCover(originalID: original.originalID, url: picture, subject: bird, size: size); break
+                        result[key[0], default: [:]][key[1]] = OriginalCover(originalID: original.originalID, url: picture, subject: bird, size: size, original: original); break
                     }
                 }
                 // None of them read on this Mac yet (processing is off, or what was read is gone): the person has confirmed the
                 // species in them, so it counts as photographed and shows the first of them whole.
                 if ranked.allSatisfy({ hint($0)?.area == nil }), let first = ranked.first(where: { url($0) != nil }), let picture = url(first) {
-                    result[key[0], default: [:]][key[1]] = OriginalCover(originalID: first.originalID, url: picture)
+                    result[key[0], default: [:]][key[1]] = OriginalCover(originalID: first.originalID, url: picture, original: first)
                 }
                 if result[key[0]]?[key[1]] == nil, let sure = ranked.filter({ (hint($0)?.confidence ?? 0) >= OriginalCover.sure }).max(by: { (hint($0)?.confidence ?? 0) < (hint($1)?.confidence ?? 0) }),
                    let picture = url(sure), let place = hint(sure)?.subject, let size = hint(sure)?.size {
-                    result[key[0], default: [:]][key[1]] = OriginalCover(originalID: sure.originalID, url: picture, subject: place, size: size)
+                    result[key[0], default: [:]][key[1]] = OriginalCover(originalID: sure.originalID, url: picture, subject: place, size: size, original: sure)
                 }
             }
             return (result, frames)
@@ -669,20 +796,21 @@ struct LifeDexCardRecord: Identifiable {
     /// all, what it holds then has been seen: a library of years is not turned over card by card.
     func lookForNews() {
         guard !isTurning, loadedFor != nil, let person = personID, turnedKey != nil else { return }
-        let cards = cards, reached = LifeMilestones.reached(in: cards, personID: person), highest = reached.last?.count ?? 0
+        let cards = cards, count = counted.count, reached = LifeMilestones.reached(in: cards, personID: person), highest = reached.last?.count ?? 0
         if !expected.isEmpty { expected = [] }
         guard var seen = turned else {
-            turned = AtlasTurned(species: Set(cards.filter(hasHadPhoto).map(\.id)), milestone: highest, known: cards.count); return
+            turned = AtlasTurned(species: Set(cards.filter(hasHadPhoto).map(\.id)), milestone: highest, known: count); return
         }
-        let found = Set(cards.filter { hasPicture($0) && !seen.species.contains($0.id) }.map(\.id))
+        // One that does not count yet is turned over when it does.
+        let found = Set(cards.filter { $0.counts && hasPicture($0) && !seen.species.contains($0.id) }.map(\.id))
         if found != waiting { waiting = found }
         // Only one reached by going out: a first import, or years of checklists at once, passes many round numbers that are long past.
         if highest > seen.milestone {
-            if seen.known > 0, cards.count - seen.known <= AtlasTurned.mostAtOnce, LifeMilestones.recent(reached, today: LifeMilestones.day.string(from: Date()), days: 120) != nil {
+            if seen.known > 0, count - seen.known <= AtlasTurned.mostAtOnce, LifeMilestones.recent(reached, today: LifeMilestones.day.string(from: Date()), days: 120) != nil {
                 if roundNumber != highest { roundNumber = highest }
             } else { seen.milestone = highest; turned = seen }
         }
-        if roundNumber == nil, seen.known != cards.count { seen.known = cards.count; turned = seen }
+        if roundNumber == nil, seen.known != count { seen.known = count; turned = seen }
     }
     /// Named on an original this moment: the atlas will have its card to turn. Says whether it is new there.
     @discardableResult func expect(_ taxon: UUID, person: UUID) -> Bool {
@@ -693,7 +821,7 @@ struct LifeDexCardRecord: Identifiable {
     /// Kept as seen from the moment the cards are taken up, so that leaving the page halfway does not bring them again.
     func keepTurned() {
         guard var seen = turned else { return }
-        isTurning = true; areUp = true; seen.species.formUnion(waiting); seen.milestone = max(seen.milestone, roundNumber ?? 0); seen.known = cards.count; turned = seen
+        isTurning = true; areUp = true; seen.species.formUnion(waiting); seen.milestone = max(seen.milestone, roundNumber ?? 0); seen.known = counted.count; turned = seen
     }
     /// The cells show their photos.
     func showTurned() {

@@ -37,6 +37,5 @@ final class ColorRuleTests: XCTestCase {
     func testARecordOnlyNotedDownIsGrey() {
         for status in ["inserted", "updated"] { XCTAssertEqual(CSVLogFilter.tone(status), .neutral, status) }
         XCTAssertEqual(CSVLogFilter.tone("failed"), .error); XCTAssertEqual(CSVLogFilter.tone("conflict"), .attention); XCTAssertNil(CSVLogFilter.tone("duplicate"))
-        XCTAssertEqual(JPEGLogFilter.tone("ready"), .neutral); XCTAssertEqual(JPEGLogFilter.tone("failed"), .error)
     }
 }

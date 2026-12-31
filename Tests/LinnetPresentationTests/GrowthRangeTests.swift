@@ -203,4 +203,15 @@ final class GrowthRangeTests: XCTestCase {
         _ = strokes.move(to: .init(heights: [a: 6, b: 6, c: 20], held: c), over: 1 / 120)
         XCTAssertLessThanOrEqual(strokes.heights[a]!, 13, "left behind, it sinks from its neighbours' height")
     }
+
+    /// From the smallest window up (its page is 632 high) the statistics are one screen, and where they were before nothing is another height.
+    func testTheStatisticsAreOneScreenInEveryWindow() {
+        for allYears in [true, false] { for page in stride(from: CGFloat(620), through: 1500, by: 1) {
+            let fit = StatisticsLayout.fit(page: page, allYears: allYears), rest = page - StatisticsLayout.fixed(allYears: allYears)
+            XCTAssertLessThanOrEqual(fit.chart + CGFloat(fit.rows) * StatisticsLayout.row, rest + 0.01, "\(page)"); XCTAssertGreaterThanOrEqual(fit.rows, 4); XCTAssertGreaterThanOrEqual(fit.chart, StatisticsLayout.lowest)
+            // As it was: the chart's share, then the rows, then what is left to the chart.
+            let chart = allYears ? min(400, max(230, (rest * 0.46).rounded(.down))) : min(360, max(200, (rest * 0.4).rounded(.down))), rows = max(4, Int((rest - chart) / 34))
+            if chart + CGFloat(rows) * 34 <= rest { XCTAssertEqual(fit.rows, rows, "\(page)"); XCTAssertEqual(fit.chart, chart + (rest - chart - CGFloat(rows) * 34).rounded(.down), "\(page)") }
+        } }
+    }
 }

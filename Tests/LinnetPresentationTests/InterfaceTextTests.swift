@@ -19,7 +19,7 @@ final class InterfaceTextTests: XCTestCase {
     func testEveryNameLookedUpHasItsText() throws {
         let file = sources.appendingPathComponent("LinnetApp/Resources/zh-Hans.lproj/Localizable.strings")
         let table = try XCTUnwrap(NSDictionary(contentsOf: file) as? [String: String])
-        var needed = Set(["system", "light", "dark"].map { "experience.appearance." + $0 } + ["name", "code", "alias"].map { "validation." + $0 }
+        var needed = Set(["system", "light", "dark"].map { "experience.appearance." + $0 } + ["name", "code", "alias", "lastMember"].map { "validation." + $0 }
             + ["dashboard", "outings", "species", "photos", "statistics", "inbox"].map { "nav." + $0 })
         for match in try swiftFiles().flatMap({ $0.text.matches(of: /L10n\.text\("([A-Za-z.]+)"\)/) }) { needed.insert(String(match.1)) }
         XCTAssertEqual(needed.filter { (table[$0] ?? "").isEmpty }.sorted(), [])
@@ -59,7 +59,7 @@ final class InterfaceTextTests: XCTestCase {
     /// Chinese outside `L("…")` would stay Chinese in the other languages. Those listed are saved values, or words of one language.
     func testNoChineseIsLeftOutOfTheTranslations() throws {
         let allowed = ["AppModel+Experience.swift", "LanguageChoice.swift", "TaxonMappingRow.swift", "PhotoTimeline.swift", "TaxonomyNamesView.swift", "MemberFolders.swift", "SetupPictures.swift", "SetupView.swift",
-                       "LocationNames.swift", "LifeDexBrowserModel.swift", "LifeDexDetailView.swift", "LifeDexPresentation.swift", "EBirdCSVLayout.swift", "PhotoSearch.swift", "PinyinName.swift", "AtlasTypesetting.swift", "LifeDexEvidenceQuery.swift"]
+                       "LocationNames.swift", "LifeDexBrowserModel.swift", "SpeciesFacts.swift", "LifeDexPresentation.swift", "EBirdCSVLayout.swift", "PhotoSearch.swift", "PinyinName.swift", "AtlasTypesetting.swift", "LifeDexEvidenceQuery.swift"]
         var left: [String] = []
         for (name, text) in try swiftFiles() where !allowed.contains(name) {
             left += SourceText.literals(in: text).filter { !$0.looked && $0.key.contains(/[\u{3400}-\u{9FFF}]/) }.map { "\(name): \($0.key)" }
@@ -77,6 +77,37 @@ final class InterfaceTextTests: XCTestCase {
             }
             XCTAssertFalse(languages[0].contains(/[\u{3400}-\u{9FFF}]/), languages[0])
         }
+    }
+    /// Where the glossary (UI_DESIGN_SYSTEM.md, 三种语言) tells two things apart, or settles on one word, every row holds to it. 留用 and 采纳 stand
+    /// one over the other at the desk, and were both 採用.
+    func testTheTranslationsHoldToTheGlossary() throws {
+        let names: Set<String> = ["eBird", "API", "Trash", "Linnet", "IUCN"]
+        for (key, said) in try rows() {
+            let english = said[0], japanese = said[1]
+            if key.contains("采纳") { XCTAssertTrue(japanese.contains("適用") && !japanese.contains("採用"), "\(key) → \(japanese)") }
+            if key.contains("留用") { XCTAssertTrue(japanese.contains("採用") && !japanese.contains("適用"), "\(key) → \(japanese)") }
+            if key.contains("冲突") { XCTAssertTrue(japanese.contains("競合"), "\(key) → \(japanese)") }
+            if key.contains("待对照") { XCTAssertTrue(japanese.contains("対応付け"), "\(key) → \(japanese)") }
+            // A question is a sentence, not a title.
+            if english.hasSuffix("?") {
+                let words = english.components(separatedBy: ". ").last!.replacing(/[“{].*?[”}]/, with: "").split(whereSeparator: { !$0.isLetter && $0 != "’" }).map(String.init)
+                XCTAssertEqual(words.dropFirst().filter { $0.first!.isUppercase && !names.contains($0) }, [], english)
+            }
+        }
+    }
+    @MainActor func testOneChineseWordIsSaidByWhatItIsFor() throws {
+        try InterfaceLanguage.load(translations())
+        XCTAssertEqual(OutingText.weekdayAlone("2026-12-06"), "周日"); XCTAssertEqual(OutingText.weekdayAlone(""), "")
+        InterfaceLanguage.use(.english)
+        XCTAssertEqual(OutingText.weekdayAlone("2026-12-06"), "Sun")
+        XCTAssertEqual([L("下一组"), L("下一组", as: "key")], ["Next Group", "Next group"])
+        XCTAssertEqual([L("\("Dec 6, 2026")检查，已是最新"), L("\("Dec 6, 2026")检查，已是最新", as: "inline")], ["Checked Dec 6, 2026 · up to date", "checked Dec 6, 2026 · up to date"])
+        XCTAssertEqual([1, 2].map { L("这 \($0) 张照片是哪一种？") }, ["Which kind is this photo?", "Which kind are these 2 photos?"])
+        XCTAssertEqual([1, 3].map { L("\($0) 个不支持的格式（\(".x3f")）") }, ["1 file in an unsupported format (.x3f)", "3 files in unsupported formats (.x3f)"])
+        InterfaceLanguage.use(.japanese)
+        XCTAssertEqual(OutingText.weekdayAlone("2026-12-06"), "日曜日"); XCTAssertEqual(OutingText.weekdayAlone(""), "")
+        XCTAssertEqual([L("清除"), L("清除", as: "search")], ["解除", "消去"])
+        XCTAssertEqual([L("移除"), L("移除", as: "key")], ["取り除く", "削除"])
     }
     func testANumberTakesItsCommaFromFiveDigitsOn() throws {
         XCTAssertEqual([0, 934, 1347, 9999, 10_000, 12_480, 296_420, 1_000_000, -25_300].map(\.grouped), ["0", "934", "1347", "9999", "10,000", "12,480", "296,420", "1,000,000", "-25,300"])
@@ -97,6 +128,22 @@ final class InterfaceTextTests: XCTestCase {
         InterfaceLanguage.use(.japanese)
         XCTAssertEqual(day(), "2026年12月2日（水）"); XCTAssertEqual(L(text: "JP-13"), "東京都"); XCTAssertEqual(L(text: "鹭科"), "サギ科")
         XCTAssertEqual(L("没有译文的一句 \(7)"), "没有译文的一句 7", "a text without a translation shows as it was written")
+    }
+    /// A language is named in the interface's own where it stands in a sentence, and in itself at the head of its names.
+    @MainActor func testALanguageIsNamedAsTheSentenceIsWritten() throws {
+        try InterfaceLanguage.load(translations())
+        func asked() -> [String] { TaxonomyNamesView.editable.map { L("输入\(TaxonomyNamesView.languageName($0))名称") } }
+        XCTAssertEqual(asked(), ["输入中文名称", "输入日文名称", "输入英文名称"]); XCTAssertEqual(TaxonomyNamesView.editable.map { TaxonomyNamesView.languageTitle($0) }, ["中文", "日本語", "English"])
+        InterfaceLanguage.use(.english); XCTAssertEqual(asked(), ["Enter the Chinese name", "Enter the Japanese name", "Enter the English name"])
+        XCTAssertEqual(L("复制到\(L("成片文件夹", as: "inline"))"), "Copied to the finished photos folder"); XCTAssertEqual(L("成片文件夹"), "Finished photos folder")
+        XCTAssertEqual([1, 3].map { L("\($0) 条") }, ["1 record", "3 records"])
+    }
+    /// A species' name in what a check could not fetch is written as scientific names are; any other sentence with a colon is left as it is.
+    @MainActor func testAWarningIsToldApartFromTheSpeciesItIsAbout() {
+        let names: Set = ["Actitis hypoleucos"]
+        let parts = TaxonomySettingsModel.parts("Actitis hypoleucos：本机没有资料", names: names); XCTAssertEqual(parts?.species, "Actitis hypoleucos"); XCTAssertEqual(parts?.rest, "：本机没有资料")
+        XCTAssertEqual(TaxonomySettingsModel.parts("Actitis hypoleucos: no data on this Mac", names: names)?.rest, ": no data on this Mac")
+        XCTAssertNil(TaxonomySettingsModel.parts("无法检查 eBird 的版本：没有网络", names: names)); XCTAssertNil(TaxonomySettingsModel.parts("Actitis hypoleucos", names: names))
     }
     func testTheLanguageIsTheOneChosenElseTheMacsOwn() {
         func opening(_ chosen: String?, settings: String? = nil, used: Bool = false, _ system: [String]) -> InterfaceLanguage { .opening(chosen: chosen, systemSettings: settings, usedBefore: used, system: system) }

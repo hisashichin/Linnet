@@ -115,12 +115,18 @@ public struct PersonalLifeDexEntry: Codable, Equatable, Sendable, Identifiable {
     public let id: UUID
     public let owner: Person
     public let taxon: Taxon
-    /// Its place among the owner's species by when each was first seen; another one after an earlier sighting is added.
+    /// Its place among the owner's species by when each was first seen; another one after an earlier sighting is added. Kept, but not shown,
+    /// while nothing dates the species (`counts`).
     public let number: Int
     public var formattedNumber: String { String(format: "No. %04d", number) }
     public let awardedDiscovery: LifeDexDiscovery?
     public let state: LifeDexState
+    /// Whether it is among the species counted: one without a record or photo that dates it waits for an answer (待核对).
+    public var counts: Bool { state.discovery != nil }
     public let representativePhoto: Photo?
+    /// The photos nobody has put above each other (no cover marked, featured alike, as many stars), the representative one among them;
+    /// empty when it is the only one.
+    public let equalPhotos: [Photo]
     public let lastCommittedState: LifeDexState
     public var needsReconciliation: Bool { state != lastCommittedState }
 }

@@ -4,6 +4,11 @@ import XCTest
 
 /// All sample records below are synthetic TEST FIXTURE data, unrelated to the user's locations/accounts.
 final class ObservationCSVTests: XCTestCase {
+    /// Kept with the library: a fingerprint written otherwise would have every record looked at anew.
+    func testFingerprintsAndHeadersAreWrittenAsBefore() {
+        XCTAssertEqual(ImportCanonical.hash("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"); XCTAssertEqual(ImportCanonical.hex([0, 10, 255]), "000aff")
+        for _ in 0..<2 { XCTAssertEqual(CSVReader.normalizeHeader("Taxonomic Order"), "taxonomicorder"); XCTAssertEqual(CSVReader.normalizeHeader("State/Province"), "stateprovince") }
+    }
     func testRFC4180BOMUnicodeEscapedQuotesAndMultilineFields() throws {
         var row = CSVFixture.row(name: "Alcedo atthis")
         row["Observation Details"] = "[TEST FIXTURE] 中文, カワセミ \"quote\"\r\nsecond line"

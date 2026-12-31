@@ -25,7 +25,7 @@ extension AppModel {
     /// than one bird in it.
     func associateSelectedPhotos(taxonID: UUID, status: AssociationStatus, keepingOthers: Bool = false, undoManager: UndoManager?, ids: Set<UUID>? = nil) async throws {
         let selectedPhotoIDs = ids ?? activeSelectedPhotoIDs
-        guard !isBusy, !activePhotoSelectionIsUpdating, let root = snapshot?.root, !selectedPhotoIDs.isEmpty, selectedPhotoIDs.count <= 500 else {
+        guard !isBusy, ids != nil || !activePhotoSelectionIsUpdating, let root = snapshot?.root, !selectedPhotoIDs.isEmpty, selectedPhotoIDs.count <= 500 else {
             throw PhotoEditingError.invalid(L("每批请选择 1–500 张照片。"))
         }
         let browsing = PhotoSelectionSnapshot(self)
@@ -39,17 +39,17 @@ extension AppModel {
                 if !has || (!keepingOthers && detail.taxa.count > 1) { targets.append(detail.editToken) }
             }
             guard !targets.isEmpty else {
-                photoFeedback = L("所选照片已指定为此物种。"); isEditingArchive = false; return
+                photoFeedback = L("所选照片已指定为此物种"); photoAssociationCanUndo = false; isEditingArchive = false; return
             }
             let done = try await store.identifyPhotos(targets, as: taxonID, status: status, keepingOthers: keepingOthers)
             undoManager?.registerUndo(withTarget: self) { target in
-                Task { @MainActor in await target.undo(in: root, saying: L("已撤销物种指定。")) {
+                Task { @MainActor in await target.undo(in: root, saying: L("已撤销物种指定")) {
                     try await $0.undoIdentification(done)
                 } }
             }
             undoManager?.setActionName(keepingOthers ? L("添加物种") : L("指定物种"))
             photoAssociationCanUndo = undoManager != nil
-            photoFeedback = L("已指定 \(targets.count) 张照片")
+            photoFeedback = L("已为 \(targets.count) 张照片指定物种")
             isEditingArchive = false
             await refreshPhotos(preserving: browsing)
         } catch { isEditingArchive = false; throw error }
@@ -73,7 +73,7 @@ extension AppModel {
                 if !detail.observations.contains(where: { $0.observation.id == observationID }) { targets.append(detail.editToken) }
             }
             guard !targets.isEmpty else {
-                photoFeedback = L("所选照片已关联此观察记录。"); isEditingArchive = false; return
+                photoFeedback = L("所选照片已关联此观察记录"); photoAssociationCanUndo = false; isEditingArchive = false; return
             }
             var edit = PhotoEdit(); edit.addObservations = [observationID]
             try await store.editPhotos(targets, edit: edit)
@@ -83,7 +83,7 @@ extension AppModel {
             let tokens = updated, taken = removal
             undoManager?.registerUndo(withTarget: self) { target in
                 // Existing edit tokens make the whole undo fail safely if any selection changed.
-                Task { @MainActor in await target.undo(in: root, saying: L("已撤销观察记录的关联。")) { try await $0.editPhotos(tokens, edit: taken) } }
+                Task { @MainActor in await target.undo(in: root, saying: L("已撤销观察记录的关联")) { try await $0.editPhotos(tokens, edit: taken) } }
             }
             undoManager?.setActionName(L("关联观察记录"))
             photoAssociationCanUndo = undoManager != nil
@@ -136,8 +136,8 @@ extension AppModel {
 
     /// The viewer keeps the photos it was opened with: read again, or its inspector would go on saying what they were before.
     func refreshViewer() async {
-        guard let context = photoBrowserContext, let store = try? await workspace.library(), let fresh = try? await store.photos(ids: Set(context.photoIDs)), photoBrowserContext == context else { return }
-        photoBrowserContext = PhotoBrowserContext(photoIDs: context.photoIDs, backTitle: context.backTitle, photos: fresh)
+        guard let context = photoBrowserContext, let store = try? await workspace.library(), let fresh = try? await store.photos(ids: Set(context.photoIDs)) else { return }
+        photoBrowserContext?.renew(fresh)
     }
     private func refreshPhotos(preserving browsing: PhotoSelectionSnapshot) async {
         await refreshViewer()
@@ -147,8 +147,7 @@ extension AppModel {
         // Editing should not discard loaded pages or a selection that still matches the filter.
         _ = await readPhotoWall(to: browsing.loadedCount)
         let visible = Set(photoLibrary.map(\.id))
-        var filter = photoFilter; filter.personID = selectedPersonID
-        let matching = (try? await workspace.library().photoIDs(matching: filter, relativePaths: photoImportPaths)).map(Set.init) ?? visible
+        let matching = (try? await workspace.library().photoIDs(matching: photoWallFilter(), relativePaths: photoImportPaths)).map(Set.init) ?? visible
         guard snapshot?.root == browsing.root, photoFilter == browsing.filter,
               selectedPersonID == browsing.personID, photoImportPaths == browsing.importPaths else { return }
         selectedPhotoIDs = browsing.selectedIDs.intersection(matching)

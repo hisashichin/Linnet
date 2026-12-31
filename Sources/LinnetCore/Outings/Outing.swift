@@ -26,6 +26,12 @@ public struct OutingChecklist: Equatable, Sendable, Identifiable {
     public var isComplete = false
     /// Noted in passing (eBird's Incidental, which is what Merlin saves): not complete, with no duration or distance.
     public var isCasual: Bool { !isComplete && (durationMinutes ?? 0) == 0 && (distanceKilometers ?? 0) == 0 }
+
+    /// Whether a checklist's fields as downloaded say so; the headings may be of any language's download.
+    static func isComplete(_ raw: [String: String]) -> Bool {
+        raw.first { CSVReader.normalizeHeader($0.key) == "allobsreported" }.map { ["1", "true", "yes"].contains($0.value.trimmingCharacters(in: .whitespaces).lowercased()) } ?? false
+    }
+    public static func isComplete(payload: String) -> Bool { isComplete((try? JSONDecoder().decode([String: String].self, from: Data(payload.utf8))) ?? [:]) }
 }
 
 public struct OutingSpecies: Equatable, Sendable, Identifiable {
@@ -148,7 +154,7 @@ extension LibraryStore {
                 let id = try row.uuid("id"), fields = try ChecklistFields(row: row)
                 let raw = (try? JSONDecoder().decode([String: String].self, from: Data(fields.rawPayload.utf8))) ?? [:]
                 let distance = raw.first { CSVReader.normalizeHeader($0.key) == "distancetraveledkm" }.flatMap { Double($0.value.trimmingCharacters(in: .whitespaces)) }
-                let complete = raw.first { CSVReader.normalizeHeader($0.key) == "allobsreported" }.map { ["1", "true", "yes"].contains($0.value.trimmingCharacters(in: .whitespaces).lowercased()) } ?? false
+                let complete = OutingChecklist.isComplete(raw)
                 if let state = raw.first(where: { CSVReader.normalizeHeader($0.key) == "stateprovince" })?.value, let code = EBirdRegionStore.normalized(state) { regions[id] = code }
                 checklists[id] = (OutingChecklist(id: id, submissionID: fields.submissionID, startTime: fields.observedTime,
                     durationMinutes: fields.durationMinutes, distanceKilometers: distance, isComplete: complete), fields.locationID)
@@ -188,8 +194,10 @@ extension LibraryStore {
                         total = overflow ? .max : sum
                     }
                     let original = entries[0].originalCommonName ?? entries[0].originalScientificName ?? L("未鉴定")
+                    // One not matched to a species is still told by its scientific name where eBird has it once: for its name in the interface's language.
+                    let named = taxonID == nil ? (reference?.byName[EBirdTaxonomyReference.nameKey(entries[0].originalScientificName ?? "")] ?? []).filter { $0.category == "species" } : []
                     return OutingSpecies(id: id, taxonID: taxonID, taxon: taxon, originalName: original,
-                        scientificName: taxon?.scientificName ?? entries[0].originalScientificName ?? "", ebirdCode: taxonID.flatMap { codes[$0] }, count: total, hasUncounted: uncounted,
+                        scientificName: taxon?.scientificName ?? entries[0].originalScientificName ?? "", ebirdCode: taxonID.flatMap { codes[$0] } ?? (named.count == 1 ? named[0].code : nil), count: total, hasUncounted: uncounted,
                         uncountedAs: taxonID == nil ? entries[0].originalScientificName.flatMap { EBirdTaxonomyReference.uncounted(name: $0, in: references) } : nil,
                         listedOn: lists.count > 1 ? lists.filter { list in entries.contains { $0.checklistID == list.id } }.map(\.submissionID) : [])
                 }.map { ($0, reference?.sequence(code: $0.ebirdCode, scientificName: $0.scientificName) ?? .infinity) }

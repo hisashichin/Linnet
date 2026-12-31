@@ -44,15 +44,20 @@ extension LibraryStore {
         }
     }
 
-    public func removedPhotos(limit: Int = 500, offset: Int = 0) throws -> [RemovedPhoto] {
-        guard (1...500).contains(limit), offset >= 0 else { throw AtlasDataError.invalidField("pagination") }
-        return try connection().query("""
+    /// All of them, newest first: what is not listed cannot be brought back.
+    public func removedPhotos() throws -> [RemovedPhoto] {
+        try connection().query("""
             SELECT p.*,v.value AS removal FROM photos p JOIN library_metadata v ON v.key=?||p.id
-            WHERE p.deleted_at IS NOT NULL ORDER BY p.deleted_at DESC,p.id LIMIT ? OFFSET ?
-            """, [.text(PhotoRemoval.prefix), .integer(Int64(limit)), .integer(Int64(offset))]).map {
+            WHERE p.deleted_at IS NOT NULL ORDER BY p.deleted_at DESC,p.id
+            """, [.text(PhotoRemoval.prefix)]).map {
             let note = try JSONDecoder().decode(PhotoRemoval.self, from: Data($0.string("removal").utf8))
             return try RemovedPhoto(photo: ArchiveRepository.decode(PhotoFields.self, $0), reason: note.reason, removedAt: note.removedAt)
         }
+    }
+
+    public func removedPhotoCount() throws -> Int {
+        try Int(connection().query("SELECT COUNT(*) AS n FROM photos p JOIN library_metadata v ON v.key=?||p.id WHERE p.deleted_at IS NOT NULL",
+                                   [.text(PhotoRemoval.prefix)]).first!.integer("n"))
     }
 
     /// A small picture of a removed photo for 已作废与已移除: the thumbnail kept in the library, else one made from its

@@ -8,7 +8,12 @@ public struct ShotFacts: Sendable, Equatable {
     public let subsecond: String?
     public let make: String?
     public let model: String?
-    public init(time: String?, subsecond: String? = nil, make: String? = nil, model: String? = nil) { self.time = time; self.subsecond = subsecond; self.make = make; self.model = model }
+    /// Where it was taken, when the file says so.
+    public let latitude: Double?
+    public let longitude: Double?
+    public init(time: String?, subsecond: String? = nil, make: String? = nil, model: String? = nil, latitude: Double? = nil, longitude: Double? = nil) {
+        self.time = time; self.subsecond = subsecond; self.make = make; self.model = model; self.latitude = latitude; self.longitude = longitude
+    }
     init(_ url: URL) {
         let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary)
         let properties = source.flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [String: Any] }
@@ -18,8 +23,10 @@ public struct ShotFacts: Sendable, Equatable {
             let day = String(text.prefix(10)).replacingOccurrences(of: ":", with: "-")
             if day.range(of: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", options: .regularExpression) != nil, day != "0000-00-00" { time = day + "T" + text.suffix(8) }
         }
+        let place = OriginalScanner.position(properties?[kCGImagePropertyGPSDictionary as String] as? [CFString: Any] ?? [:])
         self.init(time: time, subsecond: exif?[kCGImagePropertyExifSubsecTimeOriginal as String] as? String,
-                  make: tiff?[kCGImagePropertyTIFFMake as String] as? String, model: tiff?[kCGImagePropertyTIFFModel as String] as? String)
+                  make: tiff?[kCGImagePropertyTIFFMake as String] as? String, model: tiff?[kCGImagePropertyTIFFModel as String] as? String,
+                  latitude: place?.latitude, longitude: place?.longitude)
     }
     /// The camera's photos have one clock between them; files that name no camera are taken together.
     public var camera: String { ShotMatch.camera(model) ?? "" }

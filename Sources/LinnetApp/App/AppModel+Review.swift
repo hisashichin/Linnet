@@ -2,25 +2,20 @@ import LinnetCore
 import SwiftUI
 
 extension AppModel {
-    /// 整理's lists and counts. (The statistics page reads the outings and the atlas itself: no report is read here.)
+    /// The lists behind 添加, and their counts. (The statistics page reads the outings and the atlas itself: no report is read here.)
     func reloadReviewData() async { await reloadInbox() }
     func resetReviewState() {
         inboxRequest = UUID(); statisticsYear = nil
         inboxEntries = []; inboxCounts = []; organizeSpeciesNames = [:]; inboxTotal = 0; inboxError = nil
-        inboxCategory = .unassociatedPhotos; organizeSection = nil; inboxIncludesReferences = false
+        inboxCategory = .unassociatedPhotos; organizeSection = nil; organizeTrail = []; organizeOrigin = nil; importedChecklists = [:]; inboxIncludesReferences = false
         inboxPhotos = []; selectedInboxPhotoIDs = []; selectedInboxPhotoID = nil
         inboxPhotoScrollAnchorID = nil; inboxPhotoSelectionAnchorID = nil; inboxPhotoScope = nil; inboxScopeName = L("所选照片"); isBrowsingInbox = false
         requestedMappingID = nil; verification = nil
     }
     /// The counts of what is left, by category.
     var organizeCounts: [InboxCategory: Int] { Dictionary(inboxCounts.map { ($0.category, $0.count) }, uniquingKeysWith: +) }
-    /// What 整理's right side shows: the item picked in its left column, or the most pressing one.
-    var shownOrganizeSection: OrganizeSection {
-        let works = WorksFolderStatus.shared
-        return organizeSection ?? .first(counts: organizeCounts, unplacedPhotos: UnplacedStatus.shared.found.originalCount, missingWorks: works.summaries.values.reduce(0) { $0 + $1.missing } + works.held.count, leftoverCopies: works.leftovers.count)
-    }
-    /// The inbox list behind the shown item, when it is one (the works to identify, the imports or records to look at).
-    var inboxTask: InboxCategory? { selection?.page == .inbox ? shownOrganizeSection.inboxCategory : nil }
+    /// The inbox list behind the shown page, when it is one (the works to identify, the imports or records to look at).
+    var inboxTask: InboxCategory? { selection?.page == .inbox ? organizeSection?.inboxCategory : nil }
     /// With nothing left to identify, the works list shows the latest imported works and their species instead.
     var showsRecentWorks: Bool { inboxTask == .unidentifiedPhotos && inboxPhotoScope == nil && organizeCounts[.unidentifiedPhotos] == 0 && !inboxCounts.isEmpty }
     /// Whether the list has a further page to read. The latest works come in one go and hold no list entries (their
@@ -106,8 +101,40 @@ extension AppModel {
             selectedInboxPhotoID = inboxPhotos.first { selectedInboxPhotoIDs.contains($0.id) }?.id
         }
     }
-    /// Shows one item of 整理 on its right side (switching to 整理 when elsewhere).
+    /// Back to what 添加 opens on: the two ways in, and what was added lately. A batch that is done is put away.
+    func showAddPage() {
+        PhotoCopyStatus.shared.clearFinished(); justImported = nil; organizeSection = nil; organizeTrail = []; organizeOrigin = nil; inboxPhotoScope = nil
+        if selection != .inbox { navigate(to: .inbox) }
+    }
+    /// Where the open page of 添加 leads back to: the page it was opened from, there or elsewhere in the app. Nil where there is
+    /// none: on what 添加 opens on, and while a batch is on its way in, which is finished or cancelled.
+    var organizeBackTitle: String? {
+        guard let section = organizeSection, section.isPage else { return nil }
+        return organizeTrail.last?.backTitle ?? originSpeciesName ?? (organizeOrigin ?? .inbox).title
+    }
+    /// A species' page that sent here to settle something, by its name, as the viewer opened there leads back.
+    private var originSpeciesName: String? {
+        organizeOrigin == .species ? personalLifeDex.state.path.last.flatMap(speciesName) : nil
+    }
+    func leaveOrganizePage() {
+        guard organizeBackTitle != nil else { return }
+        inboxPhotoScope = nil
+        if let last = organizeTrail.popLast() { let trail = organizeTrail; openOrganize(last); organizeTrail = trail }
+        else if let origin = organizeOrigin { organizeSection = nil; navigate(to: origin) }
+        else { showAddPage() }
+    }
+    /// A batch given up before it was added, or with nothing new in it: back to the page it was begun on, as that was left. Begun on
+    /// 添加, or gone on with there after another page was looked at, it ends there.
+    func leaveBatch() {
+        organizeSection = nil
+        if selection == .inbox, let origin = organizeOrigin { navigate(to: origin) }
+    }
+    /// Shows one page of 添加: a batch on its way in, what came in, or something left to look at.
     func openOrganize(_ section: OrganizeSection) {
+        if selection != .inbox { organizeTrail = []; organizeOrigin = selection }
+        // A batch is shown once while it is read and again when it is, begun where it was all the same.
+        else if let shown = organizeSection, shown.isPage == section.isPage { if shown.isPage, shown != section { organizeTrail.append(shown) } }
+        else { organizeTrail = []; organizeOrigin = nil }
         organizeSection = section; csvRefusal = nil
         switch section {
         case .csvBatch(let id): selectedCSVBatchID = id
@@ -115,8 +142,17 @@ extension AppModel {
         default: break
         }
         if section != .unidentified { inboxPhotoScope = nil }
-        if selection != .inbox { navigate(to: .inbox) }
+        if selection != .inbox { parkedViewers[.inbox] = nil; navigate(to: .inbox) }
         isInspectorPresented = supportsInspector && inspectorPreference
+    }
+    /// Asks about what needs the person, one thing after another, from the first; `kind` comes before the other.
+    func askQuestions(_ kind: AddAsk.Kind = .photos) {
+        AddAsking.shared.end(before: kind); openOrganize(.questions)
+    }
+    /// What the person was sent to do: the works to identify come with the side they are named in, closed by hand before or not.
+    func dealWith(_ section: OrganizeSection) {
+        openOrganize(section)
+        if section == .unidentified { isInspectorPresented = true }
     }
     /// The works to identify, all of them or only some (from the works wall or an import).
     func openInbox(photos ids: Set<UUID>? = nil, scopeName: String = L("所选照片")) async {

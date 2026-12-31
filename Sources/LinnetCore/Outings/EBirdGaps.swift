@@ -29,7 +29,23 @@ public struct EBirdGaps: Equatable, Sendable {
     /// How many were left out because the person said so.
     public var dismissed = 0
     public var count: Int { unlisted.count + incomplete.count }
+    /// What one outing lacks on eBird, if anything.
+    public func item(_ outing: OutingKey) -> Item? { unlisted.first { $0.outing.id == outing } ?? incomplete.first { $0.outing.id == outing } }
     public init() {}
+
+    /// The days whose photos have to be read one by one to find these: those of outings made from photos, and those with a bird,
+    /// named in an original or a finished photo, that no checklist of its outing's day has. `decided`: `decidedSpecies`.
+    public static func days(outings: [Outing], originals: [(photo: OriginalPhoto, outing: OutingKey?)], works: [OutingKey: [OutingWork]], decided: [String: Set<UUID>]) -> Set<String> {
+        var days: [OutingKey: Set<String>] = [:]
+        for item in originals { if let key = item.outing, let day = OriginalIdentity(item.photo)?.capturedAt.prefix(10) { days[key, default: []].insert(String(day)) } }
+        let listed = Dictionary(grouping: outings.filter { $0.fromPhotos == nil }, by: \.date).mapValues { Set($0.flatMap(\.species).compactMap(\.taxonID)) }
+        return outings.reduce(into: []) { result, outing in
+            let mine = days[outing.id] ?? [], list = listed[outing.date] ?? []
+            guard !mine.isEmpty else { return }
+            if outing.fromPhotos != nil || (works[outing.id] ?? []).contains(where: { $0.species.contains { !list.contains($0.taxonID) } }) { result.formUnion(mine) }
+            else { result.formUnion(mine.filter { !(decided[$0] ?? []).isSubset(of: list) }) }
+        }
+    }
 
     /// `originals` with the outing each went to, `works` by outing, as the outings page sorts them; `decisions` are what the
     /// originals were named as. `dismissed`: the keys said to be left alone.

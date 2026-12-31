@@ -31,16 +31,22 @@ extension ReviewStampsModel: ReviewPlaying {}
     @Published private(set) var time = ReviewTail.opening
     /// Where the cover is in the window, and what is written on it, for the moment it opens and closes.
     var frame = CGRect.zero
+    /// It stands alone in a strip, without the year and its numbers beside it.
+    var isCentred = false
+    /// How far the open tail reaches to either side of its foot.
+    let reach: CGFloat
     /// The window has just closed onto it: the tail stands open already.
     var hasJustClosed = false
     private let runner = ReviewRunner()
-    init(_ content: ReviewContent, on page: AtlasDestination = .dashboard) { self.content = content; self.page = page; tail = ReviewTail(content.review.weeks) }
+    init(_ content: ReviewContent, on page: AtlasDestination = .dashboard) { self.content = content; self.page = page; tail = ReviewTail(content.review.weeks); reach = tail.bounds.isNull ? 1 : max(1, abs(tail.bounds.minX), tail.bounds.maxX) }
     func play() { time = 0; runner.run({ [weak self] t in self?.time = t / 1000; return t < ReviewTail.opening * 1000 }, end: { [weak self] in self?.time = ReviewTail.opening }) }
     func rest() { runner.stop(); time = ReviewTail.opening }
 
     /// Where its foot is and how large it is, in a cover of this size and on a page of this size.
     struct Place { var x, y, scale: CGFloat }
-    static func onCover(_ frame: CGRect) -> Place {
+    static func onCover(_ frame: CGRect, reach: CGFloat? = nil) -> Place {
+        // In a strip it keeps clear of the edge that is left of it when it closes.
+        if let reach { let k = min(frame.height / 348, (frame.width / 2 - HomeStripLayout.reviewClosed - 14) / reach); return Place(x: frame.midX, y: frame.maxY + 104 * k, scale: k) }
         // By its height, but never wider than the cover has room for beside the words.
         let k = min(frame.height / 348, frame.width / 1164 * 1.08); return Place(x: frame.minX + frame.width * 0.68, y: frame.maxY + 104 * k, scale: k)
     }
@@ -187,6 +193,8 @@ extension ReviewStampsModel: ReviewPlaying {}
 struct ReviewGround: View, @preconcurrency Animatable {
     let palette: ReviewPalette, tail: ReviewTail
     let cover: CGRect, size: CGSize
+    /// See `ReviewCover.reach`; nil where the words stand beside it.
+    var reach: CGFloat? = nil
     let time: Double
     /// 0 the cover, 1 the window; and 0 the first page, 1 below it.
     var open: Double, fall: Double
@@ -196,7 +204,7 @@ struct ReviewGround: View, @preconcurrency Animatable {
         CGRect(x: cover.minX * (1 - e), y: cover.minY * (1 - e), width: cover.width + (size.width - cover.width) * e, height: cover.height + (size.height - cover.height) * e)
     }
     var body: some View {
-        let box = Self.box(cover, size, open), a = ReviewCover.onCover(cover), b = ReviewCover.onPage(size)
+        let box = Self.box(cover, size, open), a = ReviewCover.onCover(cover, reach: reach), b = ReviewCover.onPage(size)
         ZStack(alignment: .topLeading) {
             palette.ground.frame(width: box.width, height: box.height).offset(x: box.minX, y: box.minY)
             Canvas { context, _ in
@@ -230,7 +238,7 @@ struct ReviewView: View {
         GeometryReader { g in
             let size = g.size
             ZStack(alignment: .topLeading) {
-                ReviewGround(palette: stage.content.palette, tail: cover.tail, cover: cover.frame, size: size, time: cover.time, open: stage.isOpen ? 1 : 0, fall: stage.hasFallen ? 1 : 0, lifted: hovered.map { [$0: 1] } ?? [:])
+                ReviewGround(palette: stage.content.palette, tail: cover.tail, cover: cover.frame, size: size, reach: cover.isCentred ? cover.reach : nil, time: cover.time, open: stage.isOpen ? 1 : 0, fall: stage.hasFallen ? 1 : 0, lifted: hovered.map { [$0: 1] } ?? [:])
                 Color.clear.contentShape(.rect).onContinuousHover { phase in
                     if case .active(let p) = phase, stage.page == .opening, stage.isOpen { pointer = p; hovered = feather(p, size) } else { hovered = nil }
                 }
@@ -350,20 +358,22 @@ struct ReviewCoverArt: View {
     let turn: Bool
     /// Said once it is there, as a photo says it.
     var shown: (() -> Void)? = nil
+    var isCentred = false
     private var plays: Bool { turn && opening.showsPage }
     var body: some View {
         GeometryReader { g in
             let box = CGRect(origin: .zero, size: g.size)
-            ReviewGround(palette: cover.content.palette, tail: cover.tail, cover: box, size: g.size, time: cover.time, open: 0, fall: 0)
+            ReviewGround(palette: cover.content.palette, tail: cover.tail, cover: box, size: g.size, reach: isCentred ? cover.reach : nil, time: cover.time, open: 0, fall: 0)
         }
         .clipped()
-        .onAppear { shown?(); if plays { cover.play() } }
+        .onAppear { cover.isCentred = isCentred; shown?(); if plays { cover.play() } }
         .onChange(of: plays) { _, on in if on, !cover.hasJustClosed { cover.play() } }
     }
 }
-struct ReviewCoverPill: View {
+struct ReviewCoverLink: View {
     var body: some View {
-        HStack(spacing: 5) { Text(L("查看回顾")); AtlasIcon(symbol: "arrow.right", size: 12) }.font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
-            .padding(.horizontal, 11).frame(height: 24).background(Color(review: 0x1C1C1C, 0.72), in: .capsule).fixedSize()
+        HStack(spacing: 5) { Text(L("查看回顾")); AtlasIcon(symbol: "arrow.right", size: 10) }.font(AtlasStyle.Scale.supporting).foregroundStyle(.white.opacity(0.9)).lineLimit(1).fixedSize()
+            // The arrow's point stands where other words end, not the room its drawing has round it.
+            .padding(.trailing, -1.6)
     }
 }

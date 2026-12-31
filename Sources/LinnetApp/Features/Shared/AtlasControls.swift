@@ -71,7 +71,7 @@ struct AtlasIcon: View {
         "books.vertical": "IconLibrary", "figure.walk": "IconFootprints", "xmark.circle.fill": "IconCircleX",
         "checkmark.circle.fill": "IconCheck", "stop.fill": "IconStop", "cursorarrow": "IconPointer",
         "photo.size.small": "IconGrid3", "photo.size.medium": "IconGrid2", "photo.size.large": "IconSquare",
-        "bird": "NavBird", "house": "NavHouse", "chart.bar": "NavChartNoAxesColumn", "tray": "NavInbox",
+        "bird": "NavBird", "house": "NavHouse", "chart.bar": "NavChartColumn", "tray": "NavInbox",
         "externaldrive.badge.exclamationmark": "IconHardDrive", "photo.badge.checkmark": "IconImage",
         "photo.badge.minus": "IconImageMinus", "doc.badge.exclamationmark": "IconFileWarning", "doc.badge.arrow.triangle": "IconFileDiff",
     ]
@@ -257,15 +257,17 @@ extension ToolbarContent {
 struct AtlasSearchField: View {
     var focusOnAppear = false
     @EnvironmentObject private var model: AppModel
-    /// Redraws the field when 出行's search is set from elsewhere (a species page sends its name there).
+    /// Redraw the field when 出行's search or 图鉴's is set from elsewhere (a species page sends its name there, 清除 on the page empties it): neither
+    /// belongs to the app model, which is all the field watches.
     @State private var outingsSearch = ""
+    @State private var atlasSearch = ""
     @State private var focused = false
     @State private var hovered = false
     @State private var clickRequest = UUID()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         // Read here so a change made elsewhere (全部, a species page's link) redraws the field with the new text.
-        let _ = outingsSearch
+        let _ = (outingsSearch, atlasSearch)
         HStack(spacing: 6) {
             AtlasIcon(symbol: "magnifyingglass", size: 15).foregroundStyle(AtlasStyle.Palette.soft)
             // Says what this page's search finds.
@@ -278,6 +280,7 @@ struct AtlasSearchField: View {
         }
         .padding(.horizontal, 10)
         .onReceive(model.outingsModel.$search) { outingsSearch = $0 }
+        .onReceive(model.personalLifeDex.searches) { atlasSearch = $0 }
         .frame(minWidth: AtlasControlMetrics.searchMinimumWidth, idealWidth: AtlasControlMetrics.searchPreferredWidth,
                maxWidth: AtlasControlMetrics.searchPreferredWidth, minHeight: AtlasControlMetrics.searchHeight, maxHeight: AtlasControlMetrics.searchHeight)
         // The whole box starts typing, not just the line of text in its middle. An AppKit view catches the click:
@@ -328,6 +331,8 @@ struct AtlasClickArea: NSViewRepresentable {
 struct AtlasBackButton: View {
     let title: String
     var floating = false
+    /// Cuts a long name short where there is no room for it, on the toolbar.
+    var shortens = false
     let action: () -> Void
     @State private var hovered = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -345,7 +350,7 @@ struct AtlasBackButton: View {
             }
             .contentShape(.capsule)
         }
-        .buttonStyle(.plain).fixedSize()
+        .buttonStyle(.plain).fixedSize(horizontal: !shortens, vertical: true)
         // Over a map: the white floating card the map's own controls use (a frosted grey looked dull on the map).
         .modifier(OptionalFloatingSurface(enabled: floating))
         .atlasToolbarHover { hovered = $0 }

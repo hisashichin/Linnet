@@ -40,23 +40,31 @@ extension AppModel {
             // The page's own icon closes the viewer, back to the page. Another page puts it aside for this one, so coming
             // back shows the same photo, opened from the same place.
             if destination == selection { closePhotoViewer() }
+            // Closed already, its photo still on the way back into its cover.
+            else if selection == .species, speciesPage.flight.isClosing { speciesPage.flight.stop(); endPhotoViewer() }
             else if let page = selection, let id = photoBrowserID {
                 parkedViewers[page] = ParkedViewer(photoID: id, context: photoBrowserContext)
                 photoBrowserID = nil; photoBrowserContext = nil; isPhotoImmersive = false
             }
         }
-        // Import pages are part of 整理 now; an old link to them lands there.
+        // Import pages are part of 添加; an old link to them lands there.
         let destination = destination == .imports ? AtlasDestination.inbox : destination
-        // 整理's own icon, while on 整理, goes back to the most pressing item and every work still to identify.
-        if destination == .inbox, selection?.page == .inbox, inboxPhotoScope != nil || organizeSection != nil {
-            organizeSection = nil; inboxPhotoScope = nil; Task { await reloadInbox() }
-        }
-        if selection?.page == .inbox, destination != .inbox { justImportedBatchID = nil }
+        // 添加's own icon, while on it, goes back to what it opens on.
+        if destination == .inbox, selection?.page == .inbox, inboxPhotoScope != nil || organizeSection != nil { showAddPage(); Task { await reloadInbox() } }
+        if selection?.page == .inbox, destination != .inbox { justImported = nil; organizeOrigin = nil }
         if selection != destination {
-            if selection?.page == .species { speciesReturn = nil }
             selection = destination
             if let parked = parkedViewers.removeValue(forKey: destination) { photoBrowserContext = parked.context; photoBrowserID = parked.photoID }
         }
+    }
+
+    /// To a page with something to show there: one species, an outing's photos. The photo left open large on that page, how far its wall was
+    /// scrolled and what lay open of a species belong to what it showed before.
+    func navigate(to destination: AtlasDestination, showing prepare: () -> Void) {
+        guard allowsNavigation else { return }
+        parkedViewers[destination] = nil
+        if destination == .photos { photoWallAnchor = nil } else if destination == .species { speciesPage.close() }
+        prepare(); navigate(to: destination)
     }
 
     func openOverviewStatistics() async {
@@ -68,8 +76,7 @@ extension AppModel {
     var libraryDisplayName: String { snapshot?.root.lastPathComponent ?? L("尚未打开资料库") }
     var hasPendingImportPreview: Bool { csvFile != nil }
     var canActivateLibrary: Bool {
-        !isBusy && !isPlanningCSV && photoEditorSelection == nil &&
-        !isMaintenancePresented && photoBrowserID == nil
+        !isBusy && !isPlanningCSV && photoEditorSelection == nil && !isMaintenancePresented
     }
     var canChooseLibrary: Bool { canActivateLibrary && !isChoosingLibrary }
     /// 图鉴 has no Inspector: a click opens the species' own page.
@@ -159,6 +166,7 @@ extension AppModel {
         switch selection {
         case .photos: hasPhotoFilters
         case .species: hasSpeciesFilters
+        case .outings: outingsModel.hasFilters
         default: false
         }
     }
@@ -168,6 +176,7 @@ extension AppModel {
         switch selection {
         case .photos: clearPhotoFilters()
         case .species: resetSpeciesFilters()
+        case .outings: outingsModel.checklistKind = .all; outingsModel.minimumStars = 0; outingsModel.onlyPicked = false
         default: break
         }
     }

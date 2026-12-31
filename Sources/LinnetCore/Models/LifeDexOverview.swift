@@ -9,7 +9,7 @@ public struct LifeDexOverview: Sendable {
 
 /// What the app cannot settle by itself about one member's species. Numbering, checking and backing up are automatic
 /// (`autoAdmitLifeDex`), and one dated record that counts is enough for no question to be asked; only when there is none
-/// does this say why. A species with its number keeps its place meanwhile.
+/// does this say why. Meanwhile it is not counted among the species and shows no number; the place it had is kept for it.
 public struct LifeDexQuestion: Equatable, Sendable, Identifiable {
     public enum Kind: String, Sendable {
         /// The only photo there is has no capture time, or two that name different days.
@@ -22,7 +22,7 @@ public struct LifeDexQuestion: Equatable, Sendable, Identifiable {
     }
     public let personID: UUID
     public let taxon: Taxon
-    /// Nil while the species has no number yet, and so no page of its own.
+    /// Nil while nothing dates the species.
     public let number: Int?
     public let kind: Kind
     /// The photo to open for the first three.

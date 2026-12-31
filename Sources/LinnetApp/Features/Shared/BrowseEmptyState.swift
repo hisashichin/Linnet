@@ -138,7 +138,7 @@ struct AtlasRefineNote: View {
                     .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
                 line.font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).monospacedDigit().lineLimit(1)
             }
-            Button(L("清除"), action: clear)
+            Button(L("清除", as: filters.isEmpty && only == nil ? "search" : nil), action: clear)
                 .buttonStyle(AtlasTintedButtonStyle(symbol: "xmark")).fixedSize()
                 .accessibilityLabel(words.isEmpty ? L("清除筛选") : L("清除搜索和筛选"))
         }
@@ -149,9 +149,9 @@ struct AtlasRefineNote: View {
             parts.append(Text.run([Text(L("只看")), AtlasTypesetting.text(only).foregroundStyle(AtlasStyle.Palette.ink).fontWeight(.semibold)]))
         } else if !words.isEmpty {
             let query = words.map { AtlasTypesetting.text($0).foregroundStyle(AtlasStyle.Palette.ink).fontWeight(.semibold) }
-            parts.append(Text.run([Text(L("搜索“")), Text.run(query, separator: " · "), Text(L("”的结果"))]))
+            parts.append(Text.run([Text(L("搜索“")), Text.run(query, separator: " "), Text(L("”的结果"))]))
         }
-        parts += filters.map { Text($0).foregroundColor(AtlasStyle.Palette.ink).fontWeight(.semibold) }
+        parts += filters.map { AtlasTypesetting.text($0).foregroundStyle(AtlasStyle.Palette.ink).fontWeight(.semibold) }
         if let found { parts.append(Text(found)) }
         return Text.run(parts, separator: " · ")
     }

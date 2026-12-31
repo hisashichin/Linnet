@@ -192,10 +192,10 @@ import LinnetCore
         XCTAssertEqual(model.snapshot?.manifest.libraryID, oldID)
         XCTAssertEqual(model.photoLibrary.map(\.id), oldPhotos)
 
-        model.isPlanningCSV = false
-        XCTAssertTrue(model.canChooseLibrary)
+        model.isPlanningCSV = false; model.photoBrowserID = oldPhotos.first
+        XCTAssertTrue(model.canChooseLibrary, "a photo open large is closed with its library, and holds nothing up")
         await model.activate(target, mode: .existing)
-        XCTAssertEqual(model.snapshot?.manifest.libraryID, targetID)
+        XCTAssertEqual(model.snapshot?.manifest.libraryID, targetID); XCTAssertFalse(model.isViewingPhoto)
         XCTAssertEqual(model.libraryDisplayName, target.lastPathComponent)
         XCTAssertTrue(model.photoLibrary.isEmpty)
         XCTAssertTrue(model.selectedPhotoIDs.isEmpty)
@@ -273,7 +273,7 @@ import LinnetCore
         for id in ids { let detail = try await store.photoDetail(id: id); XCTAssertEqual(detail.taxa.map(\.taxon.id), [taxon.id], "in place of what it was, not beside it") }
         if manager.groupingLevel > 0 { manager.endUndoGrouping() }
         XCTAssertTrue(manager.canUndo); manager.undo()
-        try await waitForFeedback("已撤销物种指定。")
+        try await waitForFeedback("已撤销物种指定")
         for id in ids { let detail = try await store.photoDetail(id: id); XCTAssertEqual(Set(detail.taxa.map(\.taxon.id)), before[id]) }
         XCTAssertEqual(model.selectedPhotoIDs, ids)
         // A photo with several birds: the second joins the first, and choosing one of them makes it the only one.
@@ -338,6 +338,31 @@ import LinnetCore
         XCTAssertEqual(model.photoTotal, all)
     }
 
+    /// An outing's finished photos stand alone on the wall, under what they are, until they are cleared or the page is left.
+    func testAnOutingsPhotosAreShownAloneForThisOnce() async throws {
+        let all = model.photoTotal, some = model.photoLibrary.prefix(2).map(\.id); XCTAssertGreaterThan(all, some.count)
+        model.navigate(to: .photos); model.photoBrowserID = some[0]; model.navigate(to: .outings)
+        await model.showPhotos(Set(some), title: "2026年12月2日 · TEST")
+        XCTAssertEqual(model.selection, .photos); XCTAssertFalse(model.isViewingPhoto, "the photo left open there does not lie over them")
+        XCTAssertEqual(model.photoLibrary.map(\.id), some, "in the wall's own order"); XCTAssertEqual(model.photoTotal, 2); XCTAssertEqual(model.photoPathsTitle, "2026年12月2日 · TEST")
+        model.clearPhotoFilters(); XCTAssertNil(model.photoPathsTitle)
+        for _ in 0..<200 where model.photoTotal != all { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(model.photoTotal, all, "read again by itself")
+        await model.showPhotos(Set(some), title: "2026年12月2日 · TEST"); XCTAssertEqual(model.photoTotal, 2)
+        model.navigate(to: .statistics); XCTAssertNil(model.photoImportPaths)
+        for _ in 0..<200 where model.photoTotal != all { try await Task.sleep(for: .milliseconds(20)) }
+        model.navigate(to: .photos); XCTAssertEqual(model.photoTotal, all); XCTAssertNil(model.photoPathsTitle)
+    }
+
+    /// A species' page sends the name it shows, which the library's own records may not hold: the species counts, not the name.
+    func testOneSpeciesPhotosAreFoundWhateverItIsCalled() async throws {
+        let store = try await model.workspace.library(), photo = try XCTUnwrap(model.photoLibrary.first?.id)
+        let taxon = try await store.saveTaxon(TaxonFields(scientificName: "Name Fixture species"))
+        try await model.associateSelectedPhotos(taxonID: taxon.id, status: .confirmed, undoManager: nil, ids: [photo])
+        model.photoFilter.search = "トビ"; model.photoOnlySpecies = taxon.id; await model.reloadPhotoLibrary()
+        XCTAssertEqual(model.photoLibrary.map(\.id), [photo]); XCTAssertEqual(model.photoDays?.values.reduce(0, +), 1)
+    }
+
     func testPersonPerspectiveExcludesExternalReferencePhotos() async throws {
         let person = try XCTUnwrap(model.snapshot?.people.first { $0.displayName.contains("人物 A") })
         model.selectedPersonID = person.id
@@ -360,7 +385,7 @@ import LinnetCore
         XCTAssertEqual(model.selectedPhotoIDs, ids)
         XCTAssertEqual(model.photoScrollAnchorID, scrollAnchor)
         if manager.groupingLevel > 0 { manager.endUndoGrouping() }; manager.undo()
-        try await waitForFeedback("已撤销观察记录的关联。")
+        try await waitForFeedback("已撤销观察记录的关联")
         for id in ids { let detail = try await store.photoDetail(id: id); XCTAssertFalse(detail.observations.contains { $0.observation.id == observation }) }
     }
 
@@ -432,9 +457,12 @@ import LinnetCore
         XCTAssertEqual(model.activePhotoScrollAnchorID, ids[0])
     }
 
-    func testOrganizeIsOnePageWhoseLeftColumnPicksWhatTheRightShows() async throws {
+    /// 添加 opens on its ways in; what is left to look at is a list behind it, whose left column picks what the right side shows.
+    func testAddOpensOnItsWaysInWithItsPagesBehind() async throws {
         model.navigate(to: .inbox); await model.reloadInbox()
-        XCTAssertEqual(model.shownOrganizeSection, .unidentified, "with works to identify, they are shown first")
+        XCTAssertNil(model.organizeSection); XCTAssertNil(model.inboxTask); XCTAssertFalse(model.supportsInspector); XCTAssertGreaterThan(model.organizeCounts[.unidentifiedPhotos] ?? 0, 0, "counted all the same")
+        XCTAssertNil(model.organizeBackTitle, "nowhere to go back to")
+        model.openOrganize(.unidentified); await model.reloadInbox(); XCTAssertEqual(model.organizeBackTitle, AtlasDestination.inbox.title)
         XCTAssertEqual(model.inboxTask, .unidentifiedPhotos); XCTAssertTrue(model.supportsInspector)
         XCTAssertFalse(model.inboxPhotos.isEmpty)
         // Here it is what names the works: beside them, and only its button opens and closes it.
@@ -446,14 +474,48 @@ import LinnetCore
         model.openOrganize(.csv)
         XCTAssertEqual(model.selection, .inbox); XCTAssertNil(model.inboxTask); XCTAssertFalse(model.supportsInspector)
         model.navigate(to: .photos); model.navigate(to: .inbox)
-        XCTAssertEqual(model.shownOrganizeSection, .csv, "another page and back keeps the item picked")
+        XCTAssertEqual(model.organizeSection, .csv, "another page and back keeps the item picked")
         model.navigate(to: .inbox)
-        XCTAssertEqual(model.shownOrganizeSection, .unidentified, "整理's own icon goes back to the most pressing item")
+        XCTAssertNil(model.organizeSection, "its own icon goes back to the ways in")
         model.navigate(to: .photos); model.navigate(to: .imports)
-        XCTAssertEqual(model.selection, .inbox, "an old link to the import page lands on 整理")
+        XCTAssertEqual(model.selection, .inbox, "an old link to the import page lands on 添加")
         let batch = UUID()
         model.openOrganize(.jpegBatch(batch))
         XCTAssertEqual(model.selectedImportBatchID, batch, "a batch row selects its import")
+    }
+    /// A batch given up, or with nothing new in it, leads back to the page it was begun on; one begun on 添加 ends there.
+    func testABatchGivenUpLeadsBackToWhereItWasBegun() {
+        // Shown while the photos are read, and again once they are.
+        model.navigate(to: .outings); model.openOrganize(.photos(.originals)); model.openOrganize(.photos(.dropped))
+        XCTAssertEqual(model.selection, .inbox); XCTAssertNil(model.organizeBackTitle, "it is cancelled, not gone back from")
+        model.leaveBatch(); XCTAssertEqual(model.selection, .outings); XCTAssertNil(model.organizeSection)
+        // Another page looked at meanwhile: where it was begun is long left.
+        model.openOrganize(.csv); model.navigate(to: .photos); model.navigate(to: .inbox); XCTAssertEqual(model.organizeSection, .csv)
+        model.leaveBatch(); XCTAssertEqual(model.selection, .inbox); XCTAssertNil(model.organizeSection)
+        model.openOrganize(.csv); model.leaveBatch(); XCTAssertEqual(model.selection, .inbox, "begun there")
+        // Added and done with, it ends on 添加, and what is begun there next does too.
+        model.navigate(to: .dashboard); model.openOrganize(.photos(.works)); model.showAddPage(); XCTAssertEqual(model.selection, .inbox)
+        model.openOrganize(.csv); model.leaveBatch(); XCTAssertEqual(model.selection, .inbox)
+    }
+    /// A page of 添加 leads back to the page it was opened from, one after another, there or elsewhere in the app.
+    func testAPageOfAddLeadsBackToWhereItWasOpened() async {
+        let batch = UUID()
+        model.navigate(to: .inbox); model.openOrganize(.records); XCTAssertEqual(model.organizeBackTitle, AtlasDestination.inbox.title)
+        model.openOrganize(.csvBatch(batch)); XCTAssertEqual(model.organizeBackTitle, "全部记录")
+        model.openOrganize(.mappings); XCTAssertEqual(model.organizeBackTitle, "eBird 清单")
+        model.leaveOrganizePage(); XCTAssertEqual(model.organizeSection, .csvBatch(batch)); XCTAssertEqual(model.organizeBackTitle, "全部记录")
+        model.leaveOrganizePage(); XCTAssertEqual(model.organizeSection, .records); XCTAssertEqual(model.organizeBackTitle, AtlasDestination.inbox.title)
+        model.leaveOrganizePage(); XCTAssertNil(model.organizeSection); XCTAssertEqual(model.selection, .inbox); XCTAssertNil(model.organizeBackTitle)
+        // From another page, back to that page.
+        model.navigate(to: .outings); model.openOrganize(.unplacedPhotos); XCTAssertEqual(model.organizeBackTitle, AtlasDestination.outings.title)
+        model.leaveOrganizePage(); XCTAssertEqual(model.selection, .outings)
+        // The records of another member give way to the list of one's own.
+        model.navigate(to: .inbox); model.openOrganize(.records); model.openOrganize(.csvBatch(batch)); await model.reloadMemberImports()
+        XCTAssertEqual(model.organizeSection, .records); XCTAssertEqual(model.organizeBackTitle, AtlasDestination.inbox.title); model.showAddPage()
+        // A batch on its way in is finished or cancelled, and is not gone back to.
+        model.openOrganize(.csv); XCTAssertNil(model.organizeBackTitle); model.leaveOrganizePage(); XCTAssertEqual(model.organizeSection, .csv)
+        model.openOrganize(.mappings); XCTAssertEqual(model.organizeBackTitle, AtlasDestination.inbox.title)
+        model.showAddPage()
     }
 
     func testScopedInboxUsesOnlyRequestedPhotosAndUpdatesAfterAssociation() async throws {
@@ -545,10 +607,18 @@ final class FormalLibraryTests: XCTestCase {
         model.outingsModel.browsing = .map
         model.outingRequest = .place(key.place)
         XCTAssertEqual(model.outingsModel.browsing, .map)
-        model.outingRequest = .species(UUID())
+        model.outingRequest = .species(UUID(), name: "TEST")
         XCTAssertEqual(model.outingsModel.browsing, .list)
         model.outingsModel.browsing = .calendar
         model.outingRequest = .outing(key)
         XCTAssertEqual(model.outingsModel.browsing, .calendar, "only the map is left; the calendar shows the outing too")
+    }
+    /// The desk lies over the page as a species' page lies over 图鉴: the page's own icon leaves it.
+    func testThePagesOwnIconLeavesTheDesk() {
+        let model = AppModel(), outings = model.outingsModel; model.selection = .outings
+        let photo = OriginalPhoto(path: "a/DSC_1.NEF", fileSize: 1, modified: 0, capturedAt: "2026-12-02T10:00:00", latitude: nil, longitude: nil, camera: nil)
+        outings.openDesk("待鉴定", groups: [OriginalGroup(photos: [photo], cover: photo, coverRegion: nil, candidates: [], decision: nil)])
+        model.openPage(.dashboard); model.openPage(.outings); XCTAssertTrue(outings.showsDesk, "coming back from another page it is as it was left")
+        model.openPage(.outings); XCTAssertFalse(outings.showsDesk); XCTAssertEqual(model.selection, .outings)
     }
 }

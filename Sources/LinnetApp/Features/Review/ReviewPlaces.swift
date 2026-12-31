@@ -9,7 +9,7 @@ import SwiftUI
     enum Mode: Hashable { case all, most, far, place(Int), bead(Int) }
     struct Spot { let index: Int; let place: YearReview.Place; let at: Point; let city: String; let name: String; var bead = 0 }
     /// Places too near one another to tell apart from here.
-    struct Bead { let members: [Int]; let at: Point; let days: Int; let radius: CGFloat; let name: String; let note: String }
+    struct Bead { let members: [Int]; let at: Point; let days: Int; let radius: CGFloat; var name: String; var note: String }
     struct Way { let a: Int, b: Int; let times: Int; let length: Double }
     struct Leg { let way: Int; let from: Int, to: Int; let begins: Double, lasts: Double }
     struct Words: Equatable { var number: Int; var unit: String; var lead: String; var note: String; var delta: Int? }
@@ -104,9 +104,20 @@ import SwiftUI
             return Bead(members: group.members, at: group.members.count > 1 ? normalize(sum) : lead.at, days: days, radius: Self.radius(Double(days)) * k, name: name,
                         note: group.members.count == 1 ? L("\(lead.place.days) 天") : L("\(group.members.count) 处"))
         }
-        joinBeads(); flock(k)
+        tellApart(); joinBeads(); flock(k)
         fall = 1700 + max(0, min(700, log(whole.radius / 600) * 140))
         moment = still(mode); say(mode)
+    }
+    /// Two of one name say where they are before their days, as the places of an opened dot do: "星野町 · 1 天" and "青空市 · 11 天". Where
+    /// the names were the town's, a place alone has its own again.
+    private func tellApart() {
+        let names = Dictionary(grouping: beads, by: \.name)
+        for i in beads.indices where beads[i].members.count == 1 && names[beads[i].name]!.count > 1 {
+            let spot = spots[beads[i].members[0]], regions = Set(names[beads[i].name]!.map { spots[$0.members[0]].place.region })
+            // Without a town in its name, the region it is in, where that tells them apart.
+            guard let town = spot.city != spot.name ? spot.city : regions.count > 1 ? spot.place.region.map({ OutingRegions.name(code: $0) }) : nil else { continue }
+            beads[i].name = spot.name; beads[i].note = town + " · " + beads[i].note
+        }
     }
     /// As few ways as join them all, the oftenest gone first.
     private func joinBeads() {

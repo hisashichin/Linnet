@@ -69,7 +69,7 @@ extension AppModel {
         let panel = NSOpenPanel()
         let name = snapshot?.people.first { $0.id == person }?.displayName ?? ""
         panel.title = L("选择 \(name) 的成片文件夹")
-        panel.message = L("其中的照片将列入“待鉴定成片”。")
+        panel.message = L("其中的照片按拍摄时间和 GPS 归入出行。")
         panel.prompt = L("使用此文件夹")
         panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = false
         guard await panel.begin() == .OK, let url = panel.url else { return }
@@ -199,6 +199,7 @@ extension AppModel {
         WorksFolderStatus.shared.reset()
         PhotoCopyStatus.shared.loadRecords(library: snapshot?.manifest.libraryID)
         await syncWorksFolders(library)
+        _ = try? await library.followNonBirdOriginals()
         return library
     }
 
@@ -227,8 +228,11 @@ extension AppModel {
                 PhotoContents.shared.disksChanged()
                 guard let self else { return }
                 Task { await self.outingsModel.foldersMayHaveChanged() }
+                Task { await CardWatch.shared.look(in: self) }
             }
         }
+        // One may have been put in before the app was opened.
+        Task { await CardWatch.shared.look(in: self, counts: true) }
         status.firstLook = Task { await scanWorksFolders() }
         Task { await lookForOriginals() }
     }

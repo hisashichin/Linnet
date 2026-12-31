@@ -25,9 +25,12 @@ struct CoverEditor: View {
         /// Where the app itself cuts an original for this shape, as fractions of the picture, when that is known better than
         /// by looking for a bird in it.
         var ownCut: @MainActor (String) async -> CGRect? = { _ in nil }
-        /// Nil goes back to the app's own choice.
-        let save: (CoverChoice?) async -> Void
+        /// A second place that can take the same picture, with a tick under the previews.
+        var also: Also?
+        /// Nil goes back to the app's own choice; with whether `also` was ticked.
+        let save: (CoverChoice?, Bool) async -> Void
     }
+    struct Also { let title: String; let isOn: Bool }
     let subject: Subject
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -43,6 +46,7 @@ struct CoverEditor: View {
     @State private var zoomStart: CGFloat?
     @State private var cursorPushed = false
     @State private var saving = false
+    @State private var also = false
 
     static let area = CGSize(width: 470, height: 314)
     /// A distant bird fills a twelfth of a full-size picture where the app cuts closest itself.
@@ -77,6 +81,9 @@ struct CoverEditor: View {
                             ZStack { AtlasStyle.Palette.raised; if let image, let crop { ChosenCutImage(image: image, crop: crop) } }
                                 .frame(width: box.width, height: box.height).clipShape(.rect(cornerRadius: AtlasStyle.Radius.card))
                         }
+                        if let second = subject.also {
+                            Toggle(second.title, isOn: $also).toggleStyle(.checkbox).font(AtlasStyle.Scale.body).padding(.leading, 8).accessibilityIdentifier("cover.also")
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -86,6 +93,7 @@ struct CoverEditor: View {
             SettingsSaveFooter(saving: saving, canSave: automatic || (image != nil && shown == picked), cancel: { dismiss() }, save: save)
         }
         .interactiveDismissDisabled(saving)
+        .onAppear { also = subject.also?.isOn ?? false }
         .onAppear { if picked == nil { picked = subject.current?.picture ?? subject.automatic ?? subject.works.first.map { .work($0) } ?? subject.originals.first.map { .original($0.key) } } }
         .task(id: picked) { await load() }
         // Closer than its first copy has pixels for, the picture is read in full, so it looks here as it will on the card.
@@ -257,7 +265,7 @@ struct CoverEditor: View {
         guard !saving else { return }
         saving = true
         Task {
-            await subject.save(automatic ? nil : picked.map { CoverChoice(picture: $0, crop: crop) })
+            await subject.save(automatic ? nil : picked.map { CoverChoice(picture: $0, crop: crop) }, also)
             saving = false; dismiss()
         }
     }

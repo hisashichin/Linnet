@@ -2,6 +2,16 @@ import AppKit
 import LinnetCore
 import UniformTypeIdentifiers
 
+/// What the checklist file just imported brought, for the page that says so.
+struct ImportedChecklists: Equatable {
+    let batchID: UUID
+    /// Outings the library had not, and those with something new or changed in them.
+    let new: Int
+    let changed: Int
+    /// What else it did: records withdrawn or left out, and what became of the file. Mostly nothing.
+    var notes: [String] = []
+}
+
 extension AppModel {
     /// The latest outing an import brought (of what is new in it, else of what it changed), not whichever was open last.
     func showImportedOuting(_ batch: ObservationImportBatch) async {
@@ -26,14 +36,18 @@ extension AppModel {
 
     func prepareObservationCSV(_ url: URL) async {
         guard !isBusy else { return }
-        clearCSVPreview(); openOrganize(.csv)
+        // The last page of the import before lies over the one that says this file is being read.
+        clearCSVPreview(); justImported = nil; openOrganize(.csv)
         isPreparingCSV = true; csvMessage = nil
-        defer { isPreparingCSV = false; csvReadTask = nil }
         let task = Task.detached(priority: .userInitiated) { try ObservationCSVImporter.read(url) }; csvReadTask = task
+        defer { if csvReadTask == task { isPreparingCSV = false; csvReadTask = nil } }
+        let read = await task.result
+        // Given up meanwhile, by a click: the page is left already.
+        guard csvReadTask == task else { return }
         do {
-            let file = try await task.value
+            let file = try read.get()
             // eBird only for now: the reader still knows iNaturalist, but the app does not offer it yet.
-            if file.format.source == .inaturalist { csvRefusal = CSVRefusal(filename: url.lastPathComponent, reason: L("此文件来自 iNaturalist，目前仅支持从 eBird 下载的 MyEBirdData（ZIP 或 CSV）。")); return }
+            if file.format.source == .inaturalist { csvRefusal = CSVRefusal(filename: url.lastPathComponent, reason: L("此文件来自 iNaturalist，目前仅支持从 eBird 下载的 MyEBirdData（ZIP 或 CSV）。")); organizeSection = nil; return }
             csvFile = file; selectedCSVRowID = file.rows.first?.id
             let library = snapshot.map { [$0.root] } ?? [], content = file.sha256
             let source = await Task.detached(priority: .userInitiated) {
@@ -50,10 +64,10 @@ extension AppModel {
                 }
                 adoptCSVMember(); csvMessage = L("已读取 \(file.rows.count) 行。")
             }
-        } catch is CancellationError { csvMessage = L("已取消，未导入任何记录。") }
+        } catch is CancellationError { csvMessage = L("已取消，未导入任何记录。"); organizeSection = nil }
         catch {
             // Read, but something after failed: said on the check page. Not read at all: where a file is chosen.
-            if csvFile == nil { csvRefusal = CSVRefusal(filename: url.lastPathComponent, reason: describe(error)) } else { csvError = describe(error) }
+            if csvFile == nil { csvRefusal = CSVRefusal(filename: url.lastPathComponent, reason: describe(error)); organizeSection = nil } else { csvError = describe(error) }
         }
     }
 
@@ -77,13 +91,11 @@ extension AppModel {
     func reloadMemberImports() async {
         do {
             let store = try await workspace.library()
+            // What each brought comes with them: told of an import before it is known, it would say nothing changed.
+            await reloadImportedChecklists()
             csvBatches = try await store.observationImportBatches(personID: selectedPersonID)
             importBatches = try await store.photoImportBatches(personID: selectedPersonID)
-            switch organizeSection {
-            case .csvBatch(let id) where !csvBatches.contains { $0.id == id }: organizeSection = nil
-            case .jpegBatch(let id) where !importBatches.contains { $0.id == id }: organizeSection = nil
-            default: break
-            }
+            leaveOthersRecord()
             if !csvBatches.contains(where: { $0.id == selectedCSVBatchID }) { selectedCSVBatchID = csvBatches.first?.id }
             if !importBatches.contains(where: { $0.id == selectedImportBatchID }) { selectedImportBatchID = importBatches.first?.id }
             await reloadImportLog()
@@ -91,6 +103,20 @@ extension AppModel {
         // A file being checked was chosen for the previous member: the check stops rather than move it to another name.
         if csvFile != nil, !isImportingCSV { csvReadTask?.cancel(); clearCSVPreview() }
         csvRefusal = nil
+    }
+
+    /// A record of the member shown before gives way to the list of the records of the one shown now.
+    private func leaveOthersRecord() {
+        let isOthers = switch organizeSection {
+        case .csvBatch(let id): !csvBatches.contains { $0.id == id }
+        case .jpegBatch(let id): !importBatches.contains { $0.id == id }
+        case .photoCopy(let id): PhotoCopyStatus.shared.records.first { $0.id == id }?.personID != selectedPersonID
+        // Asked again for the one shown now, from the page 添加 opens on.
+        case .questions: true
+        case .worksArrival(let key): !key.hasPrefix(selectedPersonID?.uuidString ?? "|")
+        default: false
+        }
+        if isOthers { organizeSection = organizeTrail.contains(.records) ? .records : nil; organizeTrail = [] } else { organizeTrail = organizeTrail.filter { $0 == .records } }
     }
 
     func clearCSVPreview() {
@@ -135,6 +161,7 @@ extension AppModel {
     func startCSVImport() {
         guard canStartCSVImport, let plan = csvPlan else { return }
         isImportingCSV = true; csvError = nil; csvMessage = nil
+        let checklists = csvFile.map { CSVChecklistChange.of($0, plan: plan) } ?? []
         let leaving = csvSource.flatMap { $0.leaves ? $0.url : nil }, content = csvFile?.sha256 ?? ""
         csvTask = Task { [weak self] in
             guard let self else { return }
@@ -144,15 +171,26 @@ extension AppModel {
                     Task { @MainActor [weak self] in if self?.isImportingCSV == true { self?.csvProgress = progress } }
                 }
                 csvMessage = result.cancelled ? L("已取消，未导入任何记录。") : L("导入完成：新增 \(result.inserted)，更新 \(result.updated)，\(result.withdrawn > 0 ? L("作废 \(result.withdrawn)，") : "")已存在 \(result.duplicates)，冲突 \(result.conflicts)。")
-                selectedCSVBatchID = result.batchID; justImportedBatchID = result.cancelled ? nil : result.batchID
-                if organizeSection == .csv { organizeSection = .csvBatch(result.batchID) }
+                selectedCSVBatchID = result.batchID
+                let new = checklists.filter { $0.kind == .new }, kept = plan.changedCount - plan.changesApplied
+                justImported = result.cancelled ? nil : ImportedChecklists(batchID: result.batchID, new: new.count, changed: checklists.filter { $0.kind == .changed }.count, notes: [
+                    result.withdrawn > 0 ? L("已作废 \(result.withdrawn) 条") : nil, kept > 0 ? L("\(kept) 条有变更，已保留原记录") : nil,
+                    result.conflicts > kept ? L("\(result.conflicts - kept) 行与已有记录冲突，未导入") : nil].compactMap { $0 })
                 completedImport = !result.cancelled
                 clearCSVPreview()
+                // Nothing came in, as when it is given up on the check page; busy no more, or that page could not be turned.
+                if result.cancelled { isImportingCSV = false; leaveBatch(); if let csvMessage { PhotoCopyStatus.shared.show(csvMessage) } }
+                // Photos added from the page that says what came in are begun on 添加.
+                else { organizeOrigin = nil }
                 // Only a file all of which is in the library now: its conflicts would have to be looked up in it.
                 if completedImport, let leaving {
                     let gone = result.conflicts > 0 ? false : await Task.detached(priority: .userInitiated) { ChecklistDownload.discard(leaving, content: content) }.value
-                    csvMessage = (csvMessage ?? "") + (gone ? L("原文件已移到废纸篓。") : result.conflicts > 0 ? L("存在冲突记录，原文件保留在原位置。") : L("原文件未能移到废纸篓，保留在原位置。"))
+                    let after = gone ? L("原文件已移到废纸篓。") : result.conflicts > 0 ? L("存在冲突记录，原文件保留在原位置。") : L("原文件未能移到废纸篓，保留在原位置。")
+                    csvMessage = (csvMessage ?? "") + after; justImported?.notes.append(after)
                 }
+            } catch where error is CancellationError || Task.isCancelled {
+                // Given up before the first of it was read.
+                clearCSVPreview(); isImportingCSV = false; leaveBatch(); PhotoCopyStatus.shared.show(L("已取消，未导入任何记录。"))
             } catch { csvError = describe(error); csvPlan = nil }
             isImportingCSV = false; csvProgress = nil; csvTask = nil
             await refresh()
@@ -160,7 +198,18 @@ extension AppModel {
         }
     }
 
+    /// The outings each import brought, for what 添加 says of them.
+    func reloadImportedChecklists() async {
+        guard let store = try? await workspace.library(), let found = try? await store.importedChecklists(personID: selectedPersonID), !Task.isCancelled else { return }
+        if importedChecklists != found { importedChecklists = found }
+    }
+
     func cancelCSVWork() { csvReadTask?.cancel(); csvTask?.cancel() }
+    /// The file being read is let go of at once: one that is not on this Mac yet may take as long as it likes.
+    func cancelCSVReading() {
+        guard let task = csvReadTask, csvFile == nil else { return }
+        task.cancel(); csvReadTask = nil; isPreparingCSV = false; leaveBatch()
+    }
 
     /// The accounts, the imports and how their names are matched. `onlyIfChanged`: not when none of it was written since
     /// it was last read; naming a photo reads the other pages again, and with years of checklists this took a third of a second.
@@ -172,6 +221,7 @@ extension AppModel {
             if onlyIfChanged, written + (selectedCSVBatchID?.uuidString ?? "") == observationDataRead, csvError == nil { return }
             observationDataRead = nil
             csvAccounts = try await store.sourceAccounts(limit: 10_000)
+            await reloadImportedChecklists()
             csvBatches = try await store.observationImportBatches(personID: selectedPersonID)
             if selectedCSVBatchID == nil || !csvBatches.contains(where: { $0.id == selectedCSVBatchID }) { selectedCSVBatchID = csvBatches.first?.id }
             await reloadCSVLog(); await reloadMappings()
@@ -195,6 +245,13 @@ extension AppModel {
             mappings = loadMore ? mappings + page : page; mappingHasMore = page.count == 500
             mappingTaxa = try await store.taxa(limit: 10_000)
         } catch { csvError = describe(error) }
+    }
+
+    /// Opens, on 名称待对照, the name a species' records do not agree with it about.
+    func openMapping(of taxonID: UUID) async {
+        guard let store = try? await workspace.library() else { return }
+        requestedMappingID = try? await store.mappingInQuestion(taxonID: taxonID, personID: selectedPersonID)
+        if requestedMappingID == nil { PhotoCopyStatus.shared.show(L("未找到与此物种对应的清单名称。")) }
     }
 
     func correctMapping(_ mapping: TaxonSourceMapping, existingTaxonID: UUID?, newTaxon: TaxonFields?, reason: String) async throws -> Int {
@@ -235,7 +292,8 @@ extension AppModel {
         isEditingArchive = true
         do { try await workspace.library().removePhotos(selection.details.map(\.editToken), reason: reason) } catch { isEditingArchive = false; throw error }
         isEditingArchive = false
-        photoFeedback = L("已移除 \(selection.details.count) 张照片，可在“设置 › 资料库”中恢复。")
+        // Settings brings them back; ⌘Z is still about what was done before.
+        photoFeedback = L("已移除 \(selection.details.count) 张照片 · 可在“设置 › 资料库”中恢复"); photoAssociationCanUndo = false
         leaveViewer(of: Set(selection.details.map(\.photo.id)))
         await refresh()
     }

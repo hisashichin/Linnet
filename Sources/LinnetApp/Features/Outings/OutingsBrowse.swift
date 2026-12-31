@@ -23,6 +23,7 @@ struct OutingsSidebar: View, @MainActor Equatable {
     /// with a stray photo in 整理.
     private var leftOver: Int { !outings.outings.isEmpty && outings.outings.allSatisfy { $0.fromPhotos != nil } ? unplaced.found.count : 0 }
 
+    @Environment(\.undoManager) private var undoManager
     var body: some View {
         VStack(spacing: 0) {
             AtlasSegmentedControl(items: OutingsBrowseMode.allCases.map { ($0, $0.title) }, selection: $mode, fill: true) { "outings.browse." + $0.rawValue }
@@ -39,6 +40,15 @@ struct OutingsSidebar: View, @MainActor Equatable {
                 }
             }
             .id(mode).transition(.atlasSwap(reduceMotion: reduceMotion))
+            if outings.checklistKind == .gaps, outings.gaps.dismissed > 0 {
+                Rectangle().fill(AtlasStyle.Palette.ink.opacity(0.08)).frame(height: 1)
+                HStack(spacing: 8) {
+                    Text(L("\(outings.gaps.dismissed) 项已设为不补记")).font(AtlasStyle.Scale.supporting).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft)
+                    Spacer(minLength: 4)
+                    Button(L("恢复")) { Task { await outings.dismissGaps(nil, undoManager: undoManager) } }.buttonStyle(AtlasTintedButtonStyle(symbol: "arrow.uturn.backward")).accessibilityIdentifier("gaps.restore")
+                }
+                .padding(.horizontal, 20).padding(.vertical, 10)
+            }
             if leftOver > 0, mode == .list {
                 Rectangle().fill(AtlasStyle.Palette.ink.opacity(0.08)).frame(height: 1)
                 Button { outings.app?.openOrganize(.unplacedPhotos) } label: {
@@ -73,10 +83,7 @@ struct OutingsSidebar: View, @MainActor Equatable {
     /// Every outing, or those of the chosen kind of checklist that the search finds.
     @ViewBuilder private var speciesList: some View {
         let items = outings.shown
-        if outings.narrowed, items.isEmpty {
-            NothingFound(size: .panel, title: L("没有匹配的出行"), clearSearch: outings.search.isEmpty ? nil : { outings.search = "" },
-                         clearFilters: outings.checklistKind == .all ? nil : { outings.checklistKind = .all })
-        } else {
+        if outings.narrowed, items.isEmpty { NoOutingsFound(outings: outings) } else {
             // A new list for each search or filter: kept, it stayed scrolled as far down as the full list had been (to the
             // open outing, say) while the results were a row or two, and showed nothing. A new one starts at its top and
             // then goes to the open outing.
@@ -89,12 +96,25 @@ struct OutingsSidebar: View, @MainActor Equatable {
     private var mapList: some View {
         VStack(spacing: 0) {
             OutingsMapHeader(outings: outings)
+            let items = OutingRegions.outings(outings.shown, in: outings.mapLevel)
+            // What was looked for may be elsewhere: this level then says that it has none of it.
+            if outings.narrowed, items.isEmpty { NoOutingsFound(outings: outings, place: outings.shown.isEmpty ? nil : OutingRegions.name(outings.mapLevel)) }
             // A list of its own for each level: kept, it stood as far down as the wider one had been, past the latest outings.
-            OutingList(outings: outings, items: OutingRegions.outings(outings.shown, in: outings.mapLevel), open: locate).id(outings.mapLevel)
+            else { OutingList(outings: outings, items: items, open: locate).id(outings.mapLevel) }
         }
     }
     private func locate(_ outing: Outing) {
         withAnimation(AtlasStyle.Motion.curve(AtlasStyle.Motion.zoom, reduceMotion: reduceMotion)) { outings.showOnMap(outing) }
+    }
+}
+
+/// The search or the filter leaves no outing, said the same way by 列表, 月历 and 地图; `place`: none there, though there are some elsewhere.
+private struct NoOutingsFound: View {
+    @ObservedObject var outings: OutingsModel
+    var place: String? = nil
+    var body: some View {
+        NothingFound(size: .panel, title: place.map { L("\($0)没有匹配的出行") } ?? L("没有匹配的出行"), clearSearch: outings.search.isEmpty ? nil : { outings.search = "" },
+                     clearFilters: outings.checklistKind == .all ? nil : { outings.checklistKind = .all })
     }
 }
 
@@ -160,14 +180,20 @@ struct OutingCalendar: View {
                 }
                 .padding(.horizontal, 20).padding(.top, 12).frame(minHeight: 30)
             }
-            if items.isEmpty {
+            if outings.narrowed, outings.shown.isEmpty { NoOutingsFound(outings: outings) }
+            else if items.isEmpty {
                 Text(day == nil ? L("本月无出行。") : L("当天无出行。")).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).padding(.top, 20)
             } else {
                 OutingList(outings: outings, items: items, open: open).id((day ?? "") + shownMonth).transition(.opacity)
             }
         }
+        // Turned to by hand, a month without any of what is looked for now gives way to the one of the outing opened for it.
+        .onChange(of: outings.search + "|" + outings.checklistKind.rawValue) { _, _ in day = nil; month = Self.month(month, holding: outings.shown) }
         .accessibilityIdentifier("outings.calendar")
+    }
+    static func month(_ month: String?, holding shown: [Outing]) -> String? {
+        shown.isEmpty ? month : month.flatMap { month in shown.contains { $0.date.hasPrefix(month) } ? month : nil }
     }
 
     private func dayCell(_ date: String, _ list: [Outing]) -> some View {

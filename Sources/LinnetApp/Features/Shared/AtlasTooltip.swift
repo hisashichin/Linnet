@@ -112,6 +112,11 @@ private struct AtlasTooltipAnchor: NSViewRepresentable {
         var scheme = ColorScheme.light
         var contrast = ColorSchemeContrast.standard
         var reduceMotion = false
+        /// Asked of the pointer itself: a button taken away under it is never told that it left.
+        var isPointedAt: Bool {
+            guard let window, !isHiddenOrHasHiddenAncestor else { return false }
+            return bounds.insetBy(dx: -12, dy: -12).contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))
+        }
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
@@ -139,6 +144,9 @@ private struct AtlasTooltipBubble: View {
 @MainActor private final class AtlasTooltipPresenter {
     static let shared = AtlasTooltipPresenter()
     private weak var owner: AtlasTooltipAnchor.AnchorView?
+    /// Clicked while its label was due or shown: quiet until the pointer has left it. Drawn again before that, it had its label come back, over a page
+    /// that was not there any more.
+    private weak var clicked: AtlasTooltipAnchor.AnchorView?
     private var pending: Task<Void, Never>?
     private var eventMonitor: Any?
     private var observers: [NSObjectProtocol] = []
@@ -155,19 +163,21 @@ private struct AtlasTooltipBubble: View {
     }
 
     func update(_ source: AtlasTooltipAnchor.AnchorView, hovered: Bool) {
-        guard hovered, !source.text.isEmpty else { dismiss(owner: source); return }
+        guard hovered, !source.text.isEmpty else { if clicked === source { clicked = nil }; dismiss(owner: source); return }
+        guard clicked !== source else { return }
         if owner === source {
             if panel.isVisible { render(source) }
             return
         }
         dismiss()
         owner = source
-        observeDismissal(for: source.window)
+        observeDismissal(for: source)
         pending = Task { [weak self, weak source] in
             do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
             guard let self, let source, self.owner === source, !Task.isCancelled,
-                  let window = source.window, window.isVisible, NSApp.isActive else { return }
+                  let window = source.window, window.isVisible, NSApp.isActive, source.isPointedAt else { return }
             self.render(source)
+            guard self.owner === source, !Task.isCancelled else { return }
             self.generation += 1
             self.panel.alphaValue = source.reduceMotion ? 1 : 0
             window.addChildWindow(self.panel, ordered: .above)
@@ -177,6 +187,8 @@ private struct AtlasTooltipBubble: View {
                     context.duration = 0.10; self.panel.animator().alphaValue = 1
                 }, completionHandler: nil)
             }
+            while !Task.isCancelled, self.owner === source, source.isPointedAt { try? await Task.sleep(for: .milliseconds(200)) }
+            if !Task.isCancelled { self.dismiss() }
         }
     }
 
@@ -229,17 +241,20 @@ private struct AtlasTooltipBubble: View {
 #endif
     }
 
-    private func observeDismissal(for window: NSWindow?) {
+    private func observeDismissal(for source: AtlasTooltipAnchor.AnchorView) {
         // Local input only dismisses a pending/visible label; it never tracks global mouse movement or consumes an event.
         eventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown, .scrollWheel]) { [weak self] event in
-            MainActor.assumeIsolated { self?.dismiss() }
+            MainActor.assumeIsolated { self?.clicked = self?.owner; self?.dismiss() }
             return event
         }
         let center = NotificationCenter.default
         for name in [NSWindow.didResignKeyNotification, NSWindow.willMoveNotification, NSWindow.didResizeNotification,
                      NSWindow.willBeginSheetNotification, NSWindow.willCloseNotification] {
-            observers.append(center.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.dismiss() }
+            // Its window is asked for when something happens: a button that comes up under the pointer is not in one yet. Listening to none in particular
+            // was listening to all, the label's own among them: it was put away as it came up, and then stood there for good.
+            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self, weak source] note in
+                let changed = note.object as? NSWindow
+                MainActor.assumeIsolated { if let changed, changed === source?.window { self?.dismiss() } }
             })
         }
         observers.append(center.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in

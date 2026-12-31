@@ -4,42 +4,31 @@ import SwiftUI
 /// 拍摄时间, on the page where a card is checked before it is copied: each camera's photos and the time they span. A clock that
 /// was wrong is put right here for all of them at once: it is one camera's, and what is made
 /// from the photos later has the right time from the start.
-struct CaptureClocks: View {
+struct CaptureClockRow: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var copy = PhotoCopyStatus.shared
-    let cameras: [CameraTimes]
-    @State private var editing: String?
+    let camera: CameraTimes
+    /// On the first camera's line only.
+    let title: String
+    let ruled: Bool
+    @State private var editing = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(L("拍摄时间")).font(AtlasStyle.Scale.body.weight(.semibold)).accessibilityAddTraits(.isHeader)
-            VStack(spacing: 0) {
-                ForEach(cameras) { camera in
-                    if camera.id != cameras.first?.id { Rectangle().fill(AtlasStyle.Palette.ink.opacity(0.08)).frame(height: 1).padding(.horizontal, 12) }
-                    row(camera)
-                }
-            }
-            .background(AtlasStyle.Palette.card, in: .rect(cornerRadius: AtlasStyle.Radius.card))
-        }
-        .padding(.top, AtlasStyle.Spacing.small)
-        .accessibilityElement(children: .contain).accessibilityIdentifier("photoCopy.clocks")
-    }
-
-    private func row(_ camera: CameraTimes) -> some View {
-        HStack(spacing: AtlasStyle.Spacing.small) {
-            CameraClockLabel(camera: camera, name: model.cameraName(camera))
-            Spacer(minLength: 8)
-            if camera.shift != 0 { Button(L("恢复")) { Task { await model.correctPendingClock(camera.id, by: 0) } }.buttonStyle(SettingsButtonStyle()).accessibilityIdentifier("photoCopy.clock.restore") }
-            Button(L("修正…")) { editing = editing == camera.id ? nil : camera.id }.buttonStyle(SettingsButtonStyle()).accessibilityIdentifier("photoCopy.clock.correct")
-                .atlasFloatingMenu(isPresented: Binding(get: { editing == camera.id }, set: { if !$0, editing == camera.id { editing = nil } }), width: CameraClockEditor.width) {
-                    CameraClockEditor(camera: camera, close: { editing = nil }) { seconds in
-                        editing = nil; Task { await model.correctPendingClock(camera.id, by: seconds) }
+        AddOptionRow(title: title, ruled: ruled) { CameraClockLabel(camera: camera, name: model.cameraName(camera), quiet: true) } control: {
+            if camera.shift != 0 { Button(L("恢复")) { Task { await model.correctPendingClock(camera.id, by: 0) } }.buttonStyle(AtlasTintedButtonStyle()).accessibilityIdentifier("photoCopy.clock.restore") }
+            Button(L("修正…")) { editing.toggle() }.buttonStyle(AtlasTintedButtonStyle(symbol: "chevron.down")).accessibilityIdentifier("photoCopy.clock.correct")
+                .atlasFloatingMenu(isPresented: $editing, width: CameraClockEditor.width) {
+                    CameraClockEditor(camera: camera, close: { editing = false }) { seconds in
+                        editing = false; Task { await model.correctPendingClock(camera.id, by: seconds) }
                     }
                 }
         }
-        .padding(.horizontal, 12).padding(.vertical, 9).disabled(copy.replans)
+        .disabled(copy.replans).accessibilityIdentifier("photoCopy.clocks")
     }
+}
 
+/// How the cameras' times are written.
+enum CaptureClocks {
     /// "2026年10月4日 06:05 – 10月5日 11:40", "2026年10月4日 07:18 – 10:02".
     static func span(_ start: String, _ end: String) -> String {
         let first = OutingText.full(String(start.prefix(10))) + " " + clock(start)
@@ -64,9 +53,15 @@ private struct CameraClockLabel: View {
     let name: String
     /// Left out where the page is of one day.
     var showsDay = true
+    /// In 更多选项, beside a title: as every other line there.
+    var quiet = false
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(name + " · " + L("\(camera.count) 张")).font(AtlasStyle.Scale.body).lineLimit(1).truncationMode(.middle)
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 0) {
+                Text(name).lineLimit(1)
+                Text(" · " + L("\(camera.count) 张")).monospacedDigit().fixedSize()
+            }
+            .font(quiet ? AtlasStyle.Scale.supporting : AtlasStyle.Scale.body)
             HStack(spacing: 0) {
                 Text(showsDay || camera.start.prefix(10) != camera.end.prefix(10) ? CaptureClocks.span(camera.start, camera.end) : CaptureClocks.hours(camera)).foregroundStyle(AtlasStyle.Palette.soft)
                 if camera.shift != 0 { Text(" · " + (camera.shift.map(CaptureClocks.moved) ?? L("部分已修正"))).foregroundStyle(AtlasStyle.Palette.blue) }
@@ -106,8 +101,8 @@ struct CameraClockChooser: View {
 
 /// When the first of a camera's photos was really taken; the others are moved by as much.
 struct CameraClockEditor: View {
-    /// Of the floating menu it is in: three buttons in English beside each other.
-    static let width: CGFloat = 330
+    /// Of the floating menu it is in: three buttons in English beside each other, and a camera's whole name beside its own.
+    static let width: CGFloat = 350
     let camera: CameraTimes
     /// What would bring them to the outing's checklist, from what the camera recorded: filled in, and said so.
     var suggested: Int? = nil

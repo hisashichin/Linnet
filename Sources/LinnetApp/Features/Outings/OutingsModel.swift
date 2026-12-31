@@ -19,7 +19,7 @@ import SwiftUI
     /// build its right-click menu, and working it out reads the photo's camera data afresh: while the wall scrolled that
     /// was most of the main thread's time.
     private var placedPhotos: [String: PhotoOuting] = [:]
-    @Published var selectedID: OutingKey?
+    @Published var selectedID: OutingKey? { didSet { if selectedID != oldValue { keepOpen() } } }
     /// The toolbar's search, read as the works wall reads it: words (all must match), each a bird's name in any language,
     /// a place or a date. A species page sends its species' name here.
     @Published var search = "" {
@@ -37,8 +37,21 @@ import SwiftUI
     /// Which checklists the left column shows (eBird's complete or incomplete), in every mode; kept, as 图鉴's filters are.
     @Published var checklistKind = OutingChecklistKind(rawValue: UserDefaults.standard.string(forKey: OutingChecklistKind.key) ?? "") ?? .all {
         // What is left to do changes from day to day: the app does not open on it.
-        didSet { UserDefaults.standard.set((checklistKind == .unfinished ? .all : checklistKind).rawValue, forKey: OutingChecklistKind.key) }
+        didSet {
+            UserDefaults.standard.set((checklistKind == .unfinished || checklistKind == .gaps ? .all : checklistKind).rawValue, forKey: OutingChecklistKind.key)
+            if checklistKind != oldValue { keepOpen() }
+        }
     }
+    /// With the filter on what is not identified yet, the open outing, if something was left on it when it was opened: done since, it
+    /// stays in the list until another is opened or the filter changes. Taken away at once, it left its page open beside a list without it.
+    private var kept: OutingKey?
+    private func keepOpen() { kept = checklistKind == .unfinished ? selectedID.flatMap { unfinished.contains($0) ? $0 : nil } : nil }
+    /// What the shown member could still enter on eBird, read with the photos of no outing (`readUnplaced`).
+    @Published var gaps = EBirdGaps()
+    /// While one thing is asked after another (`AddAsking`), the rest of the app is read again once, at the end: with thousands
+    /// of photos each answer took seconds. `owes`: something changed since.
+    var holds = false
+    var owes = false
     /// The list oldest first instead of newest first; kept.
     @Published var oldestFirst = UserDefaults.standard.bool(forKey: "outings.oldestFirst") {
         didSet { UserDefaults.standard.set(oldestFirst, forKey: "outings.oldestFirst") }
@@ -68,7 +81,9 @@ import SwiftUI
     var shown: [Outing] {
         let words = searchWords, kind = checklistKind, only = onlySpecies
         guard !words.isEmpty || kind != .all else { return outings }
-        func admits(_ outing: Outing) -> Bool { kind == .unfinished ? unfinished.contains(outing.id) : kind.admits(outing) }
+        func admits(_ outing: Outing) -> Bool {
+            switch kind { case .unfinished: unfinished.contains(outing.id) || outing.id == kept; case .gaps: gaps.item(outing.id) != nil; default: kind.admits(outing) }
+        }
         if let only { return outings.filter { outing in admits(outing) && outing.species.contains { $0.taxonID == only } } }
         return outings.filter { outing in admits(outing) && words.allSatisfy { matches(outing, $0) } }
     }
@@ -78,16 +93,38 @@ import SwiftUI
     func matches(_ outing: Outing, _ word: String) -> Bool {
         outing.species.contains { speciesMatches($0, word) } || PhotoSearch.matches(outing, word) || Self.dateMatches(outing.date, word)
     }
-    /// The outing's birds that a search word names, for marking them in the list and the outing's page.
+    /// The outing's birds that the search names, for its line in the list: the one species of a species page's link, else by the words.
     func searchedSpecies(_ outing: Outing) -> [OutingSpecies] {
         let words = searchWords
         guard !words.isEmpty else { return [] }
-        return outing.species.filter { species in searchNames(species) }
+        if let only = onlySpecies { return outing.species.filter { $0.taxonID == only } }
+        return Self.named(outing.species, by: words, speciesMatches)
     }
-    /// Whether the search names this species: the one species of a species page's link, else any word matching its names.
-    func searchNames(_ species: OutingSpecies) -> Bool {
-        if let only = onlySpecies { return species.taxonID == only }
-        return searchWords.contains { speciesMatches(species, $0) }
+    /// The same among an outing's page of birds, those only its photos show too.
+    func searchedRows(_ rows: [OutingSpeciesRow], of outing: Outing) -> Set<String> {
+        let words = searchWords
+        guard !words.isEmpty else { return [] }
+        if let only = onlySpecies {
+            // An outing made from photos has no checklist for its birds to stand on: there it is known by its scientific name.
+            let name = outing.species.first { $0.taxonID == only }?.scientificName
+            return Set(rows.filter { row in row.species.map { $0.taxonID == only } ?? (name != nil && (row.decidedTaxon?.scientificName ?? row.label?.scientificName) == name) }.map(\.id))
+        }
+        return Set(Self.named(rows, by: words) { row, word in
+            if let species = row.species { return speciesMatches(species, word) }
+            let bird = row.decidedTaxon, label = row.label
+            return [bird?.chineseName, bird?.japaneseName, bird?.englishName, bird?.scientificName, label?.englishName, label?.scientificName, label.flatMap { commonNames[$0.ebirdCode] }]
+                .contains { PinyinName.found(word, in: $0) }
+        }.map(\.id))
+    }
+    /// The birds the words name. "Common Kingfisher" is the kingfisher, not every bird called Common: one that answers to some of the
+    /// words is left out where another answers to those and more. Two birds, a word each, are both found.
+    static func named<Bird>(_ birds: [Bird], by words: [String], _ matches: (Bird, String) -> Bool) -> [Bird] {
+        let found = birds.compactMap { bird -> (bird: Bird, words: Set<String>)? in
+            let own = Set(words.filter { matches(bird, $0) })
+            return own.isEmpty ? nil : (bird, own)
+        }
+        let kinds = Set(found.map(\.words))
+        return found.filter { one in !kinds.contains { one.words.isStrictSubset(of: $0) } }.map(\.bird)
     }
     func speciesMatches(_ species: OutingSpecies, _ word: String) -> Bool {
         // The same birds come again in outing after outing: each is compared with a word once.
@@ -151,7 +188,7 @@ import SwiftUI
     @Published private(set) var originalCounts: [OutingKey: Int] = [:]
     /// Outings with something left to identify: an original nothing was decided for, or a finished photo without an original
     /// that has no name. The list marks them with a dot; choosing the best photos is not everyone's habit and does not count.
-    @Published private(set) var unfinished: Set<OutingKey> = []
+    @Published private(set) var unfinished: Set<OutingKey> = [] { didSet { if kept == nil { keepOpen() } } }
     /// The member's originals decided so far, read once and kept up as the desk decides; read again with the library.
     private var decidedKept: (key: String, originals: Set<OriginalIdentity>)?
     private func decidedOriginals(_ person: UUID, _ library: LibraryStore?) async -> Set<OriginalIdentity> {
@@ -168,24 +205,33 @@ import SwiftUI
     /// A fixed queue, so confirming does not reshuffle what is still to be looked at.
     /// Identifying decides species; picking gives stars that Lightroom shares through the sidecar.
     enum DeskMode: Equatable { case identify, pick }
+    /// What the desk goes through: a species' bursts or another part of the page, the whole outing, or what was picked of it.
+    /// At the end a part counts by itself.
+    enum Reach: Equatable { case part, outing, picks }
     struct Desk: Equatable {
+        /// Said of a burst nobody confirmed, while identifying.
         let title: String
-        /// The title is a species' name, not a list's ("待鉴定", "本次出行"): said of a photo nobody confirmed, it needs saying so.
+        /// The title is a species' name, not a list's ("待鉴定").
         var namesSpecies = false
+        var reach = Reach.part
         var mode = DeskMode.identify
+        /// The outing page's star filter cut the bursts down to what it shows. (Going on with what nobody marked, it is left out.)
+        var isFiltered = false
         var groups: [OriginalGroup]
         var index = 0
         var group: OriginalGroup? { groups.indices.contains(index) ? groups[index] : nil }
     }
-    struct UndoStep: Equatable { let batchID: UUID; let title: String; let count: Int; let outing: OutingKey; let desk: Desk? }
+    /// `batchID` is that of the originals among them, `works` the finished photos.
+    struct UndoStep { let batchID: UUID?; let works: PhotoIdentification?; let title: String; let count: Int; let outing: OutingKey; let desk: Desk? }
     @Published private(set) var desk: Desk?
     /// The menu bar's 搜索物种: the desk moves the keyboard to its search field itself (focus set from the menu is lost).
     @Published var deskSearchRequest = 0
     /// The desk covers the page; over the map it waits for the list to come back.
     var showsDesk: Bool { desk != nil && browsing != .map }
-    /// `showsDesk` each time it changes, for the toolbar, which watches nothing else here.
+    /// `showsDesk` each time it changes, for the toolbar, which watches nothing else here but the map.
     private(set) lazy var deskShown: AnyPublisher<Bool, Never> =
         $desk.combineLatest($browsing).map { $0 != nil && $1 != .map }.removeDuplicates().eraseToAnyPublisher()
+    private(set) lazy var mapShown: AnyPublisher<Bool, Never> = $browsing.map { $0 == .map }.removeDuplicates().eraseToAnyPublisher()
     /// 列表, 月历 or 地图, kept while the app runs so coming back to the page shows the view left (not across launches).
     @Published var browsing = OutingsBrowseMode.list
     @Published private(set) var deskMessage: String?
@@ -234,6 +280,8 @@ import SwiftUI
     private var qualities: [String: BirdPhotoQuality] = [:]
     /// Photos with a likely bird not measured yet: "no stars yet", where a measured one without any has no bird to judge.
     private var unmeasured: Set<String> = []
+    /// Decided photos read in an earlier way, which need no second reading.
+    private var settled: Set<String> = []
     /// Photos whose file was gone when their stars were to be measured: not tried again until the folders are looked at anew.
     private var gone: Set<String> = []
     /// The outing's bursts as photo ids, worked out once per load.
@@ -254,14 +302,22 @@ import SwiftUI
     /// The person asked for processing on this outing, which matters when automatic processing is off in Settings.
     private var processingRequested = false
     /// Identifying starts by itself once per visit, so photos that cannot be read are not tried over and over.
-    private var identifyAttempted = false
+    private var identifyAttempted = false { didSet { if !identifyAttempted { attempted = [] } } }
+    /// Those it was started for: one that came in since (a finished photo added to an outing identified before) starts it again.
+    private var attempted: Set<String> = []
+    /// What the open outing was last read from, to tell whether photos came in since.
+    private var readStamp: String?
+    private var stamp: String { "\(app?.archiveDisplayRevision.uuidString ?? "")|\(originalsSeen)" }
     static let autoProcessKey = "outings.autoProcess"
     /// On unless turned off in Settings: identify and suggest stars as soon as an outing is opened.
     var autoProcess: Bool { UserDefaults.standard.object(forKey: Self.autoProcessKey) as? Bool ?? true }
     var isProcessing: Bool { identifying || measuringStars }
     /// Paused by the person with photos still to read or rate: the left rail keeps it listed, to continue from there.
-    var pausedWithWork: Bool { processingPaused && work == nil && modelMessage == nil && !photos.isEmpty && unreadCount + starsPending > 0 }
+    var pausedWithWork: Bool { processingPaused && work == nil && modelMessage == nil && unreadCount + starsPending > 0 }
     private var worksChanged = false
+    private var decisionsMade = 0
+    /// Confirmed a moment ago, while the outing is read again with it: the desk's last page shows before that is done.
+    private var justDecided: Set<String> = []
     private var decisions: [OriginalIdentity: [OriginalDecision]] = [:]
     var labels: [BirdSpeciesLabel] { identifier?.package.labels ?? [] }
 
@@ -284,7 +340,7 @@ import SwiftUI
     func load(_ app: AppModel, detail: Bool = true) async {
         self.app = app
         guard let library = app.snapshot?.manifest.libraryID else { return }
-        if loadedLibrary != library { cancel(); outings = []; selectedID = nil; loadedLibrary = library; undoStack = []; clearDetail() }
+        if loadedLibrary != library { cancel(); outings = []; selectedID = nil; loadedLibrary = library; clearDetail() }
         let person = app.selectedPersonID
         // Coming back to 出行 reads again, but sets only what changed: every published set redraws the whole page, which
         // lays out all of an outing's cards at once, so equal values set again made the switch take seconds.
@@ -313,17 +369,43 @@ import SwiftUI
         } catch { if !Task.isCancelled { self.error = app.describe(error) } }
     }
 
-    /// How many originals a member's folder holds, and how many of the outings read have some: for the home page's first
-    /// steps. A folder never looked through is looked through now, as opening an outing would.
-    func originalsHeld(by person: UUID) async -> (photos: Int, outings: Int) {
-        guard let root = savedRoot(person) else { return (0, 0) }
-        var photos = await cache(root).photos()
-        if photos.isEmpty, await !cache(root).wasStopped { photos = (try? await cache(root).rescan(joining: true)) ?? [] }
-        guard let app else { return (photos.count, 0) }
-        let sorter = await sorter(outings.filter { $0.id.personID == person }, person: person, app: app)
-        var placed = Set<OutingKey>()
-        for photo in photos { if case .placed(let key) = sorter.sort(photo).placement { placed.insert(key) } }
-        return (photos.count, placed.count)
+    /// The same outings with what became of them since: the birds named in those made from photos.
+    func take(_ value: [Outing], of person: UUID) { if loadedPerson == person, app?.selectedPersonID == person { change(\.outings, value) } }
+
+    /// What a member's folders hold and how far it is identified, over all outings: for the home page's first steps. An
+    /// originals folder never looked through is looked through now, as opening an outing would.
+    struct Held: Equatable {
+        var originals = 0
+        /// Outings with originals placed in them.
+        var placed = 0
+        /// Outings with photos that all have their species, and the newest that has some without.
+        var identified = 0
+        var next: OutingKey?
+        /// The photos in outings that have no species yet.
+        var waiting = 0
+    }
+    func held(by person: UUID) async -> Held {
+        guard let app else { return Held() }
+        var photos: [OriginalPhoto] = []
+        if let root = savedRoot(person) {
+            photos = await cache(root).photos()
+            if photos.isEmpty, await !cache(root).wasStopped { photos = (try? await cache(root).rescan(joining: true)) ?? [] }
+        }
+        let mine = outings.filter { $0.id.personID == person }, sorter = await sorter(mine, person: person, app: app), library = try? await app.workspace.library()
+        let decided = await decidedOriginals(person, library), allWorks = (try? await library?.outingWorks(personID: person)) ?? [], links = photoLinks, originals = photos
+        let sources = await sources(photos, root: savedRoot(person), of: mine, bound: allFolders(person))
+        return await Task.detached(priority: .userInitiated) {
+            let sorted = sources.free.map { photo -> (photo: OriginalPhoto, outing: OutingKey?) in
+                let item = sorter.sort(photo)
+                if case .placed(let key) = item.placement { return (item.photo, key) }
+                return (item.photo, nil)
+            }
+            let homes = Self.shown(sorted, chosen: sources.chosen)
+            let works = WorksSorter(outings: mine, links: links).sort(allWorks, originals: Self.all(sorted, chosen: sources.chosen)), open = Self.unfinished(homes, works, decided: decided)
+            let placed = Set(homes.compactMap(\.outing))
+            let waiting = homes.count { home in home.outing != nil && OriginalIdentity(home.photo).map { !decided.contains($0) } == true } + works.placed.values.joined().count { !$0.isNamed && works.alone.contains($0.photoID) }
+            return Held(originals: originals.count, placed: placed.count, identified: placed.union(works.placed.keys).subtracting(open).count, next: mine.first { open.contains($0.id) }?.id, waiting: waiting)
+        }.value
     }
 
     /// Read again after photos change (a link made or removed in the photo editor).
@@ -342,7 +424,7 @@ import SwiftUI
         placedPhotos[key] = value
         return value
     }
-    static func outing(of photo: Photo, in outings: [Outing], links photoLinks: [UUID: Set<OutingKey>]) -> PhotoOuting {
+    nonisolated static func outing(of photo: Photo, in outings: [Outing], links photoLinks: [UUID: Set<OutingKey>]) -> PhotoOuting {
         let mine = photo.fields.photographerPersonID.map { person in outings.filter { $0.id.personID == person } } ?? outings
         if let keys = photoLinks[photo.id] {
             let index = OutingIndex(mine), named = Set(keys.compactMap { index[$0] }), linked = mine.filter { named.contains($0.id) }
@@ -365,7 +447,7 @@ import SwiftUI
         case .noOuting, .noDate: return .none
         }
     }
-    static func earliestFirst(_ outings: [Outing]) -> [Outing] {
+    nonisolated static func earliestFirst(_ outings: [Outing]) -> [Outing] {
         outings.sorted { ($0.startTime ?? "", $0.placeName) < ($1.startTime ?? "", $1.placeName) }
     }
 
@@ -397,10 +479,15 @@ import SwiftUI
     }
     /// Finished photos of the open outing whose original is not here.
     var loneWorks: [OutingWork] { review?.loneWorks ?? [] }
+    /// Those nobody has named, as photos to identify, and where their files are.
+    private(set) var openWorks: [OriginalPhoto] = []
+    private var workFiles: [String: URL] = [:]
+    /// What the model saw in finished photos is kept apart from the originals folders', which are looked through.
+    private static let finished = URL(fileURLWithPath: "/finished photos", isDirectory: true)
     /// Neither originals nor finished photos.
     var hasNoPhotos: Bool { photos.isEmpty && loneWorks.isEmpty }
 
-    private func clearDetail() { covers = [:]; coverChoices = [:]; photos = []; review = nil; originalsRoot = nil; region = nil; regionMessage = nil; desk = nil; deskMessage = nil; deskError = nil; decisions = [:]; readingDetail = false; readDetailID = nil; pointedPhotos = []; ratings = [:]; flags = [:]; ratingUndo = []; autoStars = [:]; qualities = [:]; bursts = []; starsPending = 0; unreadCount = 0; outingFolders = []; placedByHand = []; worksByHand = []; chosenIDs = []; missing = []; clocks = Clocks() }
+    private func clearDetail() { covers = [:]; coverChoices = [:]; photos = []; review = nil; originalsRoot = nil; region = nil; regionMessage = nil; desk = nil; deskMessage = nil; deskError = nil; decisions = [:]; readingDetail = false; readDetailID = nil; pointedPhotos = []; ratings = [:]; flags = [:]; ratingUndo = []; undoStack = []; minimumStars = 0; onlyPicked = false; autoStars = [:]; qualities = [:]; bursts = []; starsPending = 0; unreadCount = 0; outingFolders = []; placedByHand = []; worksByHand = []; chosenIDs = []; openWorks = []; workFiles = [:]; missing = []; clocks = Clocks() }
 
     /// Where a person's originals folder is kept on this Mac. Settings writes it; the outings page reads it.
     static func originalsKey(library: UUID?, person: UUID) -> String { "outings.originals." + (library?.uuidString ?? "") + "." + person.uuidString }
@@ -417,14 +504,21 @@ import SwiftUI
     private(set) var originalsLookedAt: Date?
     @Published private(set) var originalsSeen = 0
     /// Where a photo's facts and readings are kept: the chosen-folders cache or the originals folder's.
-    private func cache(for photo: OriginalPhoto) -> OriginalsCache? { chosenIDs.contains(photo.id) ? chosen : originalsRoot.map(cache) }
-    private var usedCaches: [OriginalsCache] { [chosen] + (originalsRoot.map { [cache($0)] } ?? []) }
+    private func cache(for photo: OriginalPhoto) -> OriginalsCache? { photo.workID != nil ? cache(Self.finished) : chosenIDs.contains(photo.id) ? chosen : originalsRoot.map(cache) }
+    private var usedCaches: [OriginalsCache] { (openWorks.isEmpty ? [] : [cache(Self.finished)]) + [chosen] + (originalsRoot.map { [cache($0)] } ?? []) }
     private func readings(_ photos: [OriginalPhoto], model: String) async -> [String: BirdPhotoReading] {
         await readings(photos, model: model, chosenIDs: chosenIDs, root: originalsRoot)
     }
-    private func readings(_ photos: [OriginalPhoto], model: String, chosenIDs: Set<String>, root: URL?) async -> [String: BirdPhotoReading] {
-        var result = await chosen.readings(photos.filter { chosenIDs.contains($0.id) }, model: model)
-        if let root { result.merge(await cache(root).readings(photos.filter { !chosenIDs.contains($0.id) }, model: model)) { a, _ in a } }
+    /// `earlier`: those made when the app looked at photos in another way, instead of today's.
+    private func readings(_ photos: [OriginalPhoto], model: String, chosenIDs: Set<String>, root: URL?, earlier: Bool = false) async -> [String: BirdPhotoReading] {
+        func kept(_ photos: [OriginalPhoto], in cache: OriginalsCache) async -> [String: BirdPhotoReading] {
+            earlier ? await cache.earlierReadings(photos, model: model) : await cache.readings(photos, model: model)
+        }
+        // Asked even of no photos: a folder being looked through for the first time answers once it has been.
+        var result = await kept(photos.filter { chosenIDs.contains($0.id) }, in: chosen)
+        if let root { result.merge(await kept(photos.filter { $0.workID == nil && !chosenIDs.contains($0.id) }, in: cache(root))) { a, _ in a } }
+        let works = photos.filter { $0.workID != nil }
+        if !works.isEmpty { result.merge(await kept(works, in: cache(Self.finished))) { a, _ in a } }
         return result
     }
     private func qualities(_ photos: [OriginalPhoto], areas: [String: CGRect]) async -> [String: BirdPhotoQuality?] {
@@ -491,26 +585,55 @@ import SwiftUI
         var worksByHand: Set<UUID> = []
         var unplaced = UnplacedPhotos()
         var readings: [String: BirdPhotoReading] = [:]
+        /// Read when the app looked at photos in another way: shown meanwhile, and read again where nobody decided yet.
+        var outdated: Set<String> = []
         var decisions: [OriginalIdentity: [OriginalDecision]] = [:]
         var region: BirdRegion?
         var review: OutingReview
         var marks: [String: XMPMarks] = [:]
         var labels: [BirdSpeciesLabel] = []
+        var workFiles: [String: URL] = [:]
     }
-    private func gather(_ outing: Outing, root originalsRoot: URL?, bound: [String: [OutingFolder]], folders mineFolders: [OutingFolder], app: AppModel) async -> OutingRead {
+    private typealias Home = (photo: OriginalPhoto, outing: OutingKey?)
+    private typealias Chosen = (key: OutingKey, photos: [OriginalPhoto])
+    /// A member's originals as the outings take them: those of the originals folder, which go by date and position, and those of the
+    /// folders chosen for an outing. Photos inside such folders go nowhere else.
+    private func sources(_ everything: [OriginalPhoto], root: URL?, of outings: [Outing], bound: [String: [OutingFolder]]) async -> (free: [OriginalPhoto], chosen: [Chosen]) {
+        guard !bound.isEmpty else { return (everything, []) }
+        let paths = bound.values.flatMap { $0.map(\.path) }, all = await chosen.photos(), disk = Self.disk
+        let own = outings.compactMap { item in folders(for: item.id, in: bound).map { (key: item.id, date: item.date, folders: $0) } }
+        // Each photo's path is held against each folder's: over a second for a hundred thousand of them.
+        return await Task.detached(priority: .userInitiated) { () -> (free: [OriginalPhoto], chosen: [Chosen]) in
+            (root.map { root in everything.filter { !OutingFolders.contains($0, root: root, folders: paths) } } ?? [],
+             own.map { ($0.key, OutingFolders.photos(all, root: disk, folders: $0.folders, date: $0.date)) })
+        }.value
+    }
+    private nonisolated static func all(_ sorted: [Home], chosen: [Chosen]) -> [Home] { chosen.reduce(into: sorted) { all, own in all += own.photos.map { ($0, own.key) } } }
+    /// Those the outings show: one with chosen folders shows only these, whatever else its day brought.
+    private nonisolated static func shown(_ sorted: [Home], chosen: [Chosen]) -> [Home] {
+        guard !chosen.isEmpty else { return sorted }
+        let own = Set(chosen.map(\.key))
+        return all(sorted.filter { home in home.outing.map { !own.contains($0) } ?? true }, chosen: chosen)
+    }
+    /// The outings with something left to identify, birds or not, as `OutingReview.openGroups` has it for one of them: an original
+    /// nobody decided on, or a finished photo without one and without a name.
+    private nonisolated static func unfinished(_ homes: [(photo: OriginalPhoto, outing: OutingKey?)], _ works: WorksSorter.Sorted, decided: Set<OriginalIdentity>) -> Set<OutingKey> {
+        var result = Set(works.placed.filter { $0.value.contains { !$0.isNamed && works.alone.contains($0.photoID) } }.keys)
+        for (photo, key) in homes {
+            guard let key, !result.contains(key), let identity = OriginalIdentity(photo), !decided.contains(identity) else { continue }
+            result.insert(key)
+        }
+        return result
+    }
+    private func gather(_ outing: Outing, root originalsRoot: URL?, bound: [String: [OutingFolder]], app: AppModel) async -> OutingRead {
         let person = outing.id.personID
-        // An outing with chosen folders reads only those; photos inside them go nowhere else. The date and position
-        // rules sort out everything else in the originals folder.
-        let boundPaths = bound.values.flatMap { $0.map(\.path) }
         let everything = originalsRoot == nil ? [] : await cache(originalsRoot!).photos()
-        let free = boundPaths.isEmpty ? everything : everything.filter { !OutingFolders.contains($0, root: originalsRoot!, folders: boundPaths) }
-        let chosenAll = bound.isEmpty ? [] : await chosen.photos()
         let mine = outings.filter { $0.id.personID == person }, sorter = await sorter(mine, person: person, app: app)
+        let (free, chosenOf) = await sources(everything, root: originalsRoot, of: mine, bound: bound)
         // An outing with chosen folders reads only those. Sorted away from the main thread: a folder may hold tens of thousands.
-        let own = Set(mine.map(\.id).filter { folders(for: $0, in: bound) != nil }), open = outing.id, today = Self.today()
+        let own = Set(chosenOf.map(\.key)), open = outing.id, today = Self.today()
         let library = try? await app.workspace.library(), allWorks = (try? await library?.outingWorks(personID: person)) ?? [], links = photoLinks
         let decidedAll = await decidedOriginals(person, library)
-        let chosenOf = mine.compactMap { item in folders(for: item.id, in: bound).map { (item.id, OutingFolders.photos(chosenAll, root: Self.disk, folders: $0, date: item.date)) } }
         let sorted = await Task.detached(priority: .userInitiated) {
             var placed: [OriginalPhoto] = [], byHand: Set<String> = [], counts: [OutingKey: Int] = [:], without: [OriginalsSorter.Sorted] = [], homes: [(photo: OriginalPhoto, outing: OutingKey?)] = []
             for photo in free {
@@ -521,18 +644,13 @@ import SwiftUI
                 counts[key, default: 0] += 1
                 if key == open { placed.append(item.photo); if item.isPlacedByHand { byHand.insert(photo.id) } }
             }
-            for (key, photos) in chosenOf { homes += photos.map { ($0, key) } }
-            let works = WorksSorter(outings: mine, links: links).sort(allWorks, originals: homes)
-            var unfinished = Set(works.placed.filter { $0.value.contains { !$0.isNamed && works.alone.contains($0.photoID) } }.keys)
-            for (photo, key) in homes {
-                guard let key, !unfinished.contains(key), let identity = OriginalIdentity(photo), !decidedAll.contains(identity) else { continue }
-                unfinished.insert(key)
-            }
+            let works = WorksSorter(outings: mine, links: links).sort(allWorks, originals: Self.all(homes, chosen: chosenOf))
+            let unfinished = Self.unfinished(Self.shown(homes, chosen: chosenOf), works, decided: decidedAll)
             return (placed: placed, byHand: byHand, counts: counts, unfinished: unfinished, works: works.placed, unplaced: UnplacedPhotos(without, works: works.unplaced, outings: mine, today: today))
         }.value
         var placed = sorted.placed, counts = originalCounts.filter { $0.key.personID != person }.merging(sorted.counts) { $1 }
         let workCounts = workCounts.filter { $0.key.personID != person }.merging(sorted.works.mapValues(\.count)) { $1 }
-        let fromFolders = OutingFolders.photos(chosenAll, root: Self.disk, folders: mineFolders, date: outing.date)
+        let fromFolders = chosenOf.first { $0.key == outing.id }?.photos ?? []
         placed = (placed + fromFolders).sorted { ($0.capturedAt ?? "", $0.subsecond ?? "", $0.path) < ($1.capturedAt ?? "", $1.subsecond ?? "", $1.path) }
         let chosenIDs = Set(fromFolders.map(\.id))
         for (key, photos) in chosenOf { counts[key, default: 0] += photos.count }
@@ -545,13 +663,23 @@ import SwiftUI
             }
         }
         let labels = identifier?.package.labels ?? [], version = modelVersion
-        let readings = await self.readings(placed, model: version, chosenIDs: chosenIDs, root: originalsRoot)
+        let theirs = sorted.works[outing.id] ?? []
+        // Finished photos nobody has named are looked at like originals.
+        var workPhotos: [UUID: OriginalPhoto] = [:], workFiles: [String: URL] = [:]
+        for work in theirs where !work.isNamed {
+            // One whose folder is not there now waits all the same, as an original does.
+            let file = try? await library?.originalPhotoURL(id: work.photoID), photo = OriginalPhoto(work: work, file: file)
+            workPhotos[work.photoID] = photo; workFiles[photo.id] = file
+        }
+        let current = await self.readings(placed + workPhotos.values, model: version, chosenIDs: chosenIDs, root: originalsRoot)
+        let earlier = await self.readings((placed + workPhotos.values).filter { current[$0.id] == nil }, model: version, chosenIDs: chosenIDs, root: originalsRoot, earlier: true)
+        let readings = current.merging(earlier) { a, _ in a }
         let known = outing.regionCode == nil ? nil : await regions.cached(outing.regionCode!)
-        let current = known == nil ? [] : (try? await app.workspace.library().currentEBirdSpeciesCodes()) ?? []
-        let list = known?.including(labels: labels, currentSpecies: current)
-        let photos = placed, theirs = sorted.works[outing.id] ?? [], decided = decisions
+        let codes = known == nil ? [] : (try? await app.workspace.library().currentEBirdSpeciesCodes()) ?? []
+        let list = known?.including(labels: labels, currentSpecies: codes)
+        let photos = placed, decided = decisions, unnamed = workPhotos
         let worksByHand = theirs.isEmpty ? [] : ((try? await library?.worksPlacedByHand()) ?? []).intersection(theirs.map(\.photoID))
-        let result = await Task.detached(priority: .userInitiated) { OutingReview.build(species: outing.species, photos: photos, readings: readings, labels: labels, region: list, works: theirs, decisions: decided) }.value
+        let result = await Task.detached(priority: .userInitiated) { OutingReview.build(species: outing.species, photos: photos, readings: readings, labels: labels, region: list, works: theirs, workPhotos: unnamed, decisions: decided) }.value
         let disk = Self.disk
         let files = Dictionary(placed.compactMap { photo -> (URL, String)? in
             let url = chosenIDs.contains(photo.id) ? disk.appendingPathComponent(photo.path) : originalsRoot?.appendingPathComponent(photo.path)
@@ -567,21 +695,18 @@ import SwiftUI
             for photo in placed where Self.marksInApp(photo) { marks[photo.id] = kept[OriginalNoteKey(photo)] }
         }
         return OutingRead(everything: everything, placed: placed, chosenIDs: chosenIDs, counts: counts, byHand: sorted.byHand, workCounts: workCounts, unfinished: sorted.unfinished, worksByHand: worksByHand, unplaced: sorted.unplaced, readings: readings,
-                          decisions: decisions, region: known, review: result, marks: marks, labels: labels)
+                          outdated: Set(earlier.keys), decisions: decisions, region: known, review: result, marks: marks, labels: labels, workFiles: workFiles)
     }
 
-    /// How far an outing has got, as the home page's card says it: read from its originals like opening it, but nothing on
-    /// the outings page changes and nothing starts (identifying and stars start when it is opened).
+    /// How far an outing has got, as the home page's card says it: read from its originals like opening it, but of the outings page
+    /// only the list learns what is not identified yet, and nothing starts (identifying and stars start when it is opened).
     struct Progress: Equatable {
         let outing: OutingKey
         let hasOriginalsSource: Bool
         let photos: Int
         let open: Int
-        let looked: Int
-        let bursts: Int
-        /// Finished photos without an original here, and those of them nobody has named.
+        /// Finished photos without an original here; `open` counts those nobody has named.
         let loneWorks: Int
-        let unnamedWorks: Int
     }
     func progress(of outing: Outing) async -> Progress? {
         guard let app else { return nil }
@@ -589,13 +714,13 @@ import SwiftUI
         let person = outing.id.personID, root = savedRoot(person), bound = allFolders(person), mineFolders = folders(for: outing.id, in: bound) ?? []
         // A folder never looked through is looked through now, as opening the outing would: no photos known is not none.
         if let root, await cache(root).awaitsReading { _ = try? await cache(root).rescan(joining: true) }
-        let read = await gather(outing, root: root, bound: bound, folders: mineFolders, app: app)
-        let open = (read.review.rows.flatMap(\.openGroups) + read.review.undecided).reduce(0) { $0 + $1.photos.count }
-        let bursts = OutingPlacer.bursts(read.placed).map { $0.map(\.id) }
-        let marked = Set(read.marks.filter { ($0.value.rating ?? 0) > 0 || $0.value.flag != nil }.keys)
-        let looked = bursts.filter { $0.contains { marked.contains($0) } }.count
-        return Progress(outing: outing.id, hasOriginalsSource: root != nil || !mineFolders.isEmpty, photos: read.placed.count, open: open, looked: looked, bursts: bursts.count,
-                        loneWorks: read.review.loneWorks.count, unnamedWorks: read.review.unnamedWorkIDs.count)
+        let made = decisionsMade, read = await gather(outing, root: root, bound: bound, app: app)
+        // Every outing's photos were gone through for this one: the card has the earlier ones to go to before the outings page was
+        // opened. What was decided meanwhile has been read since.
+        if made == decisionsMade, loadedPerson == person { change(\.unfinished, read.unfinished) }
+        let open = read.review.openGroups.reduce(0) { $0 + $1.photos.count }
+        return Progress(outing: outing.id, hasOriginalsSource: root != nil || !mineFolders.isEmpty, photos: read.placed.count, open: open,
+                        loneWorks: read.review.loneWorks.count)
     }
 
     static let bannerSlot = "banner"
@@ -627,9 +752,11 @@ import SwiftUI
     }
     func setCover(_ choice: CoverChoice?, slot: String, of outing: Outing) async {
         guard let library = try? await app?.workspace.library() else { return }
-        do { try await library.setOutingCoverChoice(choice, outing: coverKeys(outing), slot: slot) } catch { deskError = app?.describe(error) }
+        do { try await library.setOutingCoverChoice(choice, outing: coverKeys(outing), slot: slot); app?.personalLifeDex.tookOutingCover(choice, outing: outing.id, slot: slot) } catch { deskError = app?.describe(error) }
         await loadCovers(outing)
     }
+    /// One of its covers was chosen on a species' page.
+    func coverChanged(_ id: OutingKey) async { if let outing = selected, outing.id == id { await loadCovers(outing) } }
 
     /// Rebuilds the open outing from cached facts. No photo is opened here.
     func loadDetail() async {
@@ -646,9 +773,10 @@ import SwiftUI
         // list that seemed to be the answer.
         let wasRead = if let root = originalsRoot { await cache(root).wasRead } else { true }
         var seen = originalsSeen
-        var read = await gather(outing, root: originalsRoot, bound: bound, folders: mineFolders, app: app)
+        let from = stamp
+        var read = await gather(outing, root: originalsRoot, bound: bound, app: app)
         // New originals were found meanwhile: read again, or the older list would stay on show.
-        while seen != originalsSeen { seen = originalsSeen; read = await gather(outing, root: originalsRoot, bound: bound, folders: mineFolders, app: app) }
+        while seen != originalsSeen { seen = originalsSeen; read = await gather(outing, root: originalsRoot, bound: bound, app: app) }
         // Asked of the cache, not remembered here: a first read left behind by opening another outing is still under way, and
         // until it ends an empty list is no answer.
         var neverRead = false, stopped = false
@@ -659,20 +787,24 @@ import SwiftUI
             let stale = staleRoots.remove(root.standardizedFileURL.path) != nil
             if neverRead || stale { readingDetail = false; rescan(joining: !stale); return }
         }
-        if selectedID == outing.id { change(\.readDetailID, outing.id) }
+        if selectedID == outing.id { change(\.readDetailID, outing.id); readStamp = from }
         let placed = read.placed, counts = read.counts, readings = read.readings
         let decisions = read.decisions, known = read.region, marks = read.marks, labels = read.labels
         // While photos are being identified the cards stay where they are; once that ends they go by their numbers again.
         let result = identifying ? review.map(read.review.keepingOrder) ?? read.review : read.review
         chosenIDs = read.chosenIDs
+        // One named since stays on show at the desk.
+        workFiles.merge(read.workFiles) { $1 }
+        openWorks = (result.rows.flatMap(\.groups) + result.undecided + result.notBirds).filter(\.isWork).flatMap(\.photos)
         // Birds only: a photo gets a suggestion when its own reading sees a bird there (whatever the species), so open
         // water, a splash or a bird already under the surface is left unrated, as are groups set aside as not birds.
         let notBirds = Set(result.notBirds.flatMap(\.photos).map(\.id))
+        let finished = Set(openWorks.map(\.id))
         let areas = result.identifications.filter { id, reading in
-            guard !notBirds.contains(id), reading.birdConfidence >= 0.05 else { return false }
+            guard !finished.contains(id), !notBirds.contains(id), reading.birdConfidence >= 0.05 else { return false }
             if case .probablyNotBird = reading.presence { return false }
             return true
-        }.mapValues(\.region)
+        }.mapValues(\.measured)
         let measured = await qualities(placed, areas: areas), ignored = await ignoredMismatches(person)
         guard selectedID == outing.id else { return }
         qualities = measured.compactMapValues { $0 }
@@ -685,18 +817,47 @@ import SwiftUI
         UnplacedStatus.shared.set(read.unplaced, person: person, outings: outings.filter { $0.id.personID == person })
         change(\.pointedPhotos, Set(readings.filter { $0.value.isPointed }.map(\.key))); change(\.photos, placed)
         change(\.review, result); change(\.region, known); readClocks(outing, ignored: ignored)
+        if let desk, let groups = Self.identified(desk.groups, by: result, pointed: pointedPhotos) { self.desk?.groups = groups }
         await loadCovers(outing)
         unmeasured = Set(areas.keys.filter { measured[$0] == nil }); change(\.starsPending, unmeasured.subtracting(gone).count)
-        change(\.unreadCount, placed.filter { readings[$0.id] == nil }.count)
+        // One read in an earlier way is read again while it waits for its name; decided, it is left as it is.
+        settled = Set(placed.filter { read.outdated.contains($0.id) && OriginalIdentity($0).flatMap { decisions[$0] }?.isEmpty == false }.map(\.id))
+        let unread = Set((placed + openWorks).filter { readings[$0.id] == nil || read.outdated.contains($0.id) && !settled.contains($0.id) }.map(\.id))
+        change(\.unreadCount, unread.count)
         await lookForMissing()
         guard selectedID == outing.id else { return }
         // Photos that are not there cannot be looked at: read as having no bird, they would keep that answer for good.
         if !processingPaused, !missing.contains(where: \.holdsOriginals), autoProcess || processingRequested {
-            if unreadCount > 0, identifier != nil, !identifyAttempted, !isWorking { identifyAttempted = true; identify() }
+            if !unread.isEmpty, identifier != nil, !identifyAttempted || !unread.isSubset(of: attempted), !isWorking { identifyAttempted = true; attempted = unread; identify() }
             else if starsPending > 0 { measureStars(areas) }
         }
         if !placed.isEmpty, !labels.isEmpty { await refreshRegion(outing) }
     }
+
+    /// Groups without a candidate take what their photos were read as, each in the place it has: those put together for picking, those
+    /// decided before, and those of a desk opened while the photos were still being identified, as it is right after they were added.
+    /// Nil when there is nothing for any. Where a person pointed at the bird, that reading alone counts. A burst with some photos decided
+    /// and some left out of that is confirmed whole, so its candidates are those of all its photos, not of the ones left out.
+    nonisolated static func identified(_ groups: [OriginalGroup], by review: OutingReview, pointed: Set<String> = []) -> [OriginalGroup]? {
+        guard groups.contains(where: \.candidates.isEmpty) else { return nil }
+        let found = Dictionary(review.openGroups.filter { !$0.candidates.isEmpty }.flatMap { group in group.photos.map { ($0.id, group) } }, uniquingKeysWith: { a, _ in a })
+        var groups = groups, changed = false
+        for index in groups.indices where groups[index].candidates.isEmpty {
+            let old = groups[index]
+            if old.decision == nil, let new = found[old.photos[0].id], old.photos.allSatisfy({ found[$0.id]?.id == new.id }) {
+                let shows = old.photos.contains { $0.id == new.cover.id }
+                groups[index] = OriginalGroup(photos: old.photos, cover: shows ? new.cover : old.cover, coverRegion: shows ? new.coverRegion : old.coverRegion, candidates: new.candidates, decision: nil, leftOut: old.leftOut)
+            } else {
+                let shown = old.photos.filter { pointed.contains($0.id) }, candidates = review.candidates(of: shown.isEmpty ? old.photos : shown)
+                if candidates.isEmpty { continue }
+                groups[index] = OriginalGroup(photos: old.photos, cover: old.cover, coverRegion: old.coverRegion, candidates: candidates, decision: old.decision, leftOut: old.leftOut)
+            }
+            changed = true
+        }
+        return changed ? groups : nil
+    }
+    /// Whether this group's photos are still to be looked at by the identifier, which is under way.
+    func awaitsCandidates(_ group: OriginalGroup) -> Bool { identifying && group.candidates.isEmpty && group.photos.contains { review?.identifications[$0.id] == nil } }
 
     /// With the photos, so that what is said of their times is there when they are.
     private func readClocks(_ outing: Outing, ignored: Set<String>) {
@@ -753,8 +914,8 @@ import SwiftUI
                 }
             }
             for cache in self.usedCaches { try? await cache.save() }
-            self.measuringStars = false
             guard !Task.isCancelled else { return }
+            self.measuringStars = false
             self.completedRuns += 1
             self.work = nil
             if self.selectedID == outing.id { await self.loadDetail() }
@@ -795,7 +956,10 @@ import SwiftUI
     func loadNames(_ language: NameLanguage) async {
         guard namesLanguage != language else { return }
         namesLanguage = language
-        commonNames = await nameStore.cached(language)
+        let saved = await nameStore.cached(language)
+        if language == .english, saved.isEmpty { loadModel() }
+        // eBird's list in English is not fetched here: until the atlas has, the names the identifier knows its species by are the same.
+        commonNames = language == .english && saved.isEmpty ? Dictionary(labels.map { ($0.ebirdCode, $0.englishName) }, uniquingKeysWith: { a, _ in a }) : saved
         let offline = (try? await app?.workspace.library().taxonomySyncSettings().offlineOnly) ?? true
         guard language != .english, !offline else { return }
         guard let fresh = try? await nameStore.names(language) else { namesLanguage = nil; return }
@@ -815,6 +979,8 @@ import SwiftUI
         let root = savedRoot(outing.id.personID)
         guard root != originalsRoot else { return }
         cancel(); originalsRoot = root
+        // The pictures that were missing are looked for in the new folder: the desk leads to 设置 for that, and stayed black on the way back.
+        PhotoContents.shared.disksChanged()
         if let root { unreadableRoots.remove(root); rescan() } else { Task { await loadDetail() } }
     }
     /// Photos were just copied into an originals folder: it is read again the next time it is needed, and now if open.
@@ -851,7 +1017,7 @@ import SwiftUI
         if selectedID == outing.id { change(\.missing, found) }
     }
     /// The file of this photo is in a folder that is not there.
-    func isAway(_ photo: OriginalPhoto) -> Bool { missing.contains { $0.kinds.contains(chosenIDs.contains(photo.id) ? .chosen : .originals) } }
+    func isAway(_ photo: OriginalPhoto) -> Bool { missing.contains { $0.kinds.contains(photo.workID != nil ? .works : chosenIDs.contains(photo.id) ? .chosen : .originals) } }
     /// A disk was connected or taken away, or the app came to the front after something was moved in Finder: pictures that
     /// were missing are read again, and what was waiting for them goes on.
     func foldersMayHaveChanged() async {
@@ -959,7 +1125,7 @@ import SwiftUI
 
     // MARK: identification
 
-    private var modelVersion: String { identifier.map { $0.package.manifest.weightsSHA256 + "|v1" } ?? "" }
+    private var modelVersion: String { identifier.map { $0.package.manifest.weightsSHA256 + "|" + BirdIdentifier.look } ?? "" }
 
     /// Where to look, in order: a folder named at launch (tests), one chosen by hand (another model), then the model built
     /// into the app, so a fresh install identifies birds without choosing anything.
@@ -1019,13 +1185,14 @@ import SwiftUI
         // Measuring stars waits for the readings it depends on.
         if measuringStars { cancel() }
         guard let identifier, !isWorking, let outing = selected else { return }
-        let version = modelVersion, all = photos, caches = usedCaches
+        let version = modelVersion, all = (photos + openWorks).filter { !settled.contains($0.id) }, caches = usedCaches
         // Where each photo lives and is kept, fixed now: a reload while reading must not move them.
         let places = Dictionary(all.compactMap { photo in url(photo).flatMap { file in cache(for: photo).map { (photo.id, (file, $0)) } } }, uniquingKeysWith: { a, _ in a })
-        work = Work(title: L("正在识别…"), done: 0, total: all.count); error = nil; identifying = true
+        // How many are left is known a moment later; until then the outing's own count stands.
+        work = Work(title: L("正在识别…"), done: 0, total: nil); error = nil; identifying = true
         ScrollActivity.start()
         task = Task(priority: .utility) { [weak self] in
-            guard let known = await self?.readings(all, model: version) else { return }
+            guard let known = await self?.readings(all, model: version), !Task.isCancelled else { return }
             let waiting = all.filter { known[$0.id] == nil && places[$0.id] != nil }
             self?.work = Work(title: L("正在识别…"), done: 0, total: waiting.count)
             var failed = 0
@@ -1038,13 +1205,15 @@ import SwiftUI
                 catch is CancellationError { break }
                 catch { failed += 1 }
                 if index % 10 == 0 { self?.work?.done = index + 1 }
-                if index % 100 == 99 { for cache in caches { try? await cache.save() }; if self?.selectedID == outing.id { await self?.loadDetail() } }
+                // The first few soon: right after photos were added somebody waits for them on the desk.
+                if index == 19 || index % 100 == 99 { for cache in caches { try? await cache.save() }; if self?.selectedID == outing.id { await self?.loadDetail() } }
             }
             for cache in caches { try? await cache.save() }
+            // Before anything is said to have ended: a disk may take its time, and the run stood there as the reading of a folder.
+            if !Task.isCancelled { await self?.lookForMissing() }
             // A stopped run keeps what it finished, but a newer run owns the progress display.
             if !Task.isCancelled {
                 self?.identifying = false
-                await self?.lookForMissing()
                 if failed > 0, self?.missing.isEmpty == true { self?.error = L("有 \(failed) 张原片无法读取，已跳过。") }
                 self?.completedRuns += 1
                 self?.work = nil
@@ -1055,10 +1224,18 @@ import SwiftUI
 
     // MARK: decisions
 
-    func openDesk(_ title: String, namesSpecies: Bool = false, groups: [OriginalGroup], at index: Int = 0, mode: DeskMode = .identify) {
+    func openDesk(_ title: String, namesSpecies: Bool = false, reach: Reach = .part, groups: [OriginalGroup], at index: Int = 0, mode: DeskMode = .identify) {
         guard !groups.isEmpty else { return }
         deskMessage = nil; deskError = nil
-        desk = Desk(title: title, namesSpecies: namesSpecies, mode: mode, groups: groups, index: min(max(0, index), groups.count - 1))
+        let groups = review.flatMap { Self.identified(groups, by: $0, pointed: pointedPhotos) } ?? groups
+        let isFiltered = filtering && groups.allSatisfy { $0.photos.allSatisfy(meetsStars) }
+        desk = Desk(title: title, namesSpecies: namesSpecies, reach: reach, mode: mode, isFiltered: isFiltered, groups: groups, index: min(max(0, index), groups.count - 1))
+    }
+    /// What the bursts being picked from were cut down to: the picks, or the stars asked for on the outing page. Nothing for whole bursts.
+    var deskShowsOnly: String? {
+        guard let desk, desk.mode == .pick else { return nil }
+        if desk.reach == .picks || desk.isFiltered && onlyPicked { return L("留用", as: "count") }
+        return desk.isFiltered ? filterTitle : nil
     }
     func closeDesk() { desk = nil; deskMessage = nil; deskError = nil }
     /// Switching after the last burst starts the queue again from the top, so confirming a batch and then picking it works.
@@ -1066,13 +1243,18 @@ import SwiftUI
     func setDeskMode(_ mode: DeskMode) {
         guard var current = desk else { return }
         current.mode = mode; deskMessage = nil; deskError = nil
+        // Only originals are picked from.
+        if mode == .pick, current.groups.contains(where: \.isWork) {
+            let here = current.index
+            current.index = current.groups.prefix(here).filter { !$0.isWork }.count; current.groups.removeAll(where: \.isWork)
+        }
         if current.group == nil || mode == .pick {
             var seen = Set<String>(), groups: [OriginalGroup] = []
             for group in current.groups {
                 let photos = group.photos.filter { seen.insert($0.id).inserted }
                 if photos.isEmpty { continue }
                 groups.append(photos.count == group.photos.count ? group : OriginalGroup(photos: photos, cover: photos.contains { $0.id == group.cover.id } ? group.cover : photos[0],
-                                                                                      coverRegion: photos.contains { $0.id == group.cover.id } ? group.coverRegion : nil, candidates: group.candidates, decision: group.decision))
+                                                                                      coverRegion: photos.contains { $0.id == group.cover.id } ? group.coverRegion : nil, candidates: group.candidates, decision: group.decision, leftOut: group.leftOut))
             }
             let wasFinished = current.group == nil
             let position = current.group.flatMap { now in groups.firstIndex { $0.photos.contains(where: { $0.id == now.photos[0].id }) } }
@@ -1085,7 +1267,7 @@ import SwiftUI
     // MARK: stars
 
     /// Looked through for picking: one photo with stars or a flag is enough, the same count as "选片 22 / 141 组".
-    func isPicked(_ group: OriginalGroup) -> Bool { group.photos.contains { ratings[$0.id] != nil || flags[$0.id] != nil } }
+    func isPicked(_ group: OriginalGroup) -> Bool { (group.photos + group.leftOut).contains { ratings[$0.id] != nil || flags[$0.id] != nil } }
     func rating(of photo: OriginalPhoto?) -> Int? { photo.flatMap { ratings[$0.id] } }
     func flag(of photo: OriginalPhoto?) -> XMPFlag? { photo.flatMap { flags[$0.id] } }
     func autoStars(of photo: OriginalPhoto?) -> Int? { photo.flatMap { autoStars[$0.id] } }
@@ -1098,16 +1280,28 @@ import SwiftUI
     /// Bursts still waiting for a species, in the order the desk takes them.
     var openGroups: [OriginalGroup] {
         if let openGroupsCache { return openGroupsCache }
-        let value = (review?.rows.flatMap(\.openGroups) ?? []) + (review?.undecided ?? [])
+        let value = review?.openGroups ?? []
         openGroupsCache = value
         return value
     }
+    /// The same without what was just confirmed, which is not to be counted as waiting, nor gone through again.
+    var waitingGroups: [OriginalGroup] { justDecided.isEmpty ? openGroups : cut(openGroups) { !justDecided.contains($0.id) } }
+    /// Where identifying goes on once the open outing is done: the nearest earlier one with something left, and with none earlier the newest.
+    var nextUnfinished: Outing? { selectedID.flatMap { Self.unfinished(after: $0, in: outings, unfinished: unfinished) } }
+    nonisolated static func unfinished(after key: OutingKey, in outings: [Outing], unfinished: Set<OutingKey>) -> Outing? {
+        let place = outings.firstIndex { $0.id == key } ?? 0, waits = { (outing: Outing) in outing.id != key && unfinished.contains(outing.id) }
+        return outings[place...].first(where: waits) ?? outings[..<place].first(where: waits)
+    }
+    /// Every photo of the open outing has its species, finished ones without an original too: the outing is done.
+    var isIdentified: Bool { review != nil && waitingGroups.isEmpty }
     /// Whether every burst under this species is confirmed. False while any waits, and when confirming failed.
     func isConfirmed(_ row: OutingSpeciesRow.ID) -> Bool { review?.rows.first { $0.id == row }?.openGroups.isEmpty ?? true }
-    /// From the home page: once the outing is read, the desk opens on what is left to identify.
+    /// From the home page, or the desk's last page: once the outing is read, the desk opens on what is left to identify.
     func continueIdentifying() async {
         if review == nil { if let opening, opening.key == selectedID { await opening.task.value } else { await loadDetail() } }
-        let open = openGroups
+        // It was open before photos were added: as it was read then, nothing may have been left.
+        else if readStamp != stamp { await loadDetail() }
+        let open = waitingGroups
         if !open.isEmpty { openDesk(L("待鉴定"), groups: open) }
     }
     var pickProgress: (looked: Int, total: Int, picked: Int) {
@@ -1117,16 +1311,19 @@ import SwiftUI
         pickCache = value
         return value
     }
-    /// Opens picking where it stopped: the first burst nobody has looked at, or the picked photos once every burst was seen.
+    /// The same of these bursts alone.
+    func pickProgress(of groups: [OriginalGroup]) -> (looked: Int, total: Int, picked: Int) {
+        (groups.filter(isPicked).count, groups.count, groups.flatMap(\.photos).filter { flags[$0.id] == .picked }.count)
+    }
+    /// On from identifying: a species' photos are picked from by themselves; after what was left to identify, the whole outing is.
+    func goPicking() { if desk?.namesSpecies == true, deskHoldsOriginals { setDeskMode(.pick) } else { startPicking() } }
+    /// Finished photos are identified at the desk, and not picked from.
+    var deskHoldsOriginals: Bool { desk?.groups.contains { !$0.isWork } ?? false }
+    /// Opens picking where it stopped: the first burst nobody has looked at, which no star filter shows. Once every burst was seen, the
+    /// picked photos; without any, those the filter shows, or all of them.
     func startPicking() {
-        let queue = outingGroups
-        guard !queue.isEmpty else { return }
-        let title = filtering ? L("本次出行 \(filterTitle)") : L("本次出行")
-        if let first = queue.firstIndex(where: { !isPicked($0) }) {
-            openDesk(title, groups: queue, at: first, mode: .pick); return
-        }
-        let picked = OutingPlacer.bursts(photos.filter { flags[$0.id] == .picked }).map { OriginalGroup(photos: $0, cover: $0[$0.count / 2], coverRegion: nil, candidates: [], decision: nil) }
-        if picked.isEmpty { openDesk(title, groups: queue, mode: .pick) } else { openDesk(L("本次出行 已留用"), groups: picked, mode: .pick) }
+        let all = allGroups, first = all.firstIndex { !isPicked($0) }, picked = first == nil ? cut(all) { flags[$0.id] == .picked } : [], shown = first == nil ? filtered(all) : []
+        openDesk(L("待鉴定"), reach: picked.isEmpty ? .outing : .picks, groups: !picked.isEmpty ? picked : shown.isEmpty ? all : shown, at: first ?? 0, mode: .pick)
     }
     /// Unrated photos of the burst that have a suggestion: what adopting the burst would rate.
     func adoptable(_ group: OriginalGroup) -> [OriginalPhoto] { group.photos.filter { ratings[$0.id] == nil && autoStars[$0.id] != nil } }
@@ -1165,20 +1362,22 @@ import SwiftUI
         return minimumStars <= 0 || (ratings[photo.id] ?? 0) >= minimumStars
     }
     /// Bursts cut down to the photos with enough stars; bursts left empty disappear.
-    func filtered(_ groups: [OriginalGroup]) -> [OriginalGroup] {
-        guard filtering else { return groups }
-        return groups.compactMap { group in
-            let kept = group.photos.filter(meetsStars)
+    func filtered(_ groups: [OriginalGroup]) -> [OriginalGroup] { filtering ? cut(groups, to: meetsStars) : groups }
+    private func cut(_ groups: [OriginalGroup], to shows: (OriginalPhoto) -> Bool) -> [OriginalGroup] {
+        groups.compactMap { group in
+            let kept = group.photos.filter(shows)
             guard !kept.isEmpty else { return nil }
             if kept.count == group.photos.count { return group }
             let cover = kept.contains { $0.id == group.cover.id } ? group.cover : kept.max { (ratings[$0.id] ?? 0) < (ratings[$1.id] ?? 0) } ?? kept[0]
-            return OriginalGroup(photos: kept, cover: cover, coverRegion: cover.id == group.cover.id ? group.coverRegion : nil, candidates: group.candidates, decision: group.decision)
+            return OriginalGroup(photos: kept, cover: cover, coverRegion: cover.id == group.cover.id ? group.coverRegion : nil, candidates: group.candidates, decision: group.decision,
+                                 leftOut: group.photos.filter { !shows($0) })
         }
     }
-    /// Every photo of the outing that passes the star filter, burst by burst, whatever its species.
-    var outingGroups: [OriginalGroup] {
-        OutingPlacer.bursts(photos.filter(meetsStars)).map { burst in OriginalGroup(photos: burst, cover: burst[burst.count / 2], coverRegion: nil, candidates: [], decision: nil) }
+    /// Every photo of the outing, burst by burst, whatever its species; and those of them that pass the star filter.
+    private var allGroups: [OriginalGroup] {
+        OutingPlacer.bursts(photos).map { burst in OriginalGroup(photos: burst, cover: burst[burst.count / 2], coverRegion: nil, candidates: [], decision: nil) }
     }
+    var outingGroups: [OriginalGroup] { filtered(allGroups) }
     /// A JPEG's or HEIF's stars and flag are kept in the library: Lightroom keeps them in the picture itself, which the
     /// app leaves as the camera wrote it.
     nonisolated static func marksInApp(_ photo: OriginalPhoto) -> Bool { !OriginalScanner.rawExtensions.contains((photo.path as NSString).pathExtension.lowercased()) }
@@ -1287,12 +1486,15 @@ import SwiftUI
         if photo.id == group.cover.id, let region = group.coverRegion { return region }
         return review?.identifications[photo.id]?.region
     }
-    /// What the desk zooms to: the bird itself when it can be found near where the model read it (with as much again
-    /// around it), else that place. Found once per photo and place, and kept with the readings.
-    func deskView(_ photo: OriginalPhoto, area: CGRect?, image: CGImage) async -> CGRect? {
+    /// What the desk zooms to and draws its box around: the bird itself when it can be found near where the model read it
+    /// (with as much again around it), which is also what cards are cut around; else that place. Found once per photo and
+    /// place, and kept with the readings.
+    func deskPlace(_ photo: OriginalPhoto, area: CGRect?, image: CGImage) async -> DeskPlace? {
         guard let area else { return nil }
-        guard let frame = await birdFrame(photo, area: area, image: image) else { return area }
-        return frame.insetBy(dx: -frame.width / 2, dy: -frame.height / 2)
+        // The box's corners are to be seen, so a little of the photo beyond them.
+        guard let frame = await birdFrame(photo, area: area, image: image) else { return DeskPlace(view: area.insetBy(dx: -area.width * 0.06, dy: -area.height * 0.06), box: area) }
+        let photo = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        return DeskPlace(view: frame.insetBy(dx: -frame.width / 2, dy: -frame.height / 2), box: BirdPhotoReading.box(around: frame).intersection(photo))
     }
     /// What a card or thumbnail of a photo shows: a square about two birds wide around the bird found near where the
     /// model read it (at least 320 pixels, so a distant bird is not a handful of enlarged pixels), else that place.
@@ -1358,16 +1560,22 @@ import SwiftUI
         for item in next {
             if Task.isCancelled { return }
             if let url = url(item.photo), let loaded = await DeskPhotos.shared.photo(url) {
-                _ = await deskView(item.photo, area: region(of: item.photo, in: item.group), image: loaded.full)
+                _ = await deskPlace(item.photo, area: region(of: item.photo, in: item.group), image: loaded.full)
             }
         }
     }
-    func decisions(of photo: OriginalPhoto?) -> [OriginalDecision] { photo.flatMap { OriginalIdentity($0) }.flatMap { decisions[$0] } ?? [] }
+    func decisions(of photo: OriginalPhoto?) -> [OriginalDecision] {
+        guard let photo else { return [] }
+        guard let id = photo.workID else { return OriginalIdentity(photo).flatMap { decisions[$0] } ?? [] }
+        return loneWorks.first { $0.photoID == id }.map(OriginalDecision.of) ?? []
+    }
 
     /// Looks again at the place on screen, or lets the search decide by itself. Suggestions only; nothing is confirmed here.
+    /// `drawn`: the place is a box drawn around the bird, which cards and covers are cut around from then on.
     /// With an adjustment, the identifier reads the brightened picture the person is looking at.
-    func identify(_ photo: OriginalPhoto, within place: CGRect?, in group: OriginalGroup, adjustment: DeskAdjustment = DeskAdjustment()) async {
-        guard let file = url(photo), let cache = cache(for: photo), let identifier, let outing = selected, !looking, !deciding else { return }
+    @discardableResult
+    func identify(_ photo: OriginalPhoto, within place: CGRect?, drawn: Bool = false, in group: OriginalGroup, adjustment: DeskAdjustment = DeskAdjustment()) async -> Bool {
+        guard let file = url(photo), let cache = cache(for: photo), let identifier, let outing = selected, !looking, !deciding else { return false }
         looking = true; deskError = nil; deskMessage = nil
         defer { looking = false }
         do {
@@ -1375,16 +1583,17 @@ import SwiftUI
             if let place, !adjustment.isNeutral {
                 guard let source = await DeskPhotos.shared.photo(file)?.full,
                       let image = await Task.detached(priority: .userInitiated, operation: { adjustment.render(source) }).value else { throw BirdModelError.unreadableImage }
-                reading = try await identifier.read(image, within: place)
-            } else if let place { reading = try await identifier.read(file, within: place) } else { reading = try await identifier.read(file) }
+                reading = drawn ? try await identifier.read(image, drawn: place) : try await identifier.read(image, within: place)
+            } else if let place { reading = drawn ? try await identifier.read(file, drawn: place) : try await identifier.read(file, within: place) } else { reading = try await identifier.read(file) }
             await cache.record(reading, for: photo, model: modelVersion)
             try? await cache.save()
             await loadDetail()
             guard selectedID == outing.id, var current = desk, let index = current.groups.firstIndex(where: { $0.id == group.id && $0.photos == group.photos }),
-                  let result = review?.identifications[photo.id] else { return }
-            current.groups[index] = OriginalGroup(photos: group.photos, cover: photo, coverRegion: result.region, candidates: result.candidates, decision: group.decision)
+                  let result = review?.identifications[photo.id] else { return false }
+            current.groups[index] = OriginalGroup(photos: group.photos, cover: photo, coverRegion: result.region, candidates: result.candidates, decision: group.decision, leftOut: group.leftOut)
             desk = current; pointedPhotos = place == nil ? pointedPhotos.subtracting([photo.id]) : pointedPhotos.union([photo.id])
-        } catch { deskError = L("无法识别此照片：") + error.localizedDescription }
+            return true
+        } catch { deskError = L("无法识别此照片：") + error.localizedDescription; return false }
     }
 
     /// `adding` keeps what is already decided and stays on the burst, so a second species can follow. `saved`: it is in the
@@ -1392,28 +1601,47 @@ import SwiftUI
     func decide(_ photos: [OriginalPhoto], choice: OriginalChoice, title: String, group: OriginalGroup? = nil, adding: Bool = false, saved: (() -> Void)? = nil) async {
         guard let outing = selected, let app, !deciding, !looking, !photos.isEmpty else { return }
         deciding = true; deskError = nil; deskMessage = nil
-        defer { deciding = false }
+        defer { justDecided = []; deciding = false }
+        let chosen = Set(photos.map(\.id))
         var suggestions: [String: OriginalSuggestion] = [:]
+        let works = photos.compactMap(\.workID), photos = photos.filter { $0.workID == nil }
         for photo in photos {
             if let best = review?.identifications[photo.id]?.candidates.first { suggestions[photo.id] = OriginalSuggestion(code: best.label.ebirdCode, score: best.score) }
         }
         do {
-            let receipt = try await app.withEBirdReference(fetching: { self.deskMessage = L("正在取得 eBird 分类表…") }) {
-                try await app.workspace.library().decideOriginals(photos, personID: outing.id.personID, choice: choice, adding: adding, suggestions: suggestions, model: modelVersion)
+            let (receipt, named) = try await app.withEBirdReference(fetching: { self.deskMessage = L("正在取得 eBird 分类表…") }) {
+                try await Self.write(photos, works, choice: choice, adding: adding, suggestions: suggestions, model: self.modelVersion, person: outing.id.personID, in: app)
             }
             deskMessage = nil
-            guard receipt.count > 0 else { deskMessage = L("所选照片已标注\(title)"); return }
+            let count = (receipt?.count ?? 0) + (named?.done.count ?? 0)
+            guard count > 0 else { deskMessage = L("所选照片已标注\(title)"); return }
             decidedKept?.originals.formUnion(photos.compactMap { OriginalIdentity($0) })
-            worksChanged = true
-            let isNew = receipt.taxonID.map { app.personalLifeDex.expect($0, person: outing.id.personID) } ?? false
-            undoStack.append(UndoStep(batchID: receipt.batchID, title: title, count: receipt.count, outing: outing.id, desk: desk))
-            deskMessage = (adding ? L("已添加 \(title)：\(receipt.count) 张") : L("已确认 \(receipt.count) 张：\(title)")) + (receipt.worksUpdated > 0 ? L("，\(receipt.worksUpdated) 张成片已同步") : "")
-            if !adding, let desk, let group, desk.group?.id == group.id { advance(past: group, decided: Set(photos.map(\.id))) }
+            worksChanged = true; decisionsMade += 1; justDecided = chosen
+            let isNew = (receipt?.taxonID ?? named?.taxonID).map { app.personalLifeDex.expect($0, person: outing.id.personID) } ?? false
+            // Another outing was opened meanwhile: what is undone and said there is its own.
+            if selectedID == outing.id {
+                undoStack.append(UndoStep(batchID: (receipt?.count ?? 0) > 0 ? receipt?.batchID : nil, works: named.flatMap { $0.done.count > 0 ? $0.done : nil }, title: title, count: count, outing: outing.id, desk: desk))
+                deskMessage = (adding ? L("已添加 \(title)：\(count) 张") : L("已确认 \(count) 张：\(title)")) + ((receipt?.worksUpdated ?? 0) > 0 ? L("，\(receipt?.worksUpdated ?? 0) 张成片已同步") : "")
+            }
+            if !adding, let desk, let group, desk.group?.id == group.id { advance(past: group, decided: chosen) }
             saved?()
             // It has its number at once, before the outing is read again, so that the atlas finds it there when it is opened next.
             if isNew, let library = try? await app.workspace.library() { await app.admitNewSpecies(library) }
+            await readNamed(outing)
             await loadDetail()
         } catch { deskMessage = nil; deskError = (error as? OriginalDecisionError)?.errorDescription ?? app.describe(error) }
+    }
+
+    /// Originals and finished photos confirmed together: both are written, or neither.
+    private static func write(_ photos: [OriginalPhoto], _ works: [UUID], choice: OriginalChoice, adding: Bool, suggestions: [String: OriginalSuggestion], model: String, person: UUID,
+                              in app: AppModel) async throws -> (OriginalDecisionReceipt?, (done: PhotoIdentification, taxonID: UUID?)?) {
+        let library = try await app.workspace.library()
+        let receipt = photos.isEmpty ? nil : try await library.decideOriginals(photos, personID: person, choice: choice, adding: adding, suggestions: suggestions, model: model)
+        guard !works.isEmpty else { return (receipt, nil) }
+        do { return (receipt, try await library.decideWorks(works, choice: choice, adding: adding)) } catch {
+            if let receipt, receipt.count > 0 { _ = try? await library.undoOriginalDecision(batchID: receipt.batchID) }
+            throw error
+        }
     }
 
     /// Photos left out of a confirmation come back as their own group right away.
@@ -1428,16 +1656,26 @@ import SwiftUI
     }
 
     func undoDecision() async {
-        guard let step = undoStack.last, let app, !deciding else { return }
+        guard let app, !deciding, let step = undoStack.popLast() else { return }
         deciding = true; deskError = nil; defer { deciding = false }
         do {
-            let library = try await app.workspace.library(), count = try await library.undoOriginalDecision(batchID: step.batchID)
-            undoStack.removeLast(); worksChanged = true; decidedKept = nil; app.personalLifeDex.expectNothing()
+            let library = try await app.workspace.library(), count = step.count
+            if let works = step.works { try await library.undoIdentification(works) }
+            if let batch = step.batchID { try await library.undoOriginalDecision(batchID: batch) }
+            worksChanged = true; decisionsMade += 1; decidedKept = nil; app.personalLifeDex.expectNothing()
             deskMessage = L("已撤销 \(count) 张：\(step.title)")
             // Back to the same burst, with the photos that had been left out where they were.
-            if step.outing == selectedID, let before = step.desk, desk?.title == before.title { desk = before }
+            if step.outing == selectedID, let before = step.desk, desk?.title == before.title, desk?.reach == before.reach { desk = before }
+            await readNamed(selected)
             await loadDetail()
-        } catch { undoStack.removeLast(); deskError = (error as? OriginalDecisionError)?.errorDescription ?? app.describe(error) }
+        } catch { deskError = (error as? OriginalDecisionError)?.errorDescription ?? app.describe(error) }
+    }
+
+    /// An outing made from photos has the birds named in them: they change with every decision, and are read before the photos
+    /// are matched with them, or a bird just named stood both as off the list and as one still to be confirmed.
+    private func readNamed(_ outing: Outing?) async {
+        guard let outing, outing.fromPhotos != nil, let library = try? await app?.workspace.library(), let now = try? await library.outings(personID: outing.id.personID) else { return }
+        take(now, of: outing.id.personID)
     }
 
     /// Other pages show what was decided here, species new to the atlas among it, once this page is left.
@@ -1463,7 +1701,13 @@ import SwiftUI
     }
     /// The first reading of the originals was stopped before it was through: nothing is known of them yet.
     @Published private(set) var readingStopped = false
-    func pauseProcessing() { cancel(); processingPaused = true }
+    func pauseProcessing() {
+        // What was read or rated since the outing was last gone through stays counted, or the number would fall back.
+        if let work, let left = work.total.map({ max(0, $0 - work.done) }) {
+            if identifying { unreadCount = min(unreadCount, left) } else if measuringStars { starsPending = min(starsPending, left) }
+        }
+        cancel(); processingPaused = true
+    }
     /// Starts or continues identifying and suggesting stars for this outing.
     func resumeProcessing() {
         processingPaused = false; processingRequested = true; identifyAttempted = false
@@ -1476,7 +1720,7 @@ import SwiftUI
     }
 
     func url(_ photo: OriginalPhoto) -> URL? {
-        chosenIDs.contains(photo.id) ? Self.disk.appendingPathComponent(photo.path) : originalsRoot?.appendingPathComponent(photo.path)
+        photo.workID != nil ? workFiles[photo.id] : chosenIDs.contains(photo.id) ? Self.disk.appendingPathComponent(photo.path) : originalsRoot?.appendingPathComponent(photo.path)
     }
     func reveal(_ photo: OriginalPhoto) { if let url = url(photo) { NSWorkspace.shared.activateFileViewerSelecting([url]) } }
 }
@@ -1570,12 +1814,14 @@ enum OutingChecklistKind: String, CaseIterable {
     case all, complete, incomplete
     /// Not a kind of checklist but what is left to do (`OutingsModel.unfinished`): one choice at a time in the same menu.
     case unfinished
+    /// Nor this: outings eBird has no checklist of, or whose checklist lacks birds the photos show (`OutingsModel.gaps`).
+    case gaps
     static let key = "outings.checklistKind"
     func admits(_ outing: Outing) -> Bool {
-        switch self { case .all: true; case .complete: outing.isComplete; case .incomplete: !outing.isComplete && outing.fromPhotos == nil; case .unfinished: true }
+        switch self { case .all: true; case .complete: outing.isComplete; case .incomplete: !outing.isComplete && outing.fromPhotos == nil; case .unfinished, .gaps: true }
     }
     /// What the list says it is narrowed to; nothing for all of them.
     var title: String? {
-        switch self { case .all: nil; case .complete: L("完整清单"); case .incomplete: L("不完整清单"); case .unfinished: L("鉴定未完成") }
+        switch self { case .all: nil; case .complete: L("完整清单"); case .incomplete: L("不完整清单"); case .unfinished: L("鉴定未完成", as: "filter"); case .gaps: L("待补记到 eBird") }
     }
 }

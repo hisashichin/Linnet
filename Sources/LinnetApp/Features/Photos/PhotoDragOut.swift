@@ -66,12 +66,12 @@ struct WallDragOut: NSViewRepresentable {
         default: release(); return false
         }
     }
-    /// The photo under the pointer, not one behind a day's heading that is held at the wall's top.
+    /// The photo under the pointer.
     private func photo(at event: NSEvent, in wall: NSScrollView) -> UUID? {
         guard let places else { return nil }
         var point = wall.convert(event.locationInWindow, from: nil)
         if !wall.isFlipped { point.y = wall.bounds.height - point.y }
-        guard wall.bounds.contains(CGPoint(x: point.x, y: point.y)), point.y > 52 else { return nil }
+        guard wall.bounds.contains(CGPoint(x: point.x, y: point.y)) else { return nil }
         return places.photo(at: point)
     }
     private func begin(_ files: [PhotoDragFile], _ pressed: UUID, _ event: NSEvent, _ wall: NSScrollView) {

@@ -26,40 +26,13 @@ private struct OutingsPage: View {
         outings.select(outing.id)
         if outings.browsing == .map { outings.browsing = .list }
     }
-    /// A link from another page: open that outing, or list the outings of that species and open the newest.
+    /// A link from another page, followed once there is what it leads to.
     private func take(_ request: OutingRequest?) {
         guard let request, !outings.loading, !outings.outings.isEmpty else { return }
-        switch request {
-        case let .outing(key):
-            // Another member's outing (a link from a photo of theirs switches members) waits until their outings are read.
-            guard key.personID == outings.loadedPerson else { return }
-            model.outingRequest = nil; outings.browsing = .list
-            outings.search = ""; outings.select(key)
-        case let .desk(key):
-            guard key.personID == outings.loadedPerson else { return }
-            model.outingRequest = nil; outings.browsing = .list
-            outings.search = ""; outings.select(key)
-            Task { await outings.continueIdentifying() }
-        case .map:
-            model.outingRequest = nil; outings.mapPlace = nil; outings.mapLevel = outings.firstMapLevel; outings.browsing = .map
-        case let .place(place):
-            model.outingRequest = nil; outings.browsing = .map
-            let here = outings.outings.filter { $0.id.place == place }.max { $0.date < $1.date }
-            if let here { outings.showOnMap(here) } else { outings.mapPlace = nil; outings.mapLevel = outings.firstMapLevel }
-        case let .day(date, place):
-            // Just imported: the outing of that day at that place, else another of the day.
-            model.outingRequest = nil; outings.browsing = .list; outings.search = ""; outings.checklistKind = .all
-            let day = outings.outings.filter { $0.date == date }
-            if let found = day.first(where: { $0.placeName == place }) ?? day.first { outings.select(found.id) }
-        case let .species(id):
-            model.outingRequest = nil; outings.browsing = .list
-            // The species' name goes into the toolbar's search, so the list shows its outings the way a typed search would.
-            // Only that species: a name such as 白鹭 is contained in 中白鹭 and 大白鹭 too.
-            let species = outings.outings.lazy.flatMap(\.species).first { $0.taxonID == id }
-            if let species { outings.searchOnly(id, name: names.species(species)) } else { outings.search = "" }
-            let shown = outings.shown
-            if let first = shown.first, outings.selected.map({ !shown.contains($0) }) ?? true { outings.select(first.id) }
-        }
+        // Another member's outing (a link from a photo of theirs switches members) waits until their outings are read.
+        if let key = request.outing, key.personID != outings.loadedPerson { return }
+        model.outingRequest = nil; outings.follow(request)
+        if case .desk = request { Task { await outings.continueIdentifying() } }
     }
     @AppStorage(SpeciesNamePreference.key) private var namePreference = SpeciesNamePreference.automatic.rawValue
     private var names: OutingNames { OutingNames(preference: SpeciesNamePreference(rawValue: namePreference) ?? .automatic, common: outings.commonNames) }
@@ -123,14 +96,21 @@ private struct OutingsPage: View {
             // Without any outing the page offers to make some of the photos there are.
             if outings.outings.isEmpty { await outings.readUnplaced(model) }
         }
-        // What is read already is followed before the page is seen; reading it again takes a second or more.
-        .onAppear { if outings.loadedPerson == model.selectedPersonID { take(model.outingRequest) } }
+        // What is read already is followed before the page is seen; reading it again takes a second or more. An outing that has just come in
+        // waits for that: followed too soon, the link was used up and the last outing stayed open.
+        .onAppear { if let request = model.outingRequest, outings.loadedPerson == model.selectedPersonID, outings.has(request) { take(request) } }
         .onReceive(outings.$browsing) { mode in
             guard shownMode != mode else { return }
             behind = mode == .map ? outings.selectedID : nil; shownMode = mode
         }
         .onChange(of: model.outingRequest) { _, request in take(request) }
         .onChange(of: model.originalsRevision) { _, _ in outings.originalsChanged() }
+        // What eBird still lacks changes with every bird confirmed: worked out again a moment after, for the filter and the menu.
+        .task(id: "\(model.selectedPersonID?.uuidString ?? "")|\(model.archiveDisplayRevision)|\(outings.originalsSeen)|\(outings.selectedID.map { "\($0)" } ?? "")|\(outings.review?.decidedCount ?? 0)") {
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled, !model.isBusy else { return }
+            await outings.readUnplaced(model, writes: false)
+        }
         // A search or a checklist filter that leaves the open outing out opens the newest outing still shown instead.
         .onChange(of: outings.search) { _, _ in keepOpenOutingShown() }
         .onChange(of: outings.checklistKind) { _, _ in keepOpenOutingShown() }
@@ -249,35 +229,39 @@ struct OutingList: View {
                     }
                     HStack(spacing: 6) {
                         completeness(outing)
-                        // Two checklists on one day (a morning and an afternoon list at one place) are told apart by their start.
-                        let start = outings.sharesDay(outing) ? outing.startTime.map { String($0.prefix(5)) } : nil
-                        Text(counts(outing, start: start)).monospacedDigit()
-                        // A search for birds marks the ones it found on this outing, so the list says why the outing is here.
-                        let found = outings.searchedSpecies(outing)
-                        if !found.isEmpty {
-                            Text("·")
-                            Text.run(found.prefix(4).map { AtlasTypesetting.text(names.species($0)) }, separator: " · ")
-                            .foregroundStyle(AtlasStyle.Palette.blue).lineLimit(1)
-                        }
-                        Spacer(minLength: 4)
+                        let lines = wordings(outing)
+                        ViewThatFits(in: .horizontal) { ForEach(lines.indices, id: \.self) { Text.run(lines[$0], separator: " · ").monospacedDigit() } }
                     }.font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).lineLimit(1).frame(height: 18)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 10).padding(.vertical, 10).contentShape(.rect)
         }
         .buttonStyle(AtlasButtonStyle(selected: outings.selectedID == outing.id, kind: .row))
-        .accessibilityLabel([OutingText.full(outing.date), compactLocationName(outing.placeName), outing.fromPhotos != nil ? L("由照片创建") : outing.isComplete ? L("完整清单") : L("不完整清单"), counts(outing, start: nil)].joined(separator: L("，")))
+        .accessibilityLabel([OutingText.full(outing.date), compactLocationName(outing.placeName), outing.fromPhotos != nil ? L("由照片创建") : outing.isComplete ? L("完整清单", as: "one") : L("不完整清单", as: "one"), counts(outing), outings.unfinished.contains(outing.id) ? L("鉴定未完成") : nil].compactMap { $0 }.joined(separator: L("，")))
         .accessibilityIdentifier("outings.row." + outing.date + "." + outing.id.place + (outing.id.checklist.isEmpty ? "" : "." + outing.id.checklist))
     }
-    /// "08:46 · 3 份清单 · 3 种 · 成片 1": the start only where the day has another outing.
-    private func counts(_ outing: Outing, start: String?) -> String {
-        let lists = outing.checklists.count > 1 ? L("\(outing.checklists.count) 份清单") : nil
-        return [start, lists, L("\(outing.speciesCount) 种"), photoCount(outing)].compactMap { $0 }.joined(separator: " · ")
+    /// "08:46 · 3 份清单 · 3 种 · 成片 1", and what was asked for: the birds a search found on it, so the list says why the outing is
+    /// here, or with the filter for eBird what it lacks there. The longest wording first, for the row to take the first that fits.
+    private func wordings(_ outing: Outing) -> [[Text]] {
+        // Two checklists on one day (a morning and an afternoon list at one place) are told apart by their start.
+        let start = outings.sharesDay(outing) ? outing.startTime.map { String($0.prefix(5)) } : nil
+        let gap = outings.checklistKind == .gaps ? outings.gaps.item(outing.id).map { Text($0.missing.isEmpty ? L("没有清单") : L("缺 \($0.missing.count) 种")).foregroundStyle(AtlasStyle.Palette.ink) } : nil
+        // A species page's link asks for one bird, which the line above the list names.
+        let found = outings.onlySpecies == nil ? outings.searchedSpecies(outing).prefix(4).map { AtlasTypesetting.text(names.species($0)).foregroundStyle(AtlasStyle.Palette.blue) } : []
+        return OutingRowLine.wordings(start: start.map { Text($0) }, lists: listCount(outing).map { Text($0) }, species: Text(L("\(outing.speciesCount) 种")), photos: photoCount(outing).map { Text($0) }, briefPhotos: briefPhotoCount(outing).map { Text($0) },
+                                      asked: (gap.map { [$0] } ?? []) + found, more: Text(verbatim: "…").foregroundStyle(AtlasStyle.Palette.blue))
     }
+    private func listCount(_ outing: Outing) -> String? { outing.checklists.count > 1 ? L("\(outing.checklists.count) 份清单") : nil }
+    private func counts(_ outing: Outing) -> String { [listCount(outing), L("\(outing.speciesCount) 种"), photoCount(outing)].compactMap { $0 }.joined(separator: " · ") }
     /// How many photos an outing has: originals, or finished photos where there are no originals.
     private func photoCount(_ outing: Outing) -> String? {
         if let count = outings.originalCounts[outing.id], count > 0 { return L("原片 \(count)") }
         return outings.workCounts[outing.id].map { L("成片 \($0)") }
+    }
+    /// "16 finished" for "16 finished photos", in the one language with something to leave out.
+    private func briefPhotoCount(_ outing: Outing) -> String? {
+        guard InterfaceLanguage.current == .english, outings.originalCounts[outing.id] ?? 0 == 0 else { return nil }
+        return outings.workCounts[outing.id].map { L("成片 \($0)", as: "brief") }
     }
     /// eBird's own wording: a complete checklist reports every species identified (All Obs Reported).
     @ViewBuilder private func completeness(_ outing: Outing) -> some View {
@@ -288,6 +272,24 @@ struct OutingList: View {
         } else if outing.fromPhotos != nil {
             AtlasStatusChip(L("照片"), tone: .neutral).atlasTooltip(L("由照片创建，没有 eBird 清单"))
         }
+    }
+}
+
+/// The third line of an outing's row, from everything to the least. A narrow column in English has no room for it all: cut at its end,
+/// it broke a number in two (702 read as 70…) or the very bird looked for, so whole parts go instead, the photos first, and of several
+/// birds the last. Each wording once: every one of them is laid out for every row.
+enum OutingRowLine {
+    static func wordings<Part>(start: Part?, lists: Part?, species: Part, photos: Part?, briefPhotos: Part? = nil, asked: [Part], more: Part) -> [[Part]] {
+        let head = [start, lists].compactMap { $0 } + [species], timed = [start].compactMap { $0 } + [species]
+        let fewer = asked.indices.dropFirst().reversed().map { asked[..<$0] + [more] }, least = fewer.last.map { Array($0) } ?? asked
+        var lines = [head + [photos].compactMap { $0 } + asked]
+        if photos != nil, let briefPhotos { lines.append(head + [briefPhotos] + asked) }
+        if photos != nil { lines.append(head + asked) }
+        if lists != nil { lines.append(timed + asked) }
+        lines += fewer.map { timed + $0 }
+        if start != nil { lines.append([species] + least) }
+        if !asked.isEmpty { lines.append(least) }
+        return lines
     }
 }
 
@@ -316,6 +318,8 @@ enum OutingText {
         guard let day = parser.date(from: date) else { return "" }
         return [L("周日"), L("周一"), L("周二"), L("周三"), L("周四"), L("周五"), L("周六")][gregorian.component(.weekday, from: day) - 1]
     }
+    /// On a line of its own: "日曜日" in Japanese, where "日" by itself looks like something left out.
+    static func weekdayAlone(_ date: String) -> String { let day = weekday(date); return day.isEmpty ? "" : L("\(day)", as: "weekday") }
     /// "2026年12月2日 · 周三", "Wed, Dec 2, 2026", "2026年12月2日（水）".
     static func dated(_ date: String, _ weekday: String) -> String { InterfaceLanguage.current == .chinese ? date + " · " + weekday : L("\(date) · \(weekday)", as: "weekday") }
     /// Made once: each row of the list asked for a new calendar.
@@ -332,6 +336,11 @@ enum OutingText {
     /// Nothing is added once each has one.
     static func species(_ count: Int, confirmed: Int) -> String { L("\(count) 种") + (confirmed < count ? L(" · 已确认 \(confirmed) 种") : "") }
     static func species(_ rows: [OutingSpeciesRow]) -> String { species(rows.count, confirmed: rows.filter(\.isConfirmed).count) }
+    /// As eBird's checklist pages count: the species, then the other names ("Anas sp.", a hybrid) apart.
+    static func listed(_ rows: [OutingSpeciesRow]) -> String {
+        let others = rows.filter { $0.species?.uncountedAs != nil }.count
+        return others == rows.count ? L("\(others) 项不计入种数") : L("\(rows.count - others) 种") + (others > 0 ? L(" · 另有 \(others) 项不计入种数") : "")
+    }
     /// How far confirming a species' photos has got, as its card says it; nil once all are.
     static func confirmed(_ decided: Int, of total: Int, short: Bool = false) -> String? {
         if total > 0, decided >= total { return nil }
@@ -507,10 +516,18 @@ private struct ChecklistsBadge: View {
 /// Equal while its outing and names are: it redraws for its outings model, not each time the page above redraws for any
 /// change in the app (all of an outing's cards are laid out at once, so each needless redraw cost about a second).
 enum OutingProgress {
-    /// Photos read so far: during a run, those read before it plus the ones it has done; otherwise all but the unread.
-    static func identifiedCount(total: Int, unread: Int, run: (done: Int, of: Int)?) -> Int {
-        guard let run else { return total - unread }
+    /// Of all the outing's photos, those automatic processing is through with, going on or paused: read, and after that not waiting
+    /// for their stars. During a run, those through before it plus the ones it has done.
+    static func processed(total: Int, unread: Int, unrated: Int, run: (done: Int, of: Int)?) -> Int {
+        guard let run else { return total - (unread > 0 ? unread : unrated) }
         return min(total, max(0, total - run.of + run.done))
+    }
+}
+extension OutingsModel {
+    /// Said alike by the steps and the left rail.
+    var processedCount: (done: Int, of: Int) {
+        let total = photos.count + openWorks.count, run = isProcessing ? work.flatMap { work in work.total.map { (done: work.done, of: $0) } } : nil
+        return (OutingProgress.processed(total: total, unread: unreadCount, unrated: starsPending, run: run), total)
     }
 }
 
@@ -539,7 +556,7 @@ private struct OutingDetail: View, @MainActor Equatable {
     @State private var told: ClockMismatch?
     /// 封面和裁切 for the banner or a species, while it is open.
     @State private var coverSubject: CoverEditor.Subject?
-    private var unnamedPhotos: Int { outings.openGroups.reduce(0) { $0 + $1.photos.count } + (outings.review?.unnamedWorkIDs.count ?? 0) }
+    private var unnamedPhotos: Int { outings.openGroups.reduce(0) { $0 + $1.photos.count } }
     /// Cards per row for the page's width: a count, so resizing the window redraws the outing only when it changes.
     @State private var columns = OutingDetail.lastColumns ?? 2
     /// The count the last outing had: this one starts with it. The split view first gives the page its smallest width for a
@@ -571,29 +588,38 @@ private struct OutingDetail: View, @MainActor Equatable {
                 ForEach(outings.missing, id: \.path) { MissingFolderNote(folder: $0) }
                 if let error = outings.error { Text(error).font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.red).textSelection(.enabled) }
                 if !outings.hasNoPhotos { VStack(alignment: .leading, spacing: 0) { steps; clockNote; eBirdNote } }
-                if outings.awaitsPhotos { readingLine } else if originalsNeedShowing { originals }
+                if outings.awaitsPhotos { readingLine } else { if outings.hasNoPhotos, !outings.missing.contains(where: \.holdsOriginals) { photoless }; if originalsNeedShowing { originals } }
                 if let review = outings.review {
                     // With a star filter on, only species and sections that still have photos are listed.
                     let filtering = outings.filtering
                     // An outing made from photos has no checklist to be on or off: only what is confirmed and what waits.
                     let made = outing.fromPhotos != nil
-                    let photoOnly = keep(review.rows(.photoOnly).filter { !$0.openGroups.isEmpty }), listOnly = made ? [] : review.rows(.listOnly)
+                    // What a search names stands first and apart, whichever list it would be in.
+                    let sought = outings.searchedRows(review.rows, of: outing), plain = { (rows: [OutingSpeciesRow]) in rows.filter { !sought.contains($0.id) } }
+                    let named = review.rows.filter { sought.contains($0.id) }, namedCards = keep(named.filter { $0.status != .listOnly }), namedLines = made || filtering ? [] : named.filter { $0.status == .listOnly }
+                    let photoOnly = keep(plain(review.rows(.photoOnly).filter { !$0.openGroups.isEmpty })), listOnly = made ? [] : plain(review.rows(.listOnly))
                     // On another checklist of that day at that place: photographed all the same, and nothing to add on eBird.
                     let nearby = made ? [] : review.missingFromChecklist.filter { $0.openGroups.isEmpty && outings.isListedNearby($0, outing) }, missed = review.missingFromChecklist.filter { row in !nearby.contains(row) }
-                    let both = keep(review.rows(.both) + nearby + (made ? review.rows(.photoOnly).filter { $0.openGroups.isEmpty } : []))
-                    // The star filter stands at the right of the first list of species with photos (on a line of its own when there is none).
-                    let filterOn = !outings.photos.isEmpty ? (!photoOnly.isEmpty ? 0 : !both.isEmpty ? 1 : 2) : -1
-                    if filterOn == 2 { HStack { Spacer(); starFilter } }
-                    if !photoOnly.isEmpty { section(outing.fromPhotos == nil ? L("清单外物种") : L("待确认物种"), OutingText.species(photoOnly), photoOnly, filter: filterOn == 0, built: builtCards) }
-                    if !filtering, outing.fromPhotos == nil, !missed.isEmpty { missing(missed) }
-                    if !both.isEmpty { section(filtering ? L("有 \(outings.filterTitle) 照片的物种") : L("已拍物种"), OutingText.species(both), both, filter: filterOn == 1, built: builtCards - photoOnly.count) }
+                    let both = keep(plain(review.rows(.both) + nearby + (made ? review.rows(.photoOnly).filter { $0.openGroups.isEmpty } : [])))
+                    // The star filter stands at the right of the first list of species with photos. With none, it has a line of its own over the
+                    // photos no species was found for, or to take back what it hides, and is left out when there is nothing to filter.
+                    let toNote = outings.checklistKind == .gaps
+                    let filterOn = !outings.photos.isEmpty ? (!namedCards.isEmpty ? 0 : !photoOnly.isEmpty ? 1 : !both.isEmpty ? 2 : 3) : -1
+                    if !namedCards.isEmpty || !namedLines.isEmpty { matches(namedCards, namedLines, filter: filterOn == 0) }
+                    // What the filter for eBird is about stands before the rest, right under the steps when nothing is searched for.
+                    if toNote, !filtering, !made, !missed.isEmpty { missing(missed) }
+                    // Not before the first of them were looked at: until then nothing is known of any.
+                    let looked = !outings.photos.isEmpty && review.pending < outings.photos.count || !outings.openWorks.isEmpty && outings.unreadCount < outings.openWorks.count || review.decidedCount > 0
+                    if filterOn == 3, filtering || looked && !(review.undecided.isEmpty && review.notBirds.isEmpty) { HStack { Spacer(); starFilter } }
+                    if !photoOnly.isEmpty { section(outing.fromPhotos == nil ? L("清单外物种") : L("待确认物种"), OutingText.species(photoOnly), photoOnly, filter: filterOn == 1, built: builtCards - namedCards.count) }
+                    if !toNote, !filtering, !made, !missed.isEmpty { missing(missed) }
+                    if !both.isEmpty { section(filtering ? L("有 \(outings.filterTitle) 照片的物种") : L("已拍物种"), OutingText.species(both), both, filter: filterOn == 2, built: builtCards - namedCards.count - photoOnly.count) }
                     if !filtering, !listOnly.isEmpty { unphotographed(listOnly, identified: !outings.photos.isEmpty && review.pending < outings.photos.count || !review.loneWorks.isEmpty) }
-                    if !outings.photos.isEmpty, review.pending < outings.photos.count || review.decidedCount > 0 {
+                    if looked {
                         let undecided = outings.filtered(review.undecided), notBirds = outings.filtered(review.notBirds)
                         if !undecided.isEmpty { groupSection(L("物种未定"), undecided, id: "undecided") }
                         if !notBirds.isEmpty { groupSection(L("疑似非鸟"), notBirds, id: "notbirds", foldsWhenDone: true) }
                     }
-                    if !filtering, !review.unnamedWorkIDs.isEmpty { unnamedWorks(review.unnamedWorkIDs) }
                     if filtering, outings.outingGroups.isEmpty { Text(L("本次出行尚无 \(outings.filterTitle) 的照片。")).font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.soft) }
                 }
             }
@@ -618,6 +644,8 @@ private struct OutingDetail: View, @MainActor Equatable {
             settled = true
         }
         .accessibilityIdentifier("outings.detail")
+        // Opened from the filter for eBird, an outing without a checklist shows at once what to enter there, until it is left alone.
+        .onChange(of: outings.checklistKind == .gaps && outing.fromPhotos != nil && outings.gaps.item(outing.id) != nil, initial: true) { _, notes in if notes { notesOnEBird = true } else if outings.checklistKind == .gaps { notesOnEBird = false } }
         .sheet(item: $coverSubject) { subject in if let model { CoverEditor(subject: subject).environmentObject(model) } }
         .task(id: outings.review != nil) {
             // The rest of the cards, a row a frame once the first are on screen.
@@ -671,8 +699,12 @@ private struct OutingDetail: View, @MainActor Equatable {
     private struct StepLine {
         let title: String
         let text: String
+        /// Once done, on a page without room for its numbers.
+        var brief: String? = nil
         let detail: String
         let complete: Bool
+        /// The outing is done without it (once every photo is identified): offered, but it waits for no one.
+        var optional = false
         let action: StepAction?
     }
     private struct StepAction {
@@ -687,78 +719,81 @@ private struct OutingDetail: View, @MainActor Equatable {
         let run: () -> Void
     }
 
-    /// The four steps as they stand. Identification's count follows the photo being read (the stored readings it is
-    /// otherwise counted from are saved a hundred at a time); while rating stars, the first step counts that run.
-    /// A finished photo without its original is identified in 整理 and counts as one more photo; with no originals at all there
-    /// is nothing to process or to pick, and those two steps are left out.
+    /// The four steps as they stand. The first one's count follows the photo being read or rated (the stored readings it is
+    /// otherwise counted from are saved a hundred at a time).
+    /// A finished photo without its original is identified like one and counts as one more photo; with no originals at all there
+    /// is nothing to pick, and once the photos were looked at nothing to process: those steps are left out.
     private var stepLines: [StepLine] {
-        let originals = outings.photos.count, total = originals + outings.loneWorks.count, unnamed = outings.review?.unnamedWorkIDs ?? [], decided = outings.review?.decidedCount ?? 0
-        let live = outings.isProcessing ? outings.work.flatMap { work in work.total.map { (done: work.done, of: $0) } } : nil
-        let identified = OutingProgress.identifiedCount(total: originals, unread: outings.unreadCount, run: outings.identifying ? live : nil)
-        let rating = outings.isProcessing && !outings.identifying ? live : nil
+        let originals = outings.photos.count, total = originals + outings.loneWorks.count, decided = outings.review?.decidedCount ?? 0
+        let (through, readable) = outings.processedCount
         let works = outings.review?.workCount ?? 0, pick = outings.pickProgress
         let open = outings.openGroups
-        let processed = originals > 0 && identified >= originals && outings.starsPending == 0
+        let processed = readable > 0 && through >= readable && outings.starsPending == 0
         let processing: StepAction? = {
             if outings.modelMessage != nil { return StepAction(title: L("选择模型"), identifier: "outings.process.model") { Task { await outings.chooseModel() } } }
             if outings.isProcessing { return StepAction(title: L("暂停处理"), waits: false, identifier: "outings.process.pause") { outings.pauseProcessing() } }
             if processed { return rescan }
             // Nothing to look at until the folder is back; the note above says what brings it back.
             if outings.missing.contains(where: \.holdsOriginals) { return nil }
-            guard originals > 0 else { return nil }
-            return StepAction(title: outings.processingPaused || identified > 0 ? L("继续处理") : L("开始处理"), disabled: outings.isWorking,
+            guard readable > 0 else { return nil }
+            return StepAction(title: outings.processingPaused || outings.unreadCount < readable ? L("继续处理") : L("开始处理"), disabled: outings.isWorking,
                               identifier: "outings.process.resume") { outings.resumeProcessing() }
         }()
         let species: StepAction? = {
             if !open.isEmpty { return StepAction(title: L("继续鉴定"), leads: true, identifier: "outings.desk.continue") { outings.openDesk(L("待鉴定"), groups: open) } }
-            if !unnamed.isEmpty { return StepAction(title: L("前往鉴定"), hint: L("在整理页鉴定没有原片的成片"), leads: true, identifier: "outings.works.identify") { identifyWorks(unnamed) } }
             guard let review = outings.review, originals > 0 else { return nil }
-            return StepAction(title: L("查看鉴定"), leads: true, identifier: "outings.desk.all") { outings.openDesk(L("全部"), groups: review.rows.flatMap(\.groups) + review.notBirds) }
+            return StepAction(title: L("查看鉴定"), leads: true, identifier: "outings.desk.all") { outings.openDesk(L("待鉴定"), reach: .outing, groups: review.rows.flatMap(\.groups) + review.notBirds) }
         }()
         let picking: StepAction? = originals == 0 ? nil
-            : StepAction(title: pick.looked == 0 ? L("开始选片") : pick.looked < pick.total ? L("继续选片") : L("查看留用"), leads: true, identifier: "outings.pick.all") { outings.startPicking() }
+            : StepAction(title: pick.looked == 0 ? L("开始选片") : pick.looked < pick.total ? L("继续选片") : pick.picked > 0 ? L("查看留用") : L("查看照片"), leads: true, identifier: "outings.pick.all") { outings.startPicking() }
         let workAction = works > 0
-            ? StepAction(title: L("查看成片"), leads: true, identifier: "outings.works.show") { Task { await model?.showPhotos((outings.review?.workIDs ?? []).union(outings.loneWorks.map(\.photoID)), title: L("本次出行的成片")) } }
+            ? StepAction(title: L("查看成片"), leads: true, identifier: "outings.works.show") { Task { await model?.showPhotos((outings.review?.workIDs ?? []).union(outings.loneWorks.map(\.photoID)), title: whose) } }
             : StepAction(title: L("添加成片"), identifier: "outings.works.import") { Task { await model?.chooseWorksToAdd() } }
-        let identifying = StepLine(title: L("物种鉴定"), text: L("鉴定 \(decided) / \(total)"), detail: speciesDetail(open: open.reduce(0) { $0 + $1.photos.count } + unnamed.count, total: total),
+        let identifying = StepLine(title: L("物种鉴定"), text: L("鉴定 \(decided) / \(total)"), brief: L("已鉴定"), detail: speciesDetail(open: open.reduce(0) { $0 + $1.photos.count }, total: total),
                                    complete: total > 0 && decided >= total, action: species)
-        let finished = StepLine(title: L("成片"), text: L("成片 \(works) 张"), detail: worksDetail(works), complete: works > 0, action: workAction)
-        if originals == 0 { return [identifying, finished] }
+        let finished = StepLine(title: L("成片"), text: L("成片 \(works) 张"), detail: worksDetail(works), complete: works > 0, optional: true, action: workAction)
+        let automatic = StepLine(title: L("自动处理"), text: processed ? L("自动处理", as: "done") : outings.measuringStars ? L("评星 \(through) / \(readable)") : L("自动处理 \(through) / \(readable)"),
+                                 detail: processingDetail, complete: processed, action: processing)
+        if originals == 0 { return processed || readable == 0 ? [identifying, finished] : [automatic, identifying, finished] }
         return [
-            StepLine(title: L("自动处理"), text: processed ? L("自动处理", as: "done") : rating.map { L("评星 \($0.done) / \($0.of)") } ?? L("自动处理 \(identified) / \(originals)"),
-                     detail: processingDetail, complete: processed, action: processing),
+            automatic,
             identifying,
-            StepLine(title: L("选片"), text: pick.total > 0 ? L("选片 \(pick.looked) / \(pick.total) 组") : L("选片"),
+            StepLine(title: L("选片"), text: pick.total > 0 ? L("选片 \(pick.looked) / \(pick.total) 组") : L("选片"), brief: L("已选片"),
                      detail: pick.total > 0 ? L("留用 \(pick.picked) 张 · 已查看 \(pick.looked) / \(pick.total) 组") : noPhotos,
-                     complete: pick.total > 0 && pick.looked >= pick.total, action: picking),
+                     complete: pick.total > 0 && pick.looked >= pick.total, optional: true, action: picking),
             finished,
         ]
     }
+    /// What the photos page says it shows of this outing alone: "2026年12月2日 · 上野恩賜公園".
+    private var whose: String { OutingText.when(outing, sharesDay: outings.sharesDay(outing)) + " · " + shortPlaceName(outing.placeName) }
     private var rescan: StepAction {
         StepAction(title: L("重新扫描"), hint: L("检查新增或删除的原片；已有的鉴定结果和星级不变"), disabled: outings.isWorking, identifier: "outings.process.rescan") { outings.rescan() }
     }
 
     /// The four steps in one strip on a card (2026-12-12, in place of four cards): a blue tick for each step done, the
-    /// step to do now in semibold with its button at the right end, and every step's action, the folder choice and where
-    /// the originals come from under "···". A step's longer line ("待鉴定 282 张 · 另 3 张非鸟") shows on hover.
+    /// step to do now in semibold with its button at the right end (in plain colours once only picking and finished photos
+    /// are left: the outing is done), and every step's action, the folder choice and where
+    /// the originals come from under "···". A step's longer line ("待鉴定 282 张") shows on hover.
     private var steps: some View {
         let lines = stepLines
         let current = lines.firstIndex { !$0.complete }
         return HStack(spacing: 12) {
-            // On a narrow page the steps already done keep only their tick, and on the narrowest those after the one to do now are
-            // left to "···": in English the strip was wider than the page and cut its right side off.
+            // On a narrow page the steps already done give up their numbers, then all but their tick, and on the narrowest those after the
+            // one to do now are left to "···": in English the strip was wider than the page and cut its right side off.
             ViewThatFits(in: .horizontal) {
-                stepLabels(lines, current: current, compact: false)
-                stepLabels(lines, current: current, compact: true)
-                stepLabels(lines, current: current, compact: true, later: false)
+                stepLabels(lines, current: current, done: .whole)
+                stepLabels(lines, current: current, done: .brief)
+                stepLabels(lines, current: current, done: .tick)
+                stepLabels(lines, current: current, done: .tick, later: false)
             }
             Spacer(minLength: 0)
             if let current, let action = lines[current].action {
-                Button(action.title, action: action.run).buttonStyle(AtlasTintedButtonStyle(role: action.waits ? .pending : .plain, symbol: action.leads ? "arrow.right" : nil)).fixedSize()
+                Button(action.title, action: action.run).buttonStyle(AtlasTintedButtonStyle(role: action.waits && !lines[current].optional ? .pending : .plain, symbol: action.leads ? "arrow.right" : nil)).fixedSize()
                     .disabled(action.disabled).atlasTooltip(action.hint).accessibilityIdentifier(action.identifier)
             }
             // Originals put in the folder later are looked for from here when there are none yet.
-            OutingStepsMenu(actions: (lines.compactMap(\.action) + (outings.photos.isEmpty && outings.originalsRoot != nil ? [rescan] : [])).map { OutingStepsMenuAction(title: $0.title, disabled: $0.disabled, run: $0.run) }, sources: sourceLines, chooseFolders: { Task { await outings.chooseFolders() } },
+            // 添加照片… takes finished photos too: beside it 添加成片 would only ask which is which.
+            OutingStepsMenu(actions: (lines.compactMap(\.action).filter { $0.identifier != "outings.works.import" } + (outings.photos.isEmpty && outings.originalsRoot != nil ? [rescan] : [])).map { OutingStepsMenuAction(title: $0.title, disabled: $0.disabled, run: $0.run) }, sources: sourceLines, addPhotos: addPhotos, chooseFolders: { Task { await outings.chooseFolders() } },
                             foldersDisabled: outings.isWorking, cameras: outings.clocks.cameras, model: model) { camera, shift in
                 Task { await outings.correctClocks([camera.id], by: shift, undoManager: undoManager) }
             }
@@ -768,18 +803,20 @@ private struct OutingDetail: View, @MainActor Equatable {
         .background(AtlasStyle.Palette.card, in: .rect(cornerRadius: AtlasStyle.Radius.card))
         .accessibilityElement(children: .contain).accessibilityIdentifier("outings.steps")
     }
-    private func stepLabels(_ lines: [StepLine], current: Int?, compact: Bool, later: Bool = true) -> some View {
-        HStack(spacing: compact ? 14 : 22) {
-            ForEach(Array(lines.enumerated()).filter { later || $0.element.complete || $0.offset == current }, id: \.offset) { index, line in
+    private enum DoneStep { case whole, brief, tick }
+    private func stepLabels(_ lines: [StepLine], current: Int?, done: DoneStep, later: Bool = true) -> some View {
+        HStack(spacing: done == .whole ? 22 : done == .brief ? 18 : 14) {
+            // A tick without its words after the step to do now would read as that step's own.
+            ForEach(Array(lines.enumerated()).filter { ($0.element.complete ? done != .tick || $0.offset < current ?? lines.count : later) || $0.offset == current }, id: \.offset) { index, line in
                 HStack(spacing: 5) {
                     if line.complete { AtlasIcon(symbol: "checkmark.circle", size: 15).foregroundStyle(AtlasStyle.Palette.blue) }
-                    if !(compact && line.complete) {
-                        Text(line.text).font(AtlasStyle.Scale.body.weight(index == current ? .semibold : .regular))
+                    if !(done == .tick && line.complete) {
+                        Text(done == .brief && line.complete ? line.brief ?? line.text : line.text).font(AtlasStyle.Scale.body.weight(index == current && !line.optional ? .semibold : .regular))
                             .foregroundStyle(AtlasStyle.Palette.ink).monospacedDigit().lineLimit(1)
                     }
                 }
                 .fixedSize().contentShape(.rect)
-                .atlasTooltip(compact && line.complete ? line.title + L("：") + line.detail : line.detail)
+                .atlasTooltip(done != .whole && line.complete ? line.title + L("：") + line.detail : line.detail)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(line.title + L("，") + line.text + L("，") + line.detail + (line.complete ? L("，已完成") : ""))
             }
@@ -792,10 +829,10 @@ private struct OutingDetail: View, @MainActor Equatable {
         if let region = outings.region { lines.append(L("候选按 eBird \(OutingRegions.name(code: region.code))名录排序（\(region.local.count) 种）")) }
         return lines
     }
-    /// The originals' own block shows only when there is something to see or do there: no originals yet, folders chosen
-    /// for this outing, or a message (model, region list, photos it cannot place).
+    /// The originals' own block shows only when there is something to see or do there: folders chosen for this outing, or a
+    /// message (model, region list, photos it cannot place).
     private var originalsNeedShowing: Bool {
-        outings.hasNoPhotos && !outings.missing.contains(where: \.holdsOriginals) || !outings.outingFolders.isEmpty || outings.modelMessage != nil && !outings.photos.isEmpty || outings.regionMessage != nil
+        !outings.outingFolders.isEmpty || outings.modelMessage != nil && !outings.photos.isEmpty || outings.regionMessage != nil
             || nearbyUnplaced > 0 || byHand > 0
     }
     /// What a step says when the outing has no originals to work on.
@@ -821,7 +858,7 @@ private struct OutingDetail: View, @MainActor Equatable {
     }
     /// What automatic processing is doing, or what it left.
     private var processingDetail: String {
-        if outings.photos.isEmpty { return noPhotos }
+        if outings.photos.isEmpty, outings.openWorks.isEmpty { return noPhotos }
         // The numbers are the card's own; reading the originals takes seconds and needs no button.
         if let work = outings.work { return outings.isProcessing ? work.title.replacingOccurrences(of: "…", with: "") : work.title }
         if outings.modelMessage != nil { return L("尚未安装识鸟模型") }
@@ -832,12 +869,7 @@ private struct OutingDetail: View, @MainActor Equatable {
     }
     private func speciesDetail(open: Int, total: Int) -> String {
         if total == 0 { return noPhotos }
-        // Bursts the model took for another animal wait for no one, but are not confirmed either: said, so the counts add up.
-        let others = outings.review?.notBirds.filter { $0.decision == nil }.reduce(0) { $0 + $1.photos.count } ?? 0
-        let note = others > 0 ? L(" · 另 \(others) 张非鸟") : ""
-        if open > 0 { return L("待鉴定 \(open) 张") + note }
-        let species = outings.review?.rows.filter(\.isConfirmed).count ?? 0
-        return L("已确认 \(species) 种") + note
+        return open > 0 ? L("待鉴定 \(open) 张") : L("已确认 \(outings.review?.confirmedSpeciesCount ?? 0) 种")
     }
     private func worksDetail(_ works: Int) -> String {
         guard works > 0 else { return L("存入成片文件夹的成片将自动归入") }
@@ -857,8 +889,8 @@ private struct OutingDetail: View, @MainActor Equatable {
             Button { outings.reveal(folder) } label: {
                 HStack(spacing: 5) {
                     AtlasIcon(symbol: "folder", size: 12)
-                    Text((folder.path as NSString).lastPathComponent).lineLimit(1)
-                    Text(folder.onlyOutingDate ? L("· 仅当天") : L("· 全部")).foregroundStyle(AtlasStyle.Palette.soft)
+                    Text.run([Text((folder.path as NSString).lastPathComponent), Text(folder.onlyOutingDate ? L("仅当天") : L("全部")).foregroundStyle(AtlasStyle.Palette.soft)], separator: " · ")
+                        .lineLimit(1).truncationMode(.middle)
                 }.contentShape(.rect)
             }.buttonStyle(.plain).help(folder.path + L("（点按在 Finder 中显示）"))
             AtlasCloseButton(title: L("移除 \((folder.path as NSString).lastPathComponent)"), size: 18) { outings.removeFolder(folder) }.disabled(outings.isWorking)
@@ -871,7 +903,7 @@ private struct OutingDetail: View, @MainActor Equatable {
     }
     private var chooseFoldersButton: some View {
         Button(L("指定文件夹…")) { Task { await outings.chooseFolders() } }.buttonStyle(AtlasTintedButtonStyle(symbol: "folder.badge.plus"))
-            .disabled(outings.isWorking).atlasTooltip(L("照片存放在其他位置，或日期、位置无法匹配时使用；指定后仅读取这些文件夹")).accessibilityIdentifier("outings.folder.choose")
+            .disabled(outings.isWorking).atlasTooltip(Self.foldersHint).accessibilityIdentifier("outings.folder.choose")
     }
     /// In place of the steps while the outing's photos are read, as tall as they are, so nothing below moves when they come.
     private var readingLine: some View {
@@ -880,26 +912,51 @@ private struct OutingDetail: View, @MainActor Equatable {
             .padding(.horizontal, 14).padding(.vertical, 10)
             .background(AtlasStyle.Palette.card, in: .rect(cornerRadius: AtlasStyle.Radius.card))
     }
+    /// An outing without a photo, whatever its checklist: one strip where the steps come once there are some, as tall as they are, with
+    /// the one thing to do there. Looking again and the outing's own folders are in "···", as on theirs.
+    private var photoless: some View {
+        let noFolder = outings.originalsRoot == nil && outings.outingFolders.isEmpty, stopped = outings.readingStopped, again = rescan
+        let reads = outings.readingDetail || outings.work != nil
+        // The folder is read for the first time: nobody knows yet whether there are photos of it.
+        let unknown = reads && !noFolder && outings.originalCounts.isEmpty
+        let says: String = stopped ? L("原片读取未完成") : reads ? readingText : noFolder ? L("尚未设置原片文件夹") : L("本次出行尚无照片")
+        let looks: [OutingStepsMenuAction] = stopped || noFolder ? [] : [OutingStepsMenuAction(title: again.title, disabled: again.disabled, run: again.run)]
+        let adds: (() -> Void)? = stopped || unknown ? { addPhotos() } : nil
+        return HStack(spacing: 8) {
+            Text(says)
+                .font(AtlasStyle.Scale.body).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft).lineLimit(1)
+            Spacer(minLength: 8)
+            if stopped {
+                Button(L("继续读取")) { outings.rescan() }.buttonStyle(AtlasTintedButtonStyle()).fixedSize().disabled(outings.isWorking).accessibilityIdentifier("outings.originals.rescan")
+            } else if !unknown {
+                if noFolder { Button(L("打开设置")) { openSettings(.people) }.buttonStyle(AtlasTintedButtonStyle(symbol: "arrow.right")).fixedSize() }
+                Button(L("添加照片")) { addPhotos() }.buttonStyle(AtlasTintedButtonStyle(role: .main)).fixedSize().disabled(model?.isBusy == true).accessibilityIdentifier("outings.photos.add")
+            }
+            OutingStepsMenu(actions: looks, sources: [Self.foldersHint], addPhotos: adds, chooseFolders: { Task { await outings.chooseFolders() } }, foldersDisabled: outings.isWorking, cameras: [], model: model) { _, _ in }
+        }
+        .frame(minHeight: 28)
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .background(AtlasStyle.Palette.card, in: .rect(cornerRadius: AtlasStyle.Radius.card))
+        .accessibilityElement(children: .contain).accessibilityIdentifier("outings.photoless")
+    }
+    private static var foldersHint: String { L("照片存放在其他位置，或日期、位置无法匹配时使用；指定后仅读取这些文件夹") }
+    private func addPhotos() { Task { await model?.choosePhotosToAdd() } }
     /// Where this outing's originals come from, in one line: automatic placement from the originals folder, or the
     /// folders chosen for it. Paths stay out of sight until hovered; the originals folder itself is set in Settings.
     private var originals: some View {
         VStack(alignment: .leading, spacing: 8) {
-            // Finished photos alone are enough: that there are no originals is only said where there is nothing at all.
-            if outings.hasNoPhotos || !outings.photos.isEmpty || !outings.outingFolders.isEmpty { HStack(spacing: 8) {
-                if outings.originalsRoot == nil, outings.outingFolders.isEmpty {
-                    Text(L("尚未设置原片文件夹，也可仅为本次出行指定文件夹。")).foregroundStyle(AtlasStyle.Palette.soft)
-                    Spacer(minLength: 8)
-                    Button(L("打开设置")) { openSettings(.people) }.buttonStyle(AtlasTintedButtonStyle(symbol: "arrow.right"))
-                } else if outings.photos.isEmpty {
-                    // Nothing yet: one line says so, and the button beside it is what can be done.
+            // Without a photo the strip above says so.
+            if !outings.photos.isEmpty || !outings.outingFolders.isEmpty && !outings.hasNoPhotos { HStack(spacing: 8) {
+                if outings.photos.isEmpty {
+                    // Only finished photos, and none in the folders chosen for the outing.
                     Text(outings.readingStopped ? L("原片读取未完成") : outings.readingDetail || outings.work != nil ? readingText : L("本次出行尚无原片")).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft)
                     Spacer(minLength: 8)
                     Button(outings.readingStopped ? L("继续读取") : L("重新扫描")) { outings.rescan() }.buttonStyle(AtlasTintedButtonStyle(symbol: outings.readingStopped ? nil : "arrow.clockwise"))
                         .disabled(outings.isWorking).atlasTooltip(L("检查新增或删除的原片；已有的鉴定结果和星级不变")).accessibilityIdentifier("outings.originals.rescan")
                 } else {
                     Text(L("原片")).foregroundStyle(AtlasStyle.Palette.soft)
-                    Text(verbatim: L("\(outings.photos.count) 张")).font(AtlasStyle.Scale.supporting.weight(.semibold)).monospacedDigit()
-                    Text(outings.outingFolders.isEmpty ? "· " + L("自动归入") : "· " + L("来自指定文件夹")).foregroundStyle(AtlasStyle.Palette.soft)
+                    Text.run([Text(verbatim: L("\(outings.photos.count) 张")).font(AtlasStyle.Scale.supporting.weight(.semibold)).monospacedDigit().foregroundStyle(AtlasStyle.Palette.ink),
+                              Text(outings.outingFolders.isEmpty ? L("自动归入") : L("来自指定文件夹"))], separator: " · ").foregroundStyle(AtlasStyle.Palette.soft)
                         .help(outings.outingFolders.isEmpty ? (outings.originalsRoot?.path ?? "") : "")
                     Spacer(minLength: 8)
                 }
@@ -935,15 +992,7 @@ private struct OutingDetail: View, @MainActor Equatable {
     // MARK: Star filter
 
     private func keep(_ rows: [OutingSpeciesRow]) -> [OutingSpeciesRow] {
-        let kept = outings.filtering ? rows.filter { !outings.filtered($0.groups).isEmpty } : rows
-        // A search for birds brings the species it found to the front, in their usual order otherwise.
-        guard !outings.searchWords.isEmpty else { return kept }
-        return kept.filter(searched) + kept.filter { !searched($0) }
-    }
-    /// Whether the toolbar's search names this species.
-    private func searched(_ row: OutingSpeciesRow) -> Bool {
-        guard let species = row.species else { return false }
-        return outings.searchNames(species)
+        outings.filtering ? rows.filter { !outings.filtered($0.groups).isEmpty } : rows
     }
 
     /// -1 is "picked only"; 0 shows everything; 1–5 a minimum number of stars.
@@ -973,25 +1022,41 @@ private struct OutingDetail: View, @MainActor Equatable {
         }
     }
 
+    /// The birds the toolbar's search names, first under the steps: cards for those with photos, then the checklist's lines for the others.
+    private func matches(_ cards: [OutingSpeciesRow], _ lines: [OutingSpeciesRow], filter: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                sectionTitle(L("匹配的物种"), OutingText.listed(cards + lines))
+                if filter { Spacer(minLength: 8); starFilter }
+            }
+            if !cards.isEmpty { cardRows(cards.prefix(max(0, builtCards))) }
+            if !lines.isEmpty { listRows(lines).padding(.top, cards.isEmpty ? -2 : 8) }
+        }
+        .accessibilityElement(children: .contain).accessibilityIdentifier("outings.matches")
+    }
+
     private func section(_ title: String, _ subtitle: String, _ all: [OutingSpeciesRow], filter: Bool = false, built: Int) -> some View {
-        // As many 160 pt cards as fit, two to five; an opened species shows its bursts across the full width under its row.
-        let rows = Array(all.prefix(max(0, built)))
-        let chunks = stride(from: 0, to: rows.count, by: columns).map { Array(rows[$0..<min($0 + columns, rows.count)]) }
-        return VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 sectionTitle(title, subtitle)
                 if filter { Spacer(minLength: 8); starFilter }
             }
-            // The rows' distance is part of each row and drawer: a closed drawer leaves none.
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(chunks, id: \.first!.id) { chunk in
-                    HStack(alignment: .top, spacing: AtlasStyle.cardGap) {
-                        ForEach(chunk) { row in if row.hasOnlyWorks { workCard(row) } else { speciesCard(row) } }
-                        ForEach(0..<(columns - chunk.count), id: \.self) { _ in Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
-                    }
-                    .padding(.top, chunk.first?.id == rows.first?.id ? 0 : 24)
-                    ForEach(chunk) { row in AtlasDrawer(open: expanded.contains(row.id), gap: 24) { opened(confirming?.id == row.id ? confirming ?? row : row) } }
+            cardRows(all.prefix(max(0, built)))
+        }
+    }
+    /// As many 160 pt cards as fit, two to five; an opened species shows its bursts across the full width under its row.
+    private func cardRows(_ all: ArraySlice<OutingSpeciesRow>) -> some View {
+        let rows = Array(all)
+        let chunks = stride(from: 0, to: rows.count, by: columns).map { Array(rows[$0..<min($0 + columns, rows.count)]) }
+        // The rows' distance is part of each row and drawer: a closed drawer leaves none.
+        return VStack(alignment: .leading, spacing: 0) {
+            ForEach(chunks, id: \.first!.id) { chunk in
+                HStack(alignment: .top, spacing: AtlasStyle.cardGap) {
+                    ForEach(chunk) { row in if row.hasOnlyWorks { workCard(row) } else { speciesCard(row) } }
+                    ForEach(0..<(columns - chunk.count), id: \.self) { _ in Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
                 }
+                .padding(.top, chunk.first?.id == rows.first?.id ? 0 : 24)
+                ForEach(chunk) { row in AtlasDrawer(open: expanded.contains(row.id), gap: 24) { opened(confirming?.id == row.id ? confirming ?? row : row) } }
             }
         }
     }
@@ -1048,13 +1113,7 @@ private struct OutingDetail: View, @MainActor Equatable {
     /// or the circled check the burst thumbnails use for a confirmed burst, ends the second, where the scientific name gives way.
     private func cardWords(_ row: OutingSpeciesRow, _ names: (primary: String, scientific: String), confirmed: (long: String, short: String)?) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                CardName(name: AtlasTypesetting.text(names.primary).font(AtlasStyle.Scale.cardTitle), full: names.primary)
-                if searched(row) {
-                    Text(L("搜索")).font(AtlasStyle.Scale.label.weight(.semibold)).foregroundStyle(AtlasStyle.Palette.blue)
-                        .padding(.horizontal, 5).padding(.vertical, 1).background(AtlasStyle.Palette.blue.opacity(0.16), in: .capsule).fixedSize()
-                }
-            }
+            CardName(name: AtlasTypesetting.text(names.primary).font(AtlasStyle.Scale.cardTitle), full: names.primary)
             // On a narrow card "已确认" goes first, the numbers stay.
             ViewThatFits(in: .horizontal) {
                 cardStatus(row, names, confirmed: confirmed?.long, whole: true)
@@ -1069,7 +1128,7 @@ private struct OutingDetail: View, @MainActor Equatable {
             Group { if let confirmed { Text(confirmed).fixedSize() } else { AtlasIcon(symbol: "checkmark.circle", size: 15).alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 } } }
                 .font(AtlasStyle.Scale.supporting.weight(.semibold)).monospacedDigit()
                 .foregroundStyle(confirmed == nil ? AtlasStyle.Palette.blue : AtlasStyle.Palette.soft)
-                .accessibilityLabel(row.hasOnlyWorks ? L("已确认") : L("已确认 \(row.decidedCount) 张，共 \(row.photoCount) 张"))
+                .accessibilityLabel(row.hasOnlyWorks ? L("已确认") : L("已确认 \(row.namedCount) 张，共 \(row.pictureCount) 张"))
         }
         // As tall with the check as with words, or the lines of neighbouring cards stood 3 points apart.
         .frame(height: 16)
@@ -1078,7 +1137,9 @@ private struct OutingDetail: View, @MainActor Equatable {
     /// The desk's own switch moves between confirming and picking over the same bursts.
     private func openCard(_ row: OutingSpeciesRow, _ title: String, _ groups: [OriginalGroup]) {
         let open = groups.contains { $0.decision == nil }
-        outings.openDesk(title, namesSpecies: true, groups: groups, at: open ? firstOpen(groups) : 0, mode: open ? .identify : .pick)
+        // Finished photos are not picked from: with nothing else here, what they were named is looked at.
+        let picks = open ? [] : groups.filter { !$0.isWork }
+        outings.openDesk(title, namesSpecies: true, groups: picks.isEmpty ? groups : picks, at: open ? firstOpen(groups) : 0, mode: picks.isEmpty ? .identify : .pick)
     }
     static func columns(for width: CGFloat) -> Int { min(5, max(2, Int((width + AtlasStyle.cardGap) / (160 + AtlasStyle.cardGap)))) }
     /// Burst thumbnails: two per species column, with the same gap, so their edges meet the cards' edges.
@@ -1091,7 +1152,7 @@ private struct OutingDetail: View, @MainActor Equatable {
         let names = name(row), groups = outings.filtered(row.groups)
         let openPhotos = row.openGroups.reduce(0) { $0 + $1.photos.count }, shownPhotos = groups.reduce(0) { $0 + $1.photos.count }
         let rare = row.status == .photoOnly && row.groups.contains(where: { ($0.suggestion?.regionWeight ?? 1) < 1 })
-        let fraction = row.photoCount > 0 ? Double(row.decidedCount) / Double(row.photoCount) : 0
+        let fraction = row.pictureCount > 0 ? Double(row.namedCount) / Double(row.pictureCount) : 0
         return VStack(alignment: .leading, spacing: 8) {
             Button { openCard(row, names.primary, groups) } label: {
                 Group {
@@ -1106,7 +1167,6 @@ private struct OutingDetail: View, @MainActor Equatable {
                 .aspectRatio(1, contentMode: .fit)
                 // A species the search found: a blue edge, as a selected photo has.
                 .overlay {
-                    if searched(row) { RoundedRectangle(cornerRadius: AtlasStyle.Radius.card).strokeBorder(AtlasStyle.Palette.blue, lineWidth: 2.5).allowsHitTesting(false) }
                 }
                 // Confirmation progress sits on the photo's bottom edge, like a video's; once every photo is confirmed
                 // it is simply gone, and the text below never has to keep an empty line for it.
@@ -1121,14 +1181,14 @@ private struct OutingDetail: View, @MainActor Equatable {
                 .clipShape(.rect(cornerRadius: AtlasStyle.Radius.card))
                 .contentShape(.rect(cornerRadius: AtlasStyle.Radius.card))
                 // No stars here: the best of them all is seldom the photo shown, and on every other photo they are its own.
-                .overlay(alignment: .bottomLeading) { AtlasPhotoTag { AtlasPhotoCount(count: row.photoCount, shown: outings.filtering ? shownPhotos : nil) }.padding(.bottom, fraction < 1 ? 4 : 0) }
+                .overlay(alignment: .bottomLeading) { AtlasPhotoTag { AtlasPhotoCount(count: row.pictureCount, shown: outings.filtering ? shownPhotos : nil) }.padding(.bottom, fraction < 1 ? 4 : 0) }
             }
             // A floating tooltip under the photo would sit on the name and the bursts button; say it inside the photo instead.
             .buttonStyle(AtlasPhotoButtonStyle(kind: .open))
             .coverButton(opens: (openPhotos > 0 ? L("鉴定") : L("选片"), openPhotos > 0 ? L("打开鉴定台") : L("打开选片台"), { openCard(row, names.primary, groups) })) { chooseCover(row, title: names.primary) }
             // Name and confirmed count; the same progress bar as the step cards (amber until every photo is confirmed);
             // the checklist count and the one action at the bottom.
-            cardWords(row, names, confirmed: OutingText.confirmed(row.decidedCount, of: row.photoCount).map { ($0, OutingText.confirmed(row.decidedCount, of: row.photoCount, short: true) ?? $0) })
+            cardWords(row, names, confirmed: OutingText.confirmed(row.namedCount, of: row.pictureCount).map { ($0, OutingText.confirmed(row.namedCount, of: row.pictureCount, short: true) ?? $0) })
             // The checklist's count and the one button. The works' count and the best stars were dropped (2026-12-12): the
             // stars are on the photo already, the works in the steps' strip, and with them the button was squeezed to "1…".
             HStack(spacing: 6) {
@@ -1137,7 +1197,7 @@ private struct OutingDetail: View, @MainActor Equatable {
                 Spacer(minLength: 4)
                 // Every burst of the species, and confirming them all at once, open under the row. Never squeezed: the
                 // words on its left give way first.
-                Button(L("\(groups.count) 组")) { toggle(row.id) }
+                Button(L("\(groups.count + named(row).count) 组")) { toggle(row.id) }
                     .buttonStyle(AtlasTintedButtonStyle(symbol: expanded.contains(row.id) ? "chevron.up" : "chevron.down")).fixedSize()
                     .accessibilityLabel(expanded.contains(row.id) ? L("收起全部连拍") : L("展开全部连拍")).accessibilityIdentifier("outings.species." + row.id)
             }
@@ -1146,7 +1206,7 @@ private struct OutingDetail: View, @MainActor Equatable {
         .frame(maxWidth: .infinity, alignment: .leading)
         .contextMenu {
             Button(L("鉴定")) { outings.openDesk(names.primary, namesSpecies: true, groups: groups, at: firstOpen(groups)) }
-            Button(L("选片")) { outings.openDesk(names.primary, namesSpecies: true, groups: groups, mode: .pick) }.accessibilityIdentifier("outings.pick." + row.id)
+            if !row.originalGroups.isEmpty { Button(L("选片")) { outings.openDesk(names.primary, namesSpecies: true, groups: groups.filter { !$0.isWork }, mode: .pick) }.accessibilityIdentifier("outings.pick." + row.id) }
             Button(L("封面和裁切…")) { chooseCover(row, title: names.primary) }
             if !row.openGroups.isEmpty, let choice = choice(row) {
                 let photos = row.openGroups.flatMap(\.photos)
@@ -1158,7 +1218,7 @@ private struct OutingDetail: View, @MainActor Equatable {
             if let cover = groups.first?.cover { Button(L("在 Finder 中显示")) { outings.reveal(cover) } }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(L("\(names.primary)，清单 \(row.species?.countText ?? L("没有"))，照片 \(row.photoCount) 张"))
+        .accessibilityLabel(L("\(names.primary)，清单 \(row.species?.countText ?? L("没有"))，照片 \(row.pictureCount) 张"))
     }
 
     /// When a species was noted, where an outing shows several checklists: "08:46", "08:51、09:31", or the first of more.
@@ -1180,7 +1240,7 @@ private struct OutingDetail: View, @MainActor Equatable {
     private func chosenCover(_ row: OutingSpeciesRow) -> OutingsModel.Cover? {
         guard let chosen = outings.covers[OutingsModel.coverSlot(row)] else { return nil }
         switch chosen {
-        case .work(let id, _): return row.workIDs.contains(id) || row.loneWorkIDs.contains(id) ? chosen : nil
+        case .work(let id, _): return row.workIDs.contains(id) || row.loneWorkIDs.contains(id) || row.groups.contains { $0.photos.contains { $0.workID == id } } ? chosen : nil
         case .original(let photo, _): return row.groups.contains { $0.photos.contains { $0.id == photo.id } } ? chosen : nil
         }
     }
@@ -1194,8 +1254,8 @@ private struct OutingDetail: View, @MainActor Equatable {
         }
     }
     private func chooseCover(_ row: OutingSpeciesRow, title: String) {
-        openCover(L("\(title)的封面"), slot: OutingsModel.coverSlot(row), shown: chosenCover(row), works: row.workIDs + row.loneWorkIDs, originals: row.groups.flatMap(\.photos),
-                  automatic: (row.workIDs.first ?? (row.groups.isEmpty ? row.loneWorkIDs.first : nil)).map { .work($0) } ?? row.groups.first.map { .original(OriginalNoteKey($0.cover).text) })
+        openCover(L("\(title)的封面"), slot: OutingsModel.coverSlot(row), shown: chosenCover(row), works: row.workIDs + row.loneWorkIDs + row.groups.flatMap(\.photos).compactMap(\.workID), originals: row.originalGroups.flatMap(\.photos),
+                  automatic: (row.workIDs.first ?? (row.groups.isEmpty ? row.loneWorkIDs.first : nil)).map { .work($0) } ?? row.groups.first.map { group in group.cover.workID.map { .work($0) } ?? .original(OriginalNoteKey(group.cover).text) })
     }
     private func openCover(_ title: String, slot: String, shown: OutingsModel.Cover?, shape: CGFloat = 1, works: [UUID], originals: [OriginalPhoto], automatic: CoverChoice.Picture?) {
         let outing = outing, outings = outings
@@ -1207,7 +1267,7 @@ private struct OutingDetail: View, @MainActor Equatable {
             let size = CGSize(width: reading.imageSize.width, height: reading.imageSize.height)
             if shape > 1.5 { return await outings.bannerSubject(photo).map { CoverCrop(PhotoSubjectCache.crop($0, size: size, aspect: shape, focus: .banner), in: size).rect } }
             return await outings.cardRegion(photo, area: reading.region).map { CoverCrop(CoverCrop($0.intersection(CGRect(origin: .zero, size: size)), in: size).cut(size, aspect: 1), in: size).rect }
-        }) { await outings.setCover($0, slot: slot, of: outing) }
+        }) { choice, _ in await outings.setCover(choice, slot: slot, of: outing) }
     }
     /// A species only finished photos show, on the same card: its count says 成片, and a click looks at them large. There is
     /// nothing to confirm or to pick.
@@ -1220,7 +1280,6 @@ private struct OutingDetail: View, @MainActor Equatable {
                         if let chosen = chosenCover(row) { cover(chosen) }
                         else if let first = row.loneWorkIDs.first { StoredPhotoImage(photoID: first, fill: true, targetPixelSize: 1024, focus: .card).allowsHitTesting(false) }
                     }
-                    .overlay { if searched(row) { RoundedRectangle(cornerRadius: AtlasStyle.Radius.card).strokeBorder(AtlasStyle.Palette.blue, lineWidth: 2.5).allowsHitTesting(false) } }
                     .clipShape(.rect(cornerRadius: AtlasStyle.Radius.card)).contentShape(.rect(cornerRadius: AtlasStyle.Radius.card))
                     .overlay(alignment: .bottomLeading) { AtlasPhotoTag { AtlasPhotoCount(count: row.loneWorkIDs.count) } }
             }
@@ -1239,7 +1298,7 @@ private struct OutingDetail: View, @MainActor Equatable {
         .contextMenu {
             Button(L("查看大图"), action: view)
             Button(L("封面和裁切…")) { chooseCover(row, title: names.primary) }
-            Button(L("在照片中查看")) { Task { await model?.showPhotos(Set(row.loneWorkIDs), title: names.primary) } }
+            Button(L("在照片中查看")) { Task { await model?.showPhotos(Set(row.loneWorkIDs), title: names.primary + " · " + whose) } }
             if let first = row.loneWorkIDs.first { Button(L("在 Finder 中显示")) { Task { await model?.revealPhoto(first) } } }
         }
         .accessibilityElement(children: .contain)
@@ -1249,7 +1308,7 @@ private struct OutingDetail: View, @MainActor Equatable {
     private func view(_ row: OutingSpeciesRow) {
         guard let first = row.loneWorkIDs.first else { return }
         let ordered = (outings.review?.rows ?? []).flatMap(\.loneWorkIDs)
-        Task { await model?.viewPhotos(ordered + (outings.review?.unnamedWorkIDs ?? []), at: first) }
+        Task { await model?.viewPhotos(ordered, at: first) }
     }
 
     /// The opened species: actions on its bursts and every burst as a thumbnail.
@@ -1258,7 +1317,7 @@ private struct OutingDetail: View, @MainActor Equatable {
         return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
                 AtlasTypesetting.text(names.primary).font(AtlasStyle.Scale.cardTitle)
-                Text(L("\(outings.filtered(row.groups).count) 组 · \(row.photoCount) 张")).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).monospacedDigit()
+                Text(L("\(outings.filtered(row.groups).count + named(row).count) 组 · \(row.pictureCount) 张")).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).monospacedDigit()
                 if !row.openGroups.isEmpty, let choice = choice(row) {
                     let photos = row.openGroups.flatMap(\.photos)
                     Button(L("全部确认为\(names.primary)（\(photos.count) 张）")) { confirmAll(row, choice, title: names.primary) }
@@ -1271,15 +1330,19 @@ private struct OutingDetail: View, @MainActor Equatable {
                 // No close button: the card's own "N 组" pill folds the row, and a second way only repeated it.
                 Spacer(minLength: 0)
             }.font(AtlasStyle.Scale.body)
-            groupGrid(outings.filtered(row.groups), title: names.primary, namesSpecies: true, checked: closing)
+            groupGrid(outings.filtered(row.groups), title: names.primary, namesSpecies: true, checked: closing, works: named(row))
         }
         .padding(.top, 4).padding(.bottom, 8)
         .overlay(alignment: .bottom) { Rectangle().fill(AtlasStyle.Palette.ink.opacity(0.08)).frame(height: 1) }
     }
 
+    /// The species' finished photos without an original that have their name: among its bursts each by itself. The star filter is about originals.
+    private func named(_ row: OutingSpeciesRow) -> [OutingWork] {
+        outings.filtering || row.loneWorkIDs.isEmpty ? [] : outings.loneWorks.filter { row.loneWorkIDs.contains($0.photoID) }
+    }
     /// Bursts as captioned thumbnails; `part` shows only those, but a click still opens the desk on all of them. `checked`:
     /// just confirmed, all of them.
-    private func groupGrid(_ groups: [OriginalGroup], title: String, namesSpecies: Bool = false, part: Range<Int>? = nil, checked: Bool = false) -> some View {
+    private func groupGrid(_ groups: [OriginalGroup], title: String, namesSpecies: Bool = false, part: Range<Int>? = nil, checked: Bool = false, works: [OutingWork] = []) -> some View {
         LazyVGrid(columns: thumbnailColumns, alignment: .leading, spacing: 20) {
             ForEach(Array(groups.enumerated())[(part ?? 0..<groups.count).clamped(to: 0..<groups.count)], id: \.element.id) { index, group in
                 VStack(alignment: .leading, spacing: 6) {
@@ -1307,13 +1370,29 @@ private struct OutingDetail: View, @MainActor Equatable {
                 }
                 .contextMenu { Button(L("在 Finder 中显示")) { outings.reveal(group.cover) } }
             }
+            ForEach(works) { work in
+                VStack(alignment: .leading, spacing: 6) {
+                    Button { Task { await model?.viewPhotos(works.map(\.photoID), at: work.photoID) } } label: {
+                        Color.clear.aspectRatio(1, contentMode: .fit)
+                            .overlay { StoredPhotoImage(photoID: work.photoID, fill: true, targetPixelSize: 300, focus: .card).allowsHitTesting(false) }
+                            .clipShape(.rect(cornerRadius: AtlasStyle.Radius.thumbnail)).contentShape(.rect).atlasPhotoHover()
+                            .overlay(alignment: .bottomLeading) { AtlasPhotoTag(on: AtlasStyle.Radius.thumbnail) { AtlasIcon(symbol: "checkmark.circle", size: 12) } }
+                    }.buttonStyle(AtlasPhotoButtonStyle(kind: .open)).accessibilityLabel(L("查看大图"))
+                    Text(work.stem).font(AtlasStyle.Scale.supporting).lineLimit(1)
+                }
+                .contextMenu { Button(L("在 Finder 中显示")) { Task { await model?.revealPhoto(work.photoID) } } }
+            }
         }
     }
 
     /// Confirmed in photos, absent from eBird. The person adds it there; this page never edits a checklist.
     private func missing(_ rows: [OutingSpeciesRow]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionTitle(L("可在 eBird 补记"), L("照片已确认，清单未记录 · \(rows.count) 种"))
+            HStack(spacing: 4) {
+                sectionTitle(L("可在 eBird 补记"), L("照片已确认，清单未记录 · \(rows.count) 种"))
+                Spacer(minLength: 8)
+                if let gap = outings.gaps.item(outing.id) { GapMenu { Task { await outings.dismissGaps(gap.keys, undoManager: undoManager) } } }
+            }
             ForEach(rows) { row in
                 HStack(spacing: 12) {
                     if let group = row.groups.first {
@@ -1332,7 +1411,7 @@ private struct OutingDetail: View, @MainActor Equatable {
                     ForEach(outing.checklists.prefix(1)) { list in
                         if let url = URL(string: "https://ebird.org/checklist/" + list.submissionID) {
                             Button(L("打开 eBird（\(list.submissionID)）")) { NSWorkspace.shared.open(url) }
-                                .buttonStyle(AtlasTintedButtonStyle(role: .pending, symbol: "arrow.up.right"))
+                                .buttonStyle(AtlasTintedButtonStyle(symbol: "arrow.up.right"))
                         }
                     }
                 }
@@ -1344,27 +1423,29 @@ private struct OutingDetail: View, @MainActor Equatable {
     }
 
     private func unphotographed(_ rows: [OutingSpeciesRow], identified: Bool) -> some View {
-        // As eBird's checklist pages count: the species, then the other names ("Anas sp.", a hybrid) apart.
-        let others = rows.filter { $0.species?.uncountedAs != nil }.count
-        return VStack(alignment: .leading, spacing: 10) {
-            sectionTitle(identified ? L("未拍物种") : L("清单物种"), L("\(rows.count - others) 种") + (others > 0 ? L(" · 另有 \(others) 项不计入种数") : ""))
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 210), spacing: 24)], alignment: .leading, spacing: 0) {
-                ForEach(rows) { row in
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        AtlasTypesetting.text(name(row).primary).font(AtlasStyle.Scale.body).lineLimit(1).layoutPriority(1)
-                        if let line = subline(row) { line.font(AtlasStyle.Scale.supporting).lineLimit(1) }
-                        Spacer(minLength: 6)
-                        Text((listTimes(row).map { $0 + " · " } ?? "") + (row.species?.countText ?? "")).font(AtlasStyle.Scale.supporting).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft).fixedSize()
-                    }
-                    .padding(.vertical, 10)
-                    .overlay(alignment: .top) { Rectangle().fill(AtlasStyle.Palette.ink.opacity(0.06)).frame(height: 1) }
-                }
-            }
-            // Hairlines stand between rows only: the first row's falls outside and is cut.
-            .padding(.top, -1).clipped()
-            .padding(.horizontal, 14).padding(.vertical, 6)
-            .background(AtlasStyle.Palette.card, in: .rect(cornerRadius: AtlasStyle.Radius.card))
+        VStack(alignment: .leading, spacing: 10) {
+            sectionTitle(identified ? L("未拍物种") : L("清单物种"), OutingText.listed(rows))
+            listRows(rows)
         }
+    }
+    private func listRows(_ rows: [OutingSpeciesRow]) -> some View {
+        // One or two take the room there is, and their scientific names stay whole.
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: rows.count > 2 ? 210 : 320), spacing: 24)], alignment: .leading, spacing: 0) {
+            ForEach(rows) { row in
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    AtlasTypesetting.text(name(row).primary).font(AtlasStyle.Scale.body).lineLimit(1).layoutPriority(1)
+                    if let line = subline(row) { line.font(AtlasStyle.Scale.supporting).lineLimit(1) }
+                    Spacer(minLength: 6)
+                    Text((listTimes(row).map { $0 + " · " } ?? "") + (row.species?.countText ?? "")).font(AtlasStyle.Scale.supporting).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft).fixedSize()
+                }
+                .padding(.vertical, 10)
+                .overlay(alignment: .top) { Rectangle().fill(AtlasStyle.Palette.ink.opacity(0.06)).frame(height: 1) }
+            }
+        }
+        // Hairlines stand between rows only: the first row's falls outside and is cut.
+        .padding(.top, -1).clipped()
+        .padding(.horizontal, 14).padding(.vertical, 6)
+        .background(AtlasStyle.Palette.card, in: .rect(cornerRadius: AtlasStyle.Radius.card))
     }
 
     /// Bursts not placed under a species yet. One row of captioned thumbnails on the same grid as the species cards;
@@ -1372,43 +1453,6 @@ private struct OutingDetail: View, @MainActor Equatable {
     /// wait, 查看 once all are confirmed.
     /// `foldsWhenDone`: once every burst in it has been looked at, the section keeps only its heading and a pill that
     /// shows or hides the thumbnails (used for "疑似非鸟", which stays useful to check later but need not take room).
-    private func identifyWorks(_ ids: [UUID]) { Task { await model?.openInbox(photos: Set(ids), scopeName: L("本次出行的成片")) } }
-    /// Finished photos without an original that nobody has named: they are named in 整理, and seen here meanwhile.
-    private func unnamedWorks(_ ids: [UUID]) -> some View {
-        let slots = columns * 4, all = expanded.contains("works")
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                sectionTitle(L("待鉴定成片"), L("\(ids.count) 张"))
-                Spacer(minLength: 8)
-                if ids.count > slots {
-                    Button(all ? L("收起") : L("全部 \(ids.count) 张")) { toggle("works") }
-                        .buttonStyle(AtlasTintedButtonStyle(symbol: all ? "chevron.up" : "chevron.down")).accessibilityIdentifier("outings.section.works")
-                }
-                // Without originals the steps above end in the same button.
-                if !outings.photos.isEmpty { Button(L("前往鉴定")) { identifyWorks(ids) }.buttonStyle(AtlasTintedButtonStyle(role: .pending, symbol: "arrow.right")).accessibilityIdentifier("outings.works.identify.all") }
-            }
-            VStack(alignment: .leading, spacing: 0) {
-                workGrid(Array(ids.prefix(slots)), of: ids)
-                AtlasDrawer(open: all, gap: AtlasStyle.cardGap) { workGrid(Array(ids.dropFirst(slots)), of: ids) }
-            }
-        }
-    }
-    private func workGrid(_ part: [UUID], of ids: [UUID]) -> some View {
-        LazyVGrid(columns: thumbnailColumns, alignment: .leading, spacing: AtlasStyle.cardGap) {
-            ForEach(part, id: \.self) { id in
-                Button { Task { await model?.viewPhotos(ids, at: id) } } label: {
-                    Color.clear.aspectRatio(1, contentMode: .fit)
-                        .overlay { StoredPhotoImage(photoID: id, fill: true, targetPixelSize: 400, focus: .card).allowsHitTesting(false) }
-                        .clipShape(.rect(cornerRadius: AtlasStyle.Radius.thumbnail)).contentShape(.rect).atlasPhotoHover()
-                }
-                .buttonStyle(AtlasPhotoButtonStyle(kind: .open)).accessibilityLabel(L("查看大图"))
-                .contextMenu {
-                    Button(L("查看大图")) { Task { await model?.viewPhotos(ids, at: id) } }
-                    Button(L("在 Finder 中显示")) { Task { await model?.revealPhoto(id) } }
-                }
-            }
-        }
-    }
     private func groupSection(_ title: String, _ groups: [OriginalGroup], id: String, foldsWhenDone: Bool = false) -> some View {
         let open = groups.filter { $0.decision == nil }, slots = columns * 2
         let openPhotos = open.reduce(0) { $0 + $1.photos.count }, all = expanded.contains(id)
@@ -1425,7 +1469,7 @@ private struct OutingDetail: View, @MainActor Equatable {
                 }
                 Spacer(minLength: 8)
                 if shown, groups.count > slots {
-                    Button(all ? L("收起") : L("全部 \(groups.count) 组")) { toggle(id) }
+                    Button(all ? L("收起", as: "less") : L("全部 \(groups.count) 组")) { toggle(id) }
                         .buttonStyle(AtlasTintedButtonStyle(symbol: all ? "chevron.up" : "chevron.down"))
                         .accessibilityIdentifier("outings.section." + id)
                 }
@@ -1610,6 +1654,7 @@ struct ChecklistBadgeStyle: ButtonStyle {
 private struct OutingStepsMenu: View {
     let actions: [OutingStepsMenuAction]
     let sources: [String]
+    var addPhotos: (() -> Void)?
     let chooseFolders: () -> Void
     let foldersDisabled: Bool
     let cameras: [CameraTimes]
@@ -1632,7 +1677,10 @@ private struct OutingStepsMenu: View {
                 ForEach(actions, id: \.title) { action in
                     AtlasMenuRow(title: action.title) { open = false; action.run() }.disabled(action.disabled)
                 }
-                Rectangle().fill(AtlasStyle.Palette.ink.opacity(0.08)).frame(height: 1).padding(.vertical, 4)
+                if let addPhotos {
+                    if !actions.isEmpty { Rectangle().fill(AtlasStyle.Palette.ink.opacity(0.08)).frame(height: 1).padding(.vertical, 4) }
+                    AtlasMenuRow(title: L("添加照片…")) { open = false; addPhotos() }.disabled(model?.isBusy == true).accessibilityIdentifier("outings.steps.add")
+                }
                 AtlasMenuRow(title: L("指定文件夹…")) { open = false; chooseFolders() }.disabled(foldersDisabled)
                 if !cameras.isEmpty { AtlasMenuRow(title: L("修正拍摄时间…")) { timing = true }.accessibilityIdentifier("outings.clocks") }
                 if !sources.isEmpty {

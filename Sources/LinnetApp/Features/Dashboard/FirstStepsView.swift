@@ -1,7 +1,7 @@
 import LinnetCore
 import SwiftUI
 
-/// How far a member has got with the three steps the app begins with. A step counts as done by what is there, however it
+/// How far a member has got with the four steps the app begins with. A step counts as done by what is there, however it
 /// came: photos already in the chosen folders tick it too.
 struct FirstStepsState: Equatable {
     var outings = 0
@@ -11,31 +11,50 @@ struct FirstStepsState: Equatable {
     var originals = 0
     /// Outings with originals placed in them.
     var placed = 0
+    /// Outings whose photos all have their species: one is enough to know how it goes.
+    var identified = 0
+    /// The newest with photos to identify.
+    var next: OutingKey?
+    /// The photos in outings that have no species yet.
+    var waiting = 0
     var works = 0
-    enum Step: Int, CaseIterable { case checklists = 1, originals, works }
+    enum Step: Int, CaseIterable { case checklists = 1, originals, identify, works }
     func isDone(_ step: Step) -> Bool {
-        switch step { case .checklists: outings > 0; case .originals: originals > 0; case .works: works > 0 }
+        switch step { case .checklists: outings > 0; case .originals: originals > 0; case .identify: identified > 0; case .works: works > 0 }
     }
     /// The one to do now; none once all are done.
-    var current: Step? { Step.allCases.first { !isDone($0) } }
+    var current: Step? { isThrough ? nil : Step.allCases.first { !isDone($0) } }
+    /// An outing is done once it is identified, and finished photos are there. Whoever has only those needs no originals.
+    var isThrough: Bool { isDone(.identify) && isDone(.works) }
+    /// There are originals and none is of an outing, so there is none to identify: they are put in outings first.
+    var needsOutings: Bool { originals > 0 && placed == 0 && next == nil }
     var title: String {
-        switch current { case .checklists: L("从一份 eBird 清单开始"); case .originals: L("接下来，添加拍摄的原片"); case .works, nil: L("最后，添加后期完成的成片") }
+        switch current {
+        case .checklists: L("从一份 eBird 清单开始"); case .originals: L("接下来，添加拍摄的原片"); case .identify: L("接下来，鉴定照片中的鸟")
+        case .works, nil: L("最后，添加后期完成的成片")
+        }
     }
     var subtitle: String {
         switch current {
-        case .checklists: L("完成三步后，已拍摄的鸟种将出现在图鉴中；不用 eBird 时从第 2 步开始，用照片创建出行")
+        case .checklists: L("鉴定照片后，已拍摄的鸟种将出现在图鉴中；不用 eBird 时从第 2 步开始，用照片创建出行")
         case .originals: L("已有 \(outings.grouped) 次出行 · \(species.grouped) 种") + (works > 0 ? "" : L("，尚无照片"))
-        case .works, nil: L("完成后，首页将显示每年的照片和新增物种")
+        // With finished photos there already, it is they that brought this step back, or their originals that are still to be done.
+        case .identify: works > 0 && waiting > 0 ? L("尚有 \(waiting) 张照片待鉴定") : L("已有 \(outings.grouped) 次出行 · \(originals.grouped) 张原片")
+        case .works, nil: L("暂时没有成片时可以跳过")
         }
     }
+    var identifyLine: String {
+        identified > 0 ? L("已鉴定完 \(identified.grouped) 次出行") : needsOutings ? L("照片归入出行后才能鉴定") : L("自动识别后逐组确认，确认的鸟种计入图鉴")
+    }
+    var worksLine: String { works > 0 ? L("已添加 \(works) 张") : L("后期处理并导出，确认物种后计入图鉴") }
     var originalsLine: String {
         guard originals > 0 else { return L("从存储卡或文件夹添加，归入当天出行") }
         return placed > 0 ? L("已归入 \(placed.grouped) 次出行 · \(originals.grouped) 张") : L("\(originals.grouped) 张，尚未归入出行")
     }
 }
 
-/// The home page of a member who has just begun: the assistant's three pictures again, now as steps. It gives way to the
-/// usual page once all three are done; the other pages are there all along.
+/// The home page of a member who has just begun: the assistant's pictures again, now as steps. It gives way to the
+/// usual page once an outing is identified and finished photos are there or left out; the other pages are there all along.
 struct FirstStepsView: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject var outings: OutingsModel
@@ -63,7 +82,8 @@ struct FirstStepsView: View {
     private func page(_ state: FirstStepsState) -> some View {
         VStack(spacing: 0) {
             Text(state.title).font(AtlasStyle.Scale.pageTitle).accessibilityAddTraits(.isHeader)
-            Text(state.subtitle).font(AtlasStyle.Scale.body).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft).padding(.top, 8)
+            // The buttons that add photos wait for the names meanwhile: it says so, as 图鉴 and 统计 do.
+            Text(model.isEnrichingAfterImport ? L("正在取得物种名称与分类…") : state.subtitle).font(AtlasStyle.Scale.body).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft).padding(.top, 8)
             HStack(alignment: .top, spacing: AtlasStyle.cardGap) {
                 card(.checklists, state, L("eBird 清单"), line: problem ?? state.latest.map { L("最近一次：") + day($0) } ?? L("收到 eBird 的邮件后，导入下载的文件"), failed: problem != nil) {
                     if let latest = state.latest { checklist(latest) } else { BlankChecklist() }
@@ -79,12 +99,23 @@ struct FirstStepsView: View {
                     if state.isDone(.originals) { visit(L("查看出行", as: "all")) }
                     else { action(L("添加原片"), current: state.current == .originals) { Task { await model.chooseOriginalsToAdd() } } }
                 }
-                card(.works, state, L("成片"), line: L("后期处理或相机直出的照片，确认物种后计入图鉴")) { LinnetPicture(kind: .work, radius: AtlasStyle.Radius.control) } actions: {
+                card(.identify, state, L("鉴定照片"), line: state.identifyLine) { NamedLinnet() } actions: {
+                    if state.isDone(.identify) { visit(L("查看出行", as: "all")) }
+                    else if state.needsOutings { action(L("归入出行"), current: state.current == .identify) { model.openOrganize(.unplacedPhotos) } }
+                    else {
+                        action(L("开始鉴定"), current: state.current == .identify) {
+                            guard let next = state.next else { return }
+                            model.outingRequest = .desk(next); model.navigate(to: .outings)
+                        }.disabled(state.next == nil)
+                    }
+                }
+                card(.works, state, L("成片"), line: state.worksLine) { LinnetPicture(kind: .work, radius: AtlasStyle.Radius.control) } actions: {
                     action(L("添加成片"), current: state.current == .works) { Task { await model.chooseWorksToAdd() } }
+                    if state.current == .works { Button(L("跳过")) { end() }.buttonStyle(AtlasTintedButtonStyle(height: 24)).accessibilityIdentifier("home.step.skip") }
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: 900).padding(.top, 24)
+            .frame(maxWidth: 1040).padding(.top, 24)
         }
         .padding(.horizontal, 24).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -103,7 +134,8 @@ struct FirstStepsView: View {
             Text(line).font(AtlasStyle.Scale.body).monospacedDigit().foregroundStyle(failed ? AtlasStyle.Palette.red : AtlasStyle.Palette.soft)
                 .fixedSize(horizontal: false, vertical: true).padding(.top, 8).padding(.bottom, 12).padding(.horizontal, 2)
             Spacer(minLength: 0)
-            HStack(spacing: 6) { actions() }.padding(.horizontal, 2).padding(.bottom, 2)
+            // One under the other where a card is too narrow for both.
+            ViewThatFits(in: .horizontal) { HStack(spacing: 6) { actions() }; VStack(alignment: .leading, spacing: 6) { actions() } }.padding(.horizontal, 2).padding(.bottom, 2)
         }
         .padding(12).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(AtlasStyle.Palette.card, in: .rect(cornerRadius: AtlasStyle.Radius.card))
@@ -130,7 +162,7 @@ struct FirstStepsView: View {
     // MARK: Reading
 
     private func load() async {
-        guard !model.isBusy || model.isEnrichingAfterImport, let person = model.selectedPersonID, let library = model.snapshot?.manifest.libraryID else { return }
+        guard !model.isBusy || model.isEnrichingAfterImport, let person = model.selectedPersonID, model.snapshot != nil else { return }
         let key = key
         await outings.load(model, detail: false)
         guard !Task.isCancelled, key == self.key else { return }
@@ -144,15 +176,22 @@ struct FirstStepsView: View {
         }
         // What is known already first: looking through a large folder for the first time takes a while.
         if state == nil || next.current != state?.current { set(next, key) }
-        (next.originals, next.placed) = await outings.originalsHeld(by: person)
+        let held = await outings.held(by: person)
+        next.originals = held.originals; next.placed = held.placed; next.identified = held.identified; next.next = held.next; next.waiting = held.waiting
         guard !Task.isCancelled, key == self.key else { return }
         set(next, key)
-        if next.current == nil { FirstSteps.finish(library, person); finished() }
+        if next.isThrough { end() }
+        // For the page its button opens, which until it had read them said that every photo was in an outing.
+        else if next.needsOutings { await outings.readUnplaced(model, writes: false) }
+    }
+    private func end() {
+        guard let person = model.selectedPersonID, let library = model.snapshot?.manifest.libraryID else { return }
+        FirstSteps.finish(library, person); finished()
     }
     private func set(_ next: FirstStepsState, _ key: String) {
         var next = next
         // Until the folder is read, the originals keep what was known.
-        if next.originals == 0, let known = state { next.originals = known.originals; next.placed = known.placed }
+        if next.originals == 0, let known = state { next.originals = known.originals; next.placed = known.placed; next.identified = known.identified; next.next = known.next; next.waiting = known.waiting }
         read = (key, next); Self.remembered = (key, next)
     }
 
@@ -174,6 +213,16 @@ struct FirstStepsView: View {
             importing = false
             await model.enrichImportedTaxonomyIfEnabled()
         } catch { problem = model.describe(error) }
+    }
+}
+
+/// The bird close by, with its name on it as on an identified photo.
+private struct NamedLinnet: View {
+    var body: some View {
+        LinnetPicture(kind: .original, crop: LinnetPicture.close, radius: AtlasStyle.Radius.control).overlay(alignment: .bottomLeading) {
+            AtlasPhotoTag { HStack(spacing: 4) { AtlasIcon(symbol: "checkmark.circle", size: 12); Text(SampleChecklist.current.birds[0]) } }
+        }
+        .accessibilityHidden(true)
     }
 }
 

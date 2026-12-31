@@ -38,7 +38,7 @@ struct IdentificationDesk: View {
     /// their keys and names stand under the headings.
     private static let panelInset: CGFloat = 20
     @State private var showingKeys = false
-    /// Brightness for looking and for "识别此处" only, photo by photo, for as long as the desk is open.
+    /// Brightness for looking and for "画框识别" only, photo by photo, for as long as the desk is open.
     @State private var adjustments: [String: DeskAdjustment] = [:]
     @State private var showingAdjust = false
     @FocusState private var searchFocused: Bool
@@ -101,6 +101,7 @@ struct IdentificationDesk: View {
         // on to open other outings behind the desk (which closed it).
         .task {
             canvas.pressed = { if !showingAdjust { focusDesk() } }
+            canvas.boxed = { identify(in: $0) }
             for delay in [0, 80, 250] {
                 try? await Task.sleep(for: .milliseconds(delay))
                 if !searchWanted { focusDesk() }
@@ -113,7 +114,7 @@ struct IdentificationDesk: View {
         // ⇧ with a number: US and Japanese layouts both send these characters.
         .onKeyPress(characters: CharacterSet(charactersIn: "!@\"#$%")) { press in picking ? .ignored : handle(digit: Self.shifted[press.characters] ?? "", adding: true) }
         .onKeyPress(.space) { shortcut { outings.deskSkip() } }
-        .onKeyPress(keys: [.return]) { press in picking ? shortcut { if press.modifiers.contains(.shift) { adoptBurst() } else { adopt() } } : .ignored }
+        .onKeyPress(keys: [.return]) { press in picking ? shortcut { if press.modifiers.contains(.shift) { adoptBurst() } else { adopt() } } : canvas.isDrawing ? shortcut { identifyHere() } : .ignored }
         .onKeyPress(.leftArrow) { shortcut { step(-1) } }
         .onKeyPress(.rightArrow) { shortcut { step(1) } }
         .onKeyPress(.upArrow) { shortcut { outings.deskMove(-1) } }
@@ -126,9 +127,9 @@ struct IdentificationDesk: View {
         .onKeyPress(characters: CharacterSet(charactersIn: "-_")) { _ in shortcut { canvas.zoom(by: 1 / 1.5) } }
         .onKeyPress(characters: CharacterSet(charactersIn: "zZ")) { press in press.modifiers.contains(.command) ? .ignored : shortcut { canvas.actualSize(displayScale) } }
         .onKeyPress(characters: CharacterSet(charactersIn: "aA")) { _ in shortcut { autoAdjust() } }
-        .onKeyPress(characters: CharacterSet(charactersIn: "rR")) { _ in picking ? .ignored : shortcut { identifyHere() } }
+        .onKeyPress(characters: CharacterSet(charactersIn: "rR")) { _ in picking ? .ignored : shortcut { drawBox() } }
         .onKeyPress(characters: CharacterSet(charactersIn: "/")) { _ in shortcut { focusSearch() } }
-        .onKeyPress(.escape) { if searchFocused { focusDesk() } else { outings.closeDesk() }; return .handled }
+        .onKeyPress(.escape) { if canvas.isDrawing || canvas.isDragging { canvas.leaveBox() } else if searchFocused { focusDesk() } else { outings.closeDesk() }; return .handled }
         .accessibilityElement(children: .contain).accessibilityIdentifier("outings.desk")
     }
 
@@ -143,9 +144,11 @@ struct IdentificationDesk: View {
             Spacer(minLength: 8)
             if let error = outings.deskError { Text(error).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.red).lineLimit(2).textSelection(.enabled) }
             else if let message = outings.deskMessage { Text(message).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).lineLimit(1) }
-            AtlasSegmentedControl(items: [(OutingsModel.DeskMode.identify, L("鉴定")), (.pick, L("选片"))],
-                                  selection: Binding(get: { desk?.mode ?? .identify }, set: { outings.setDeskMode($0); deskFocused = true })) { $0 == .pick ? "desk.mode.pick" : "desk.mode.identify" }
-                .fixedSize().accessibilityIdentifier("desk.mode")
+            if outings.deskHoldsOriginals {
+                AtlasSegmentedControl(items: [(OutingsModel.DeskMode.identify, L("鉴定")), (.pick, L("选片"))],
+                                      selection: Binding(get: { desk?.mode ?? .identify }, set: { outings.setDeskMode($0); deskFocused = true })) { $0 == .pick ? "desk.mode.pick" : "desk.mode.identify" }
+                    .fixedSize().accessibilityIdentifier("desk.mode")
+            }
             Button(L("撤销")) { Task { if picking { await outings.undoRating() } else { await outings.undoDecision() } } }
                 .buttonStyle(AtlasTintedButtonStyle(symbol: "arrow.uturn.backward", height: AtlasStyle.controlHeight))
                 .disabled(picking ? outings.ratingUndo.isEmpty : outings.undoStack.isEmpty || outings.deciding)
@@ -174,24 +177,28 @@ struct IdentificationDesk: View {
                         LazyHStack(spacing: DeskStrip.gap) {
                             ForEach(shown) { item in strip(item, group: group).id(item.id) }
                         }
-                        .padding(.leading, leading).padding(.trailing, DeskStrip.label).frame(minWidth: geometry.size.width, alignment: .leading)
+                        .padding(.leading, leading).padding(.trailing, DeskStrip.goesOn(shown.count, in: geometry.size.width) ? DeskStrip.label : 0).frame(minWidth: geometry.size.width, alignment: .leading)
+                    }
+                    // Photos going on under the name fade out before it; a burst that ends there does not, or its last photo looks half gone.
+                    .overlay(alignment: .trailing) {
+                        if DeskStrip.goesOn(shown.count, in: geometry.size.width) {
+                            LinearGradient(colors: [AtlasStyle.Palette.viewer.opacity(0), AtlasStyle.Palette.viewer], startPoint: .leading, endPoint: .trailing)
+                                .frame(width: DeskStrip.fade).padding(.trailing, DeskStrip.name + DeskStrip.inset).allowsHitTesting(false)
+                        }
                     }
                 }
                 .frame(height: 76).scrollIndicators(.never)
                 .overlay(alignment: .trailing) {
                     let index = (shown.firstIndex { $0.id == photo?.id } ?? 0) + 1
-                    HStack(spacing: 0) {
-                        LinearGradient(colors: [AtlasStyle.Palette.viewer.opacity(0), AtlasStyle.Palette.viewer], startPoint: .leading, endPoint: .trailing).frame(width: 36)
                         VStack(alignment: .trailing, spacing: 2) {
                             Text(L("\(index) / \(shown.count) 张")).font(.system(size: 11.5, weight: .semibold)).monospacedDigit().foregroundStyle(.white.opacity(0.8))
                             if let photo {
                                 Text([photo.stem, photo.capturedAt.map { String($0.suffix(8)) }].compactMap { $0 }.joined(separator: " · ")).font(.system(size: 10.5)).monospacedDigit()
-                                    .foregroundStyle(.white.opacity(0.6)).lineLimit(1).truncationMode(.middle).frame(maxWidth: 150, alignment: .trailing)
+                                    .foregroundStyle(.white.opacity(0.6)).lineLimit(1).truncationMode(.middle).frame(maxWidth: DeskStrip.name, alignment: .trailing)
                             }
                             if !picking, included.count < shown.count { Text(L("移出 \(shown.count - included.count)")).font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.5)) }
                         }
-                        .padding(.trailing, 14).frame(maxHeight: .infinity).background(AtlasStyle.Palette.viewer)
-                    }.allowsHitTesting(false)
+                        .frame(width: DeskStrip.name, alignment: .trailing).padding(.trailing, DeskStrip.inset).frame(maxHeight: .infinity).background(AtlasStyle.Palette.viewer).allowsHitTesting(false)
                 }
                 .onChange(of: currentID) { _, id in if let id { proxy.scrollTo(id, anchor: .center) } }
             }
@@ -216,7 +223,11 @@ struct IdentificationDesk: View {
         .padding(.horizontal, Self.panelInset).padding(.vertical, 18).accessibilityElement(children: .combine)
     }
     @ViewBuilder private var place: some View {
-        if let desk { Text(L("第 \(min(desk.index + 1, desk.groups.count)) / \(desk.groups.count) 组")).font(AtlasStyle.Scale.supporting).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft).fixedSize() }
+        if let desk { Text(Self.place(desk.index, of: desk.groups.count, only: outings.deskShowsOnly)).font(AtlasStyle.Scale.supporting).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft).fixedSize() }
+    }
+    /// "留用 · 第 1 / 3 组": which photos are gone through, when only some are: without it they were taken for the whole outing.
+    nonisolated static func place(_ index: Int, of total: Int, only: String?) -> String {
+        (only.map { $0 + " · " } ?? "") + L("第 \(min(index + 1, total)) / \(total) 组")
     }
     private var heading: some View {
         let decided = outings.decisions(of: photo)
@@ -250,8 +261,8 @@ struct IdentificationDesk: View {
     /// Every key of the current mode in one place, opened from "?" in the header.
     private var keyHelp: some View {
         let keys: [(String, String)] = picking
-            ? [("P", L("留用并前往下一张")), ("X", L("排除并前往下一张")), ("U", L("取消旗标")), ("1–5", L("评星并前往下一张")), ("0", L("清除星级")), ("⏎", L("采纳自动星级并前往下一张")), ("⇧⏎", L("整组采纳（仅填入未评星的照片）")), (L("再按一次"), L("清除同样的星级或旗标")), ("← →", L("切换照片")), ("↑ ↓", L("切换组")), ("F", L("查看全图 / 放大鸟体")), ("Z", L("按实际像素显示")), ("A", L("自动调亮 / 还原")), ("⌘Z", L("撤销")), ("Esc", L("返回出行"))]
-            : [("1–5", L("将本组确认为此候选")), ("⇧ 1–5", L("添加物种")), ("0", L("非鸟类")), (L("空格"), L("跳过本组")), ("X", L("移出本组")), ("R", L("识别此处")), ("/", L("搜索物种")), ("← →", L("切换照片")), ("↑ ↓", L("切换组")), ("F", L("查看全图 / 放大鸟体")), ("Z", L("按实际像素显示")), ("A", L("自动调亮 / 还原")), ("⌘Z", L("撤销")), ("Esc", L("返回出行"))]
+            ? [("P", L("留用并前往下一张")), ("X", L("排除并前往下一张")), ("U", L("取消旗标")), ("1–5", L("评星并前往下一张")), ("0", L("清除星级")), ("⏎", L("采纳自动星级并前往下一张")), ("⇧⏎", L("整组采纳（仅填入未评星的照片）")), (L("再按一次"), L("清除同样的星级或旗标")), (L("空格"), L("下一组", as: "key")), ("← →", L("切换照片")), ("↑ ↓", L("切换组")), ("F", L("查看全图 / 放大鸟体")), ("Z", L("按实际像素显示")), ("A", L("自动调亮 / 还原")), ("⌘Z", L("撤销")), ("Esc", L("返回出行", as: "key"))]
+            : [("1–5", L("将本组确认为此候选")), ("⇧ 1–5", L("添加物种", as: "key")), ("0", L("非鸟类", as: "key")), (L("空格"), L("跳过本组")), ("X", L("移出本组", as: "key")), ("R", L("画框识别")), ("/", L("搜索物种")), ("← →", L("切换照片")), ("↑ ↓", L("切换组")), ("F", L("查看全图 / 放大鸟体")), ("Z", L("按实际像素显示")), ("A", L("自动调亮 / 还原")), ("⌘Z", L("撤销")), ("Esc", L("返回出行", as: "key"))]
         return VStack(alignment: .leading, spacing: 7) {
             Text(picking ? L("选片快捷键") : L("鉴定快捷键")).font(AtlasStyle.Scale.body.weight(.semibold)).padding(.bottom, 2)
             ForEach(keys, id: \.0) { key, text in
@@ -269,8 +280,8 @@ struct IdentificationDesk: View {
     private var zoomControls: some View {
         HStack(spacing: 0) {
             if outings.canIdentify, !picking {
-                toolButton(outings.looking ? L("正在识别…") : L("识别此处", as: "button"), key: outings.looking ? nil : "R") { identifyHere() }.disabled(outings.looking || outings.deciding)
-                    .atlasTooltip(L("将鸟置于画面中央，按当前画面重新识别")).accessibilityIdentifier("desk.identifyHere")
+                toolButton(outings.looking ? L("正在识别…") : L("画框识别", as: "button"), key: outings.looking ? nil : "R", isOn: canvas.isDrawing) { drawBox() }.disabled(outings.looking || outings.deciding)
+                    .atlasTooltip(L("在照片上拖出一个框，松开后识别；按 ⏎ 识别当前画面")).accessibilityAddTraits(canvas.isDrawing ? .isSelected : []).accessibilityIdentifier("desk.drawBox")
                 toolDivider
             }
             toolButton("−") { canvas.zoom(by: 1 / 1.5) }.accessibilityLabel(L("缩小")).accessibilityIdentifier("desk.zoomOut")
@@ -292,6 +303,7 @@ struct IdentificationDesk: View {
         }
         .font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(toolsHovered ? 0.95 : 0.75)).frame(height: 30)
         .atlasPhotoGlass(.capsule, hovered: toolsHovered)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { canvas.toolsWidth = $0 }
         .onHover { toolsHovered = $0 }
         .animation(AtlasStyle.Motion.curve(AtlasStyle.Motion.highlight, reduceMotion: reduceMotion), value: toolsHovered)
     }
@@ -311,10 +323,10 @@ struct IdentificationDesk: View {
         }
     }
     /// Only the two used with every photo show their key, and quietly; the others say theirs under the pointer and under "?".
-    private func toolButton(_ title: String, key: String? = nil, action: @escaping () -> Void) -> some View {
+    private func toolButton(_ title: String, key: String? = nil, isOn: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 6) { Text(title).lineLimit(1).fixedSize(); if let key { Text(verbatim: key).opacity(0.55).accessibilityHidden(true) } }
-                .padding(.horizontal, 10).frame(height: 30).atlasHover(radius: 15).contentShape(.rect)
+                .padding(.horizontal, 10).frame(height: 30).background { if isOn { Capsule().fill(AtlasStyle.Palette.blue).padding(3) } }.atlasHover(radius: 15).contentShape(.rect)
         }.buttonStyle(.plain)
     }
     private var toolDivider: some View { Rectangle().fill(.white.opacity(0.15)).frame(width: 1, height: 16) }
@@ -349,21 +361,17 @@ struct IdentificationDesk: View {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 6) {
-                        sectionTitle(L("候选")).atlasTooltip(L("按整组照片和当天清单排序，百分比取本组照片中的最高分"))
+                        sectionTitle(L("候选")).fixedSize().atlasTooltip(L("按整组照片和当天清单排序，百分比取本组照片中的最高分"))
                         Spacer(minLength: 4)
                         if let photo, outings.pointedPhotos.contains(photo.id) {
-                            // How many photos a key confirms matters more than where the candidates were read, which the button says.
-                            if notBirdHere(photo) { Text(L("此处可能不是鸟")).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.amberText).lineLimit(1) }
-                            else { scope }
-                            Button(L("恢复自动")) { Task { await outings.identify(photo, within: nil, in: group) } }
-                                .buttonStyle(AtlasTintedButtonStyle(symbol: "arrow.counterclockwise", height: 22))
-                                .disabled(outings.looking).atlasTooltip(L("不按画面位置，重新识别整张照片")).accessibilityIdentifier("desk.automatic")
+                            // In English the words beside it leave no room for the button's own.
+                            ViewThatFits(in: .horizontal) { pointed(photo, in: group, titled: true).fixedSize(); pointed(photo, in: group, titled: false) }
                         } else { scope }
                     }.frame(height: 22)
-                    if group.candidates.isEmpty { Text(L("无候选物种，请搜索或从清单中选择。")).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft) }
+                    if group.candidates.isEmpty { Text(outings.awaitsCandidates(group) ? L("正在识别…") : L("无候选物种，请搜索或从清单中选择。")).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft) }
                     VStack(spacing: 2) { ForEach(Array(group.candidates.enumerated()), id: \.element.id) { index, candidate in candidateRow(index + 1, candidate) } }
                     HStack(spacing: 6) {
-                        quickButton("0", L("非鸟类")) { confirm(.notBird, title: L("非鸟类")) }
+                        quickButton("0", L("非鸟类", as: "menu")) { confirm(.notBird, title: L("非鸟类")) }
                         quickButton(L("空格"), L("跳过")) { outings.deskSkip() }
                     }
                     .padding(.horizontal, -8)
@@ -391,6 +399,23 @@ struct IdentificationDesk: View {
     }
 
     /// Right above the keys that do it: the blue frame in the strip is only the photo being looked at.
+    /// How many photos a key confirms matters more than where the candidates were read, which the button says.
+    private func pointed(_ photo: OriginalPhoto, in group: OriginalGroup, titled: Bool) -> some View {
+        HStack(spacing: 6) {
+            if notBirdHere(photo) { Text(L("此处可能不是鸟")).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.amberText).lineLimit(1) } else { scope }
+            Group {
+                if titled { Button(L("恢复自动")) { readAgain(photo, in: group) }.buttonStyle(AtlasTintedButtonStyle(symbol: "arrow.counterclockwise", height: 22)) }
+                else {
+                    Button { readAgain(photo, in: group) } label: {
+                        AtlasIcon(symbol: "arrow.counterclockwise", size: 12).foregroundStyle(AtlasStyle.Palette.ink).frame(width: 22, height: 22).background(AtlasStyle.Palette.raised, in: .circle).atlasHover(radius: 11).contentShape(.circle)
+                    }
+                    .buttonStyle(.plain).accessibilityLabel(L("恢复自动"))
+                }
+            }
+            .disabled(outings.looking).atlasTooltip(L("不按选框，重新识别整张照片")).accessibilityIdentifier("desk.automatic")
+        }
+    }
+    private func readAgain(_ photo: OriginalPhoto, in group: OriginalGroup) { Task { await outings.identify(photo, within: nil, in: group) } }
     @ViewBuilder private var scope: some View {
         if let text = Self.scope(confirming: included.count, of: shown.count) {
             Text(text).font(AtlasStyle.Scale.supporting.weight(.medium)).monospacedDigit().lineLimit(1).fixedSize()
@@ -433,14 +458,14 @@ struct IdentificationDesk: View {
                 HStack(spacing: 10) {
                     keycap(String(number))
                     VStack(alignment: .leading, spacing: 4) {
-                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        HStack(alignment: .firstTextBaseline, spacing: 4) {
                             // A long name keeps the room: the note goes first, then the name ends in "…" (and is said whole under the pointer).
                             ViewThatFits(in: .horizontal) {
-                                HStack(alignment: .firstTextBaseline, spacing: 6) { candidateName(title); if let note { candidateNote(note) } }
+                                HStack(alignment: .firstTextBaseline, spacing: 4) { candidateName(title); if let note { candidateNote(note) } }
                                 candidateName(title).fixedSize()
                                 candidateName(title).help(title)
                             }
-                            Spacer(minLength: 4)
+                            Spacer(minLength: 0)
                             Text(candidate.score < 0.01 ? "<1%" : "\(Int((candidate.score * 100).rounded()))%").font(AtlasStyle.Scale.supporting).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft).fixedSize()
                         }
                         Capsule().fill(AtlasStyle.Palette.ink.opacity(0.08)).frame(height: 3)
@@ -474,7 +499,7 @@ struct IdentificationDesk: View {
         let lists = DeskDayLists(species: outing.species, rows: outings.review?.rows ?? [])
         if !lists.unlisted.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
-                sectionTitle(L("清单外"), count: L("\(lists.unlisted.count) 种"))
+                sectionTitle(L("清单外", as: "title"), count: L("\(lists.unlisted.count) 种"))
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(lists.unlisted) { bird in
                         let title = bird.label.map(names.label) ?? bird.taxon.map(names.taxon) ?? ""
@@ -550,19 +575,81 @@ struct IdentificationDesk: View {
     }
 
     /// After the last burst: say so near the top, where the photo was, and offer the next step in the same pills as elsewhere.
+    /// A species' bursts, or another part of the page, are counted by themselves; going on picking is about the rest of the outing.
     private var finished: some View {
-        VStack(spacing: 14) {
+        let all = outings.pickProgress, part = desk?.reach == .part ? desk?.groups : nil, pick = part.map(outings.pickProgress(of:)) ?? all
+        let photos = part?.flatMap(\.photos) ?? outings.photos, marked = picking ? photos.filter { outings.rating(of: $0) != nil || outings.flag(of: $0) != nil } : []
+        let left = picking ? 0 : outings.waitingGroups.reduce(0) { $0 + $1.photos.count }
+        let whole = picking ? part == nil && all.looked >= all.total : outings.isIdentified
+        return VStack(spacing: 14) {
             AtlasIcon(symbol: "checkmark.circle", size: 36).foregroundStyle(AtlasStyle.Palette.blue)
-            Text(picking ? L("本批已选片完毕") : L("本批已鉴定完毕")).font(AtlasStyle.Scale.section)
-            // Lightroom keeps the stars it read before and writes them back on its next change to the photo; reopened, it reads the .xmp again.
-            Text(picking ? outings.photos.allSatisfy(OutingsModel.marksInApp) ? L("星级和旗标已保存在 App 中。") : L("星级已写入 RAW 旁的 .xmp 文件。Lightroom 若已打开，请重新启动后再编辑这些照片。") : L("结果已保存；跳过的照片可在出行页继续鉴定。"))
+            VStack(spacing: 8) {
+                Text(picking ? whole ? L("本次出行已选片完毕") : L("本批已选片完毕") : whole ? L("本次出行已鉴定完毕") : L("本批已鉴定完毕")).font(AtlasStyle.Scale.section)
+                VStack(spacing: 4) {
+                    if picking {
+                        Text(Self.picked(pick))
+                        // Lightroom keeps the stars it read before and writes them back on its next change to the photo; reopened, it reads the .xmp again.
+                        if !marked.isEmpty { Text(marked.allSatisfy(OutingsModel.marksInApp) ? L("星级和旗标已保存在 App 中。") : L("星级和旗标已写入 RAW 旁的 .xmp 文件。Lightroom 若已打开，请重新启动后再编辑这些照片。")) }
+                    } else {
+                        // The last ones confirmed are not in the numbers until the outing has been read again.
+                        Text(whole ? outings.deciding ? " " : outings.review.map(Self.confirmed) ?? "" : L("结果已保存，本次出行还有 \(left) 张待鉴定。"))
+                    }
+                }
+                .monospacedDigit().multilineTextAlignment(.center)
                 .font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.soft)
+            }
+            if picking { picks(photos.filter { outings.flag(of: $0) == .picked }) }
             HStack(spacing: 10) {
-                if !picking { Button(L("继续选片")) { outings.setDeskMode(.pick); deskFocused = true }.buttonStyle(AtlasTintedButtonStyle(role: .pending, symbol: "arrow.right")) }
-                Button(L("返回出行")) { outings.closeDesk() }.buttonStyle(AtlasTintedButtonStyle(symbol: "chevron.left"))
+                // Picking may be left out, and so may the rest of it: the way back leads.
+                Button(L("返回出行")) { outings.closeDesk() }.buttonStyle(AtlasTintedButtonStyle(role: .main, symbol: "chevron.left"))
+                if !picking {
+                    if left > 0 {
+                        Button(L("继续鉴定")) { Task { await outings.continueIdentifying(); deskFocused = true } }
+                            .buttonStyle(AtlasTintedButtonStyle(role: .pending, symbol: "arrow.right")).accessibilityIdentifier("desk.finished.next")
+                    } else if let next = outings.nextUnfinished {
+                        // As from the home page: the outing opens, and the desk on it once its photos are read.
+                        Button(L("鉴定下一次出行")) { outings.app?.outingRequest = .desk(next.id) }
+                            .buttonStyle(AtlasTintedButtonStyle(role: .pending, symbol: "arrow.right"))
+                            .atlasTooltip(OutingText.when(next, sharesDay: outings.sharesDay(next)) + " · " + shortPlaceName(next.placeName)).accessibilityIdentifier("desk.finished.next")
+                    }
+                }
+                if !picking, !outings.photos.isEmpty { Button(L("前往选片")) { outings.goPicking(); deskFocused = true }.buttonStyle(AtlasTintedButtonStyle(symbol: "arrow.right")).accessibilityIdentifier("desk.finished.pick") }
+                else if picking, all.looked < all.total { Button(L("继续选片")) { outings.startPicking(); deskFocused = true }.buttonStyle(AtlasTintedButtonStyle(symbol: "arrow.right")).accessibilityIdentifier("desk.finished.rest") }
             }.padding(.top, 4)
         }
-        .padding(.top, 120).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .padding(.horizontal, 24).padding(.top, 96).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+    /// "留用 8 张 · 12 组未标记". Whoever only gives stars picked none, and is not told so.
+    nonisolated static func picked(_ pick: (looked: Int, total: Int, picked: Int)) -> String {
+        let left = pick.total - pick.looked
+        if pick.picked == 0 { return left > 0 ? L("\(left) 组未标记") : L("共 \(pick.total) 组") }
+        return left > 0 ? L("留用 \(pick.picked) 张 · \(left) 组未标记") : L("留用 \(pick.picked) 张 · 共 \(pick.total) 组")
+    }
+    /// "已确认 4 种 · 10 张 · 另 3 张非鸟类": the photos of the species, and apart from them those of none.
+    nonisolated static func confirmed(_ review: OutingReview) -> String {
+        let others = review.notBirdCount, birds = review.decidedCount - others, none = L("非鸟类")
+        if birds == 0, others > 0 { return L("已确认 \(others) 张：\(none)") }
+        return L("已确认 \(review.confirmedSpeciesCount) 种 · \(birds) 张") + (others > 0 ? L(" · 另 \(others) 张非鸟类") : "")
+    }
+    /// What was picked, as many as fit in a row: the best at a glance.
+    @ViewBuilder private func picks(_ chosen: [OriginalPhoto]) -> some View {
+        if !chosen.isEmpty {
+            ViewThatFits(in: .horizontal) { ForEach([7, 5, 3], id: \.self) { row(chosen, $0) } }.padding(.top, 6).accessibilityIdentifier("desk.finished.picks")
+        }
+    }
+    private func row(_ chosen: [OriginalPhoto], _ count: Int) -> some View {
+        let shown = chosen.count > count ? Array(chosen.prefix(count - 1)) : chosen
+        return HStack(spacing: DeskStrip.gap) {
+            ForEach(shown) { item in
+                OriginalImageView(outings: outings, photo: item, region: outings.review?.identifications[item.id]?.region, pixels: 260).frame(width: 112, height: 112)
+                    .overlay(alignment: .bottomLeading) { if let stars = outings.rating(of: item), stars > 0 { AtlasPhotoTag(on: AtlasStyle.Radius.thumbnail) { StarMark(value: stars) } } }
+            }
+            if chosen.count > shown.count {
+                Text(verbatim: "+\(chosen.count - shown.count)").font(AtlasStyle.Scale.section).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft).frame(width: 112, height: 112)
+                    .background(AtlasStyle.Palette.ink.opacity(0.06), in: .rect(cornerRadius: AtlasStyle.Radius.thumbnail))
+            }
+        }
+        .accessibilityHidden(true)
     }
 
     // MARK: actions
@@ -586,19 +673,31 @@ struct IdentificationDesk: View {
         let label = group.candidates[number - 1].label
         confirm(choice(for: label), title: names.label(label), adding: adding); return .handled
     }
+    /// The next drag on the photo draws a box around the bird; once more, and it moves the photo again.
+    private func drawBox() {
+        guard let photo, canvas.isShowing(photo.id), outings.canIdentify, !outings.looking, !outings.deciding else { return }
+        canvas.toggleDrawing()
+    }
+    /// ⏎ instead of drawing one: what is on screen is read.
     private func identifyHere() {
         guard let photo, let group, canvas.isShowing(photo.id), !canvas.viewport.visible.isEmpty else { return }
         let place = canvas.viewport.visible
-        canvas.hold()
+        canvas.leaveBox(); canvas.hold()
         let adjustment = adjustment
         Task { await outings.identify(photo, within: place, in: group, adjustment: adjustment) }
+    }
+    private func identify(in box: CGRect) {
+        guard let photo, let group, canvas.isShowing(photo.id) else { canvas.settle(); return }
+        canvas.hold()
+        let adjustment = adjustment
+        Task { let isRead = await outings.identify(photo, within: box, drawn: true, in: group, adjustment: adjustment); canvas.settle(isRead && self.photo?.id == photo.id) }
     }
     /// The same actions as the keys below, for the menu bar's 鉴定 menu.
     private var menuActions: DeskMenuActions {
         DeskMenuActions(picking: picking, typing: searchFocused,
                         mode: { outings.setDeskMode($0); deskFocused = true },
                         candidate: { number, adding in _ = handle(digit: "\(number)", adding: adding) },
-                        skip: { outings.deskSkip() }, reject: { toggleCurrent() }, identifyHere: { identifyHere() },
+                        skip: { outings.deskSkip() }, reject: { toggleCurrent() }, drawBox: { drawBox() },
                         search: { outings.deskSearchRequest += 1 },
                         pick: { mark(.picked) }, exclude: { mark(.rejected) }, unflag: { mark(nil) },
                         rate: { pick($0) }, adopt: { $0 ? adoptBurst() : adopt() },
@@ -677,7 +776,8 @@ struct IdentificationDesk: View {
     private func advance(from photo: OriginalPhoto) {
         let list = shown
         if let index = list.firstIndex(where: { $0.id == photo.id }), index + 1 < list.count { currentID = list[index + 1].id }
-        else if let desk = outings.desk, desk.index + 1 < desk.groups.count { outings.deskMove(1) }
+        // After the last photo of the last burst, what came of it.
+        else { outings.deskSkip() }
     }
     /// Pick, in two parts split by a hairline: this photo's flag and stars, then what has been chosen in the burst.
     private func pickPanel(_ group: OriginalGroup) -> some View {
@@ -688,6 +788,25 @@ struct IdentificationDesk: View {
                 burstMarks(group).padding(Self.panelInset)
             }
         }
+        .frame(maxHeight: .infinity)
+        .safeAreaInset(edge: .bottom, spacing: 0) { nextBurst(group) }
+    }
+    /// On to the next burst, always in the same place, so that a whole outing can be gone through with the pointer resting on it;
+    /// blue once this one is picked from.
+    private func nextBurst(_ group: OriginalGroup) -> some View {
+        let last = desk.map { $0.index + 1 >= $0.groups.count } ?? true, done = outings.isPicked(group)
+        return Button { outings.deskSkip(); focusDesk() } label: {
+            HStack(spacing: 6) { Text(last ? L("完成选片") : L("下一组")); if !last { AtlasIcon(symbol: "chevron.right", size: 10) } }
+                .font(AtlasStyle.Scale.body.weight(.semibold)).frame(maxWidth: .infinity).frame(height: 36)
+                .foregroundStyle(done ? AtlasStyle.Palette.text(on: AtlasStyle.Palette.blue) : AtlasStyle.Palette.ink)
+                .background(done ? AtlasStyle.Palette.blue.opacity(0.14) : AtlasStyle.Palette.ink.opacity(0.06), in: .rect(cornerRadius: AtlasStyle.Radius.control))
+                .atlasHover().contentShape(.rect)
+        }
+        .buttonStyle(.plain).accessibilityIdentifier("desk.nextBurst")
+        .transaction(value: group.id) { $0.animation = nil }
+        .animation(AtlasStyle.Motion.curve(AtlasStyle.Motion.change, reduceMotion: reduceMotion), value: done)
+        .padding(.horizontal, Self.panelInset).padding(.vertical, 16)
+        .background(alignment: .top) { Rectangle().fill(AtlasStyle.Palette.ink.opacity(0.08)).frame(height: 1) }
     }
     /// The flag first: it is the choice; the stars below are the grade, then the suggested one.
     private func photoMarks(_ photo: OriginalPhoto) -> some View {
@@ -702,7 +821,7 @@ struct IdentificationDesk: View {
             starBar(current, of: photo).padding(.top, 14)
             automaticRow(photo, current: current).padding(.top, 18)
             if OutingsModel.marksInApp(photo) {
-                Text(L("星级和旗标只保存在 App 中，Lightroom 无法读取")).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
+                Text(L("星级和旗标只保存在 App 中，\nLightroom 无法读取")).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
                     .fixedSize(horizontal: false, vertical: true).padding(.top, 10)
             }
         }
@@ -764,13 +883,16 @@ struct IdentificationDesk: View {
     /// The burst: whether it counts as picked (one photo with stars or a flag is enough, as the outing page counts it), how
     /// many of each, and the suggestions for the photos without stars.
     private func burstMarks(_ group: OriginalGroup) -> some View {
-        let flags = group.photos.map { outings.flag(of: $0) }, rated = group.photos.filter { (outings.rating(of: $0) ?? 0) > 0 }.count
-        let counts = [(L("留用", as: "count"), flags.filter { $0 == .picked }.count), (L("排除", as: "count"), flags.filter { $0 == .rejected }.count), (L("评星", as: "count"), rated)].filter { $0.1 > 0 }
+        let whole = group.photos + group.leftOut, flags = whole.map { outings.flag(of: $0) }, picked = flags.filter { $0 == .picked }.count, rated = group.photos.contains { (outings.rating(of: $0) ?? 0) > 0 }
+        // Only some of it on show: which, and how many those are, stand beside its size ("4 张 · 留用 1"), which "1 张" was taken for.
+        let onlyPicks = !group.leftOut.isEmpty && (desk?.reach == .picks || outings.onlyPicked), onlyStars = !group.leftOut.isEmpty && !onlyPicks && outings.filtering
+        let size = onlyPicks ? L("\(whole.count) 张 · 留用 \(picked)") : onlyStars ? L("\(whole.count) 张 · \(outings.filterTitle) \(whole.filter(outings.meetsStars).count)") : L("\(whole.count) 张")
+        let counts = [(L("留用", as: "count"), onlyPicks ? 0 : picked), (L("排除", as: "count"), flags.filter { $0 == .rejected }.count), (L("评星", as: "count"), whole.filter { (outings.rating(of: $0) ?? 0) > 0 }.count)].filter { $0.1 > 0 }
         let open = outings.adoptable(group).count
         return VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(L("本组")).font(AtlasStyle.Scale.body.weight(.semibold))
-                Text(L("\(group.photos.count) 张")).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).monospacedDigit()
+                Text(size).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).monospacedDigit().lineLimit(1)
                 Spacer(minLength: 4)
                 if outings.isPicked(group) {
                     HStack(spacing: 4) { AtlasIcon(symbol: "checkmark.circle", size: 12); Text(L("已选片")) }
@@ -787,7 +909,7 @@ struct IdentificationDesk: View {
             }
             // A photo alone has its own button above.
             if open > 0, group.photos.count > 1 {
-                Button(open == group.photos.count ? L("采纳整组 \(open) 张的自动星级") : rated > 0 ? L("采纳其余 \(open) 张的自动星级") : L("采纳 \(open) 张的自动星级")) { adoptBurst() }
+                Button(open == whole.count ? L("采纳整组 \(open) 张的自动星级") : rated ? L("采纳其余 \(open) 张的自动星级") : L("采纳 \(open) 张的自动星级")) { adoptBurst() }
                     .buttonStyle(AtlasTintedButtonStyle(height: 26)).padding(.top, 18)
                     .accessibilityIdentifier("desk.adoptBurst")
             }
@@ -858,6 +980,7 @@ private struct DeskImage: View {
     let region: CGRect?
     let adjustment: DeskAdjustment
     @Binding var unreadable: String?
+    @Environment(\.atlasOpenSettings) private var openSettings
     @ObservedObject private var contents = PhotoContents.shared
     @State private var tries = 0
     @State private var shown: DeskPhotos.Photo?
@@ -865,6 +988,9 @@ private struct DeskImage: View {
     @State private var adjusted: (key: AdjustKey, image: CGImage)?
     @State private var shownID: String?
     private var failed: Bool { photo.map { $0.id == unreadable } ?? false }
+    /// The box around the bird, while species are being chosen: 选片 has no use for it.
+    private var box: CGRect? { current != nil && region != nil && outings.canIdentify && outings.desk?.mode != .pick ? canvas.box : nil }
+    private var isBusy: Bool { outings.looking || outings.deciding }
     /// Never leaves the previous bird on screen beside the next one's candidates.
     private var current: DeskPhotos.Photo? { shownID == photo?.id ? shown : nil }
     private struct AdjustKey: Hashable { let photo: String?; let adjustment: DeskAdjustment }
@@ -880,19 +1006,30 @@ private struct DeskImage: View {
     private var missing: some View {
         let folder = outings.missing.first(where: \.holdsOriginals)?.ofOriginals
         return VStack(spacing: 8) {
-            AtlasIcon(symbol: "photo.badge.exclamationmark", size: 36).foregroundStyle(.white.opacity(0.4)).padding(.bottom, 4)
-            Text(folder?.title ?? L("此照片无法读取")).font(AtlasStyle.Scale.cardTitle).foregroundStyle(.white.opacity(0.9))
-            if let folder { Text(folder.advice).font(AtlasStyle.Scale.body).foregroundStyle(.white.opacity(0.6)) }
+            VStack(spacing: 8) {
+                AtlasIcon(symbol: "photo.badge.exclamationmark", size: 36).foregroundStyle(.white.opacity(0.4)).padding(.bottom, 4)
+                Text(folder?.title ?? L("此照片无法读取")).font(AtlasStyle.Scale.cardTitle).foregroundStyle(.white.opacity(0.9))
+                if let folder { Text(folder.advice).font(AtlasStyle.Scale.body).foregroundStyle(.white.opacity(0.6)) }
+            }
+            .accessibilityElement(children: .combine).accessibilityIdentifier("desk.unreadable")
+            // As above the outing's photos (`MissingFolderNote`): a folder chosen for this outing alone is changed on its page, not there.
+            if let folder, folder.kinds != [.chosen] {
+                Button(L("打开设置")) { openSettings(.people) }
+                    .buttonStyle(AtlasTintedButtonStyle(role: .pending, symbol: "arrow.right")).padding(.top, 8).accessibilityIdentifier("desk.unreadable.settings")
+            }
         }
-        .multilineTextAlignment(.center).frame(maxWidth: 420).accessibilityElement(children: .combine).accessibilityIdentifier("desk.unreadable")
+        .multilineTextAlignment(.center).frame(maxWidth: 420)
     }
     var body: some View {
-        DeskCanvasView(canvas: canvas, viewport: canvas.viewport, image: image)
+        DeskCanvasView(canvas: canvas, viewport: canvas.viewport, image: image, box: isBusy ? nil : box, isDrawing: canvas.isDrawing)
             .background(AtlasStyle.Palette.viewer)
+            .overlay { DeskBoxMarks(canvas: canvas, box: box, isRead: outings.looking) }
+            .onChange(of: photo?.id) { _, _ in canvas.leaveBox() }
+            .onChange(of: outings.desk?.mode) { _, _ in canvas.leaveBox() }
             .overlay { if failed { missing } else if current == nil { ProgressView().controlSize(.small) } }
             .overlay(alignment: .bottomTrailing) {
                 if let current, !canvas.viewport.isFitted { DeskNavigator(canvas: canvas, small: current.small).padding(12) }
-                else if current != nil, region == nil {
+                else if current != nil, region == nil, !outings.identifying {
                     Text(L("未找到鸟的位置，双击可放大查看。")).font(AtlasStyle.Scale.supporting).foregroundStyle(.white.opacity(0.85))
                         .padding(.horizontal, 8).padding(.vertical, 4).atlasPhotoGlass(.rect(cornerRadius: AtlasStyle.Radius.tag)).padding(12)
                 }
@@ -905,17 +1042,17 @@ private struct DeskImage: View {
                 guard !Task.isCancelled, photo.id == self.photo?.id else { return }
                 unreadable = value == nil ? photo.id : nil
                 guard let value else { shownID = nil; return }
-                let view = await outings.deskView(photo, area: region, image: value.full)
+                let place = await outings.deskPlace(photo, area: region, image: value.full)
                 guard !Task.isCancelled, photo.id == self.photo?.id else { return }
-                canvas.show(imageSize: CGSize(width: value.full.width, height: value.full.height), region: view, photo: photo.id)
+                canvas.show(imageSize: CGSize(width: value.full.width, height: value.full.height), place: place, photo: photo.id)
                 shown = value; shownID = photo.id
                 await outings.preloadDesk(after: photo)
             }
             .onChange(of: region) { _, region in
                 guard let photo, let current else { return }
                 Task {
-                    let view = await outings.deskView(photo, area: region, image: current.full)
-                    if photo.id == self.photo?.id, region == self.region { canvas.found(view) }
+                    let place = await outings.deskPlace(photo, area: region, image: current.full)
+                    if photo.id == self.photo?.id, region == self.region { canvas.found(place) }
                 }
             }
             // A quick smaller copy follows a slider at once; the full-size one comes when it rests.
@@ -974,7 +1111,8 @@ struct OutingNames: Equatable {
         return self.taxon(taxon)
     }
     func species(_ species: OutingSpecies) -> String {
-        guard let taxon = species.taxon else { return species.originalName }
+        // Not matched to a species yet: as below, the name on the checklist is the one to show only in the language it is written in.
+        guard let taxon = species.taxon else { return preference.language().writes(species.originalName) ? species.originalName : species.ebirdCode.flatMap { common[$0] } ?? species.originalName }
         // Without a local name in the preferred language, the name on the user's own checklist is the familiar one, if it is in that language.
         let local = switch preference.language() { case .chinese: taxon.chineseName; case .japanese: taxon.japaneseName; case .english: taxon.englishName }
         if local?.isEmpty == false { return self.taxon(taxon) }
@@ -1036,9 +1174,15 @@ final class BirdNameIndex: @unchecked Sendable {
 /// The burst along the foot of the desk: in the middle of the photo above it, as the viewer's strip is, while there is room
 /// for that beside the photo's name at the right; a longer one starts at the left edge and scrolls.
 enum DeskStrip {
-    static let side: CGFloat = 72, gap: CGFloat = 6, edge: CGFloat = 12, label: CGFloat = 170
+    static let side: CGFloat = 72, gap: CGFloat = 6, edge: CGFloat = 12
+    /// The photo's name at the right and its margin, with the fade before them where the burst goes on under it: no photo is left under any of them.
+    static let fade: CGFloat = 36, name: CGFloat = 150, inset: CGFloat = 14, label = fade + name + inset
     static func leading(_ count: Int, in width: CGFloat) -> CGFloat {
         let photos = CGFloat(count) * side + CGFloat(max(0, count - 1)) * gap
-        return photos + label * 2 <= width ? ((width - photos) / 2).rounded() : edge
+        return photos + (name + inset) * 2 <= width ? ((width - photos) / 2).rounded() : edge
+    }
+    /// Whether the last of them reaches under the name.
+    static func goesOn(_ count: Int, in width: CGFloat) -> Bool {
+        leading(count, in: width) + CGFloat(count) * side + CGFloat(max(0, count - 1)) * gap > width - name - inset
     }
 }

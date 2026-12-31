@@ -76,38 +76,6 @@ struct WorksFolderBar: View {
     }
 }
 
-/// 整理's 资料库中的旧副本: copies inside the library of works now read from a works folder, to put in the Trash.
-struct LeftoverCopiesView: View {
-    @EnvironmentObject private var model: AppModel
-    @ObservedObject private var works = WorksFolderStatus.shared
-    @State private var confirmsTrash = false
-
-    var body: some View {
-        let bytes = works.leftovers.reduce(Int64(0)) { $0 + $1.byteCount }
-        ImportPage(step: nil) {
-            ImportTitleRow(title: L("资料库中的旧副本"), subtitle: L("\(works.leftovers.count) 张 · \(WorksFolderText.bytes(bytes)) · 与成片文件夹中的照片内容相同")) { EmptyView() }
-        } content: {
-            if works.leftovers.isEmpty {
-                // None to put away, but some just stayed: the notice below says so.
-                if works.notice == nil { Text(L("没有旧副本。")).font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.soft).padding(.vertical, 24) }
-            } else {
-                SettingsGroup {
-                    SettingsRow(title: L("成片已改为从成片文件夹读取，旧副本可移到废纸篓。")) {
-                        Button(L("移到废纸篓…")) { confirmsTrash = true }.buttonStyle(SettingsButtonStyle(destructive: true)).accessibilityIdentifier("worksFolder.trashCopies")
-                    }
-                }
-            }
-            if let notice = works.notice { SettingsError(text: notice).padding(.top, 12) }
-        }
-        .alert(L("将 \(works.leftovers.count) 张旧副本移到废纸篓？"), isPresented: $confirmsTrash) {
-            Button(L("取消"), role: .cancel) {}
-            Button(L("移到废纸篓"), role: .destructive) { Task { await model.trashLeftoverCopies() } }
-        } message: { Text(L("成片仍从成片文件夹读取，不受影响。")) }
-        .task { works.notice = nil; await model.reloadWorksFolderInfo() }
-        .accessibilityElement(children: .contain).accessibilityIdentifier("page.leftoverCopies")
-    }
-}
-
 /// Works whose file is not in the works folder any more: their thumbnail as last read, name and where they were.
 struct MissingWorksView: View {
     @EnvironmentObject private var model: AppModel
@@ -118,30 +86,32 @@ struct MissingWorksView: View {
     @State private var marking: Set<UUID> = []
     @State private var confirmsMarking = false
     var body: some View {
-        ImportPage(step: nil) {
+        ImportPage {
             ImportTitleRow(title: L("缺失的成片"), subtitle: subtitle) {
-                Button(L("立即扫描")) { Task { await model.scanWorksFolders() } }.buttonStyle(SettingsButtonStyle())
+                Button(L("立即扫描")) { Task { await model.scanWorksFolders() } }.buttonStyle(AtlasTintedButtonStyle(height: 32))
                     .disabled(works.entries.values.contains { $0.scanning })
                 if !works.missing.isEmpty {
-                    Button(L("全部移除…")) { confirmsRemoveAll = true }.buttonStyle(SettingsButtonStyle(destructive: true))
+                    Button(L("全部移除…")) { confirmsRemoveAll = true }.buttonStyle(AtlasTintedButtonStyle(role: .remove, height: 32))
                         .disabled(model.isBusy).accessibilityIdentifier("missingWorks.removeAll")
                 }
             }
         } content: {
             if !works.held.isEmpty {
                 ImportNote(icon: "exclamationmark.triangle", tint: AtlasStyle.Palette.amber, text: MissingWorksView.heldNote(held: works.held.count, standing: works.standing)) {
-                    Button(L("重新扫描")) { Task { await model.scanWorksFolders() } }.buttonStyle(SettingsButtonStyle())
+                    Button(L("重新扫描")) { Task { await model.scanWorksFolders() } }.buttonStyle(AtlasTintedButtonStyle())
                         .disabled(works.entries.values.contains { $0.scanning })
-                    Button(L("标为缺失…")) { marking = Set(works.held.map(\.id)); confirmsMarking = true }.buttonStyle(SettingsButtonStyle())
+                    Button(L("标为缺失…")) { marking = Set(works.held.map(\.id)); confirmsMarking = true }.buttonStyle(AtlasTintedButtonStyle())
                         .disabled(model.isBusy || works.entries.values.contains { $0.scanning }).accessibilityIdentifier("missingWorks.markHeld")
                 }
-                .accessibilityIdentifier("missingWorks.held")
-                ForEach(works.held) { photo in row(photo, removable: false) }
+                .accessibilityIdentifier("missingWorks.held").padding(.top, AddMetrics.leadInPage)
+                AddRows(items: works.held, words: AddMetrics.words) { row($0, removable: false) }
             }
             if works.missing.isEmpty && works.held.isEmpty {
-                Text(L("没有缺失的成片。")).font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.soft).padding(.vertical, 24)
+                Text(L("没有缺失的成片。")).font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.soft).padding(.top, AddMetrics.leadInPage)
             }
-            ForEach(works.missing) { photo in row(photo, removable: true) }
+            if !works.missing.isEmpty {
+                AddRows(items: works.missing, words: AddMetrics.words) { row($0, removable: true) }.padding(.top, works.held.isEmpty ? AddMetrics.leadInPage : AtlasStyle.Spacing.section)
+            }
         }
         .task { await model.reloadWorksFolderInfo() }
         .alert(L("将 \(marking.count) 张成片标为缺失？"), isPresented: $confirmsMarking) {
@@ -157,23 +127,17 @@ struct MissingWorksView: View {
     /// The file's name as it was in the works folder (a work first imported into the library keeps the name it had then
     /// in the record, which may differ from the folder's).
     private func row(_ photo: Photo, removable: Bool) -> some View {
-        HStack(spacing: AtlasStyle.Spacing.small) {
-            StoredPhotoImage(photoID: photo.id, fill: true, targetPixelSize: 120).frame(width: 48, height: 48).clipShape(.rect(cornerRadius: AtlasStyle.Radius.thumbnail))
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(MissingWorksView.name(photo)).font(AtlasStyle.Scale.body.weight(.medium)).foregroundStyle(AtlasStyle.Palette.ink)
-                    if let identity = identity(photo) { AtlasStatusChip(identity, tone: .done) }
-                }
-                Text(missingDetail(photo)).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).lineLimit(1).truncationMode(.middle)
-            }
-            Spacer(minLength: 0)
+        AddRow(detail: missingDetail(photo)) { AddPictureView(picture: .work(photo.id), pixels: 160) } title: {
+            Text(MissingWorksView.name(photo))
+            if let identity = identity(photo) { AtlasStatusChip(identity, tone: .done) }
+        } trailing: {
             if removable {
-                Button(L("移除")) { Task { await model.removeMissingWorks([photo.id]) } }.buttonStyle(SettingsButtonStyle(destructive: true))
+                Button(L("移除")) { Task { await model.removeMissingWorks([photo.id]) } }.buttonStyle(.addPill(.remove))
                     .disabled(model.isBusy).accessibilityIdentifier("missingWorks.remove")
             }
         }
-        .padding(.vertical, 8)
-        .overlay(alignment: .bottom) { Rectangle().fill(AtlasStyle.Palette.ink.opacity(0.08)).frame(height: 1) }
+        // A folder's path and a file's name say most at their end.
+        .truncationMode(.middle)
     }
     /// "52 张待确认" while a look held back; otherwise the marked works and how they come back.
     private var subtitle: String {
@@ -213,64 +177,5 @@ struct MissingWorksView: View {
         if let captured = PhotoTimeline.captured(photo) { parts.append(L("\(OutingText.full(String(captured.prefix(10))))拍摄")) }
         if model.worksFolderPeople.count > 1, let name = model.worksFolderPeople.first(where: { $0.id == photo.fields.photographerPersonID })?.displayName { parts.insert(name, at: 0) }
         return parts.joined(separator: " · ")
-    }
-}
-
-/// The works a look through a works folder added on one day, written as an earlier import is: the three numbers, then
-/// the works as a square grid; a click opens one large.
-struct WorksArrivalView: View {
-    @EnvironmentObject private var model: AppModel
-    @ObservedObject private var works = WorksFolderStatus.shared
-    let key: String
-    @State private var photos: [Photo] = []
-    @State private var identified = 0
-
-    var body: some View {
-        let arrival = works.arrivals.first { $0.id == key }
-        ImportPage(step: nil) {
-            if let arrival {
-                ImportTitleRow(title: L("\(CSVReviewGroup.dayTitle(arrival.day))新增的成片"), subtitle: OrganizeImportEntry.localTime(arrival.latest) + L(" · 新增 \(arrival.photoIDs.count) 张 · 成片文件夹")) { EmptyView() }
-            }
-        } content: {
-            if let arrival {
-                let waiting = max(0, arrival.photoIDs.count - identified)
-                ImportCardRow {
-                    ImportCard(label: L("新增"), value: arrival.photoIDs.count.grouped, detail: L("张成片"), valueColor: AtlasStyle.Palette.blue) { _ in EmptyView() }
-                    ImportCard(label: L("已鉴定"), value: identified.grouped, detail: L("张已有物种")) { _ in EmptyView() }
-                    ImportCard(label: L("待鉴定"), value: waiting.grouped, detail: L("张在“待鉴定成片”中"), valueColor: waiting > 0 ? AtlasStyle.Palette.amberText : AtlasStyle.Palette.ink) { _ in EmptyView() }
-                }
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 128), spacing: 4)], spacing: 4) {
-                    ForEach(arrival.photoIDs, id: \.self) { id in
-                        Button { open(id, arrival) } label: {
-                            Color.clear.aspectRatio(1, contentMode: .fit).overlay {
-                                GeometryReader { proxy in
-                                    StoredPhotoImage(photoID: id, fill: true, targetPixelSize: Int(ceil(proxy.size.width * (NSScreen.main?.backingScaleFactor ?? 2))))
-                                        .frame(width: proxy.size.width, height: proxy.size.height).clipped()
-                                }
-                            }
-                            .clipShape(.rect(cornerRadius: AtlasStyle.Radius.photo)).atlasPhotoHover(radius: AtlasStyle.Radius.photo).contentShape(.rect)
-                        }
-                        .buttonStyle(AtlasPhotoButtonStyle(kind: .open))
-                    }
-                }
-                .task(id: arrival.id + "|\(model.organizeCounts[.unidentifiedPhotos] ?? 0)") { await load(arrival) }
-            } else {
-                Text(L("此批成片已不在列表中。")).font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.soft).padding(.vertical, 24)
-            }
-        }
-        .accessibilityElement(children: .contain).accessibilityIdentifier("page.worksArrival")
-    }
-
-    private func load(_ arrival: WorksArrival) async {
-        guard let library = try? await model.workspace.library() else { return }
-        identified = (try? await library.identifiedWorkCount(arrival.photoIDs)) ?? 0
-        let found = (try? await library.photos(ids: Set(arrival.photoIDs))) ?? []
-        let order = Dictionary(uniqueKeysWithValues: arrival.photoIDs.enumerated().map { ($1, $0) })
-        photos = found.sorted { (order[$0.id] ?? 0) < (order[$1.id] ?? 0) }
-    }
-
-    private func open(_ id: UUID, _ arrival: WorksArrival) {
-        guard !photos.isEmpty else { return }
-        model.openPhotoBrowser(id, photos: photos, backTitle: L("\(CSVReviewGroup.dayTitle(arrival.day))新增的成片"))
     }
 }

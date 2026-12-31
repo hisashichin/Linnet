@@ -8,6 +8,8 @@ import SwiftUI
 struct PlaceBackdrop: View {
     let places: [CGPoint]
     let provinces: Set<String>
+    /// Framed by the places alone. A province may reach far beyond them: Tokyo's islands lie a thousand kilometres out at sea.
+    var framesPlaces = false
 
     /// Nil when the outings give neither a place nor a province, so the caller keeps its plain ground.
     static func of(_ outings: [Outing]) -> PlaceBackdrop? {
@@ -29,12 +31,12 @@ struct PlaceBackdrop: View {
         let countries = Set(provinces.compactMap { ProvinceShapes.byCode[$0]?.country })
         let regions = countries.sorted().flatMap { shapes.provinces(in: $0) }
         let focus = regions.filter { provinces.contains($0.code) }.reduce(CGRect.null) { $0.union($1.box) }
-        let target = places.reduce(focus) { $0.union(CGRect(origin: $1, size: .zero)) }
+        let target = places.reduce(framesPlaces && !places.isEmpty ? .null : focus) { $0.union(CGRect(origin: $1, size: .zero)) }
         Canvas { context, size in
             context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Self.water))
             guard !target.isNull, size.width > 0, size.height > 0 else { return }
             // At least about a degree across, so one small city does not fill the banner with three outlines.
-            let span = max(target.width, target.height) * 0.15 + 0.02
+            let span = max(target.width, target.height) * 0.15 + (framesPlaces ? 0.03 : 0.02)
             let frame = target.insetBy(dx: -span, dy: -span)
             let scale = min(size.width * 0.8 / frame.width, size.height * 0.85 / frame.height)
             let transform = CGAffineTransform(translationX: size.width * 0.6, y: size.height * 0.45)

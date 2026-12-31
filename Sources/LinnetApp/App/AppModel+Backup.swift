@@ -28,7 +28,7 @@ extension AppModel {
             do {
                 let backup = try await workspace.library().createBackup(at: target, allowsPhotoIssues: true, progress: maintenanceReporter())
                 createdBackup = backup
-                maintenanceMessage = backup.photoIssues.isEmpty ? L("完整备份已创建并校验：") + target.path
+                maintenanceMessage = backup.photoIssues.isEmpty ? L("完整备份已创建并校验。")
                     : L("备份已创建，但资料库中有 \(backup.photoIssues.count) 张照片缺失或损坏。补齐后请重新备份。")
             } catch { handleMaintenanceError(error) }
             endMaintenance()

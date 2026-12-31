@@ -10,32 +10,18 @@ struct DashboardView: View {
     var body: some View { HomePage(outings: model.outingsModel, browser: model.personalLifeDex) }
 }
 
-/// The cover's photos for one day: the year's best works, one per species, five at a time. The same five all day;
-/// the next day the next five, until the whole pool has come round.
-enum HomeCarousel {
-    static let size = 5
-    /// Seconds each photo stays, and the cross-fade between two.
-    static let interval: Double = 7
-    static let fade: Double = 0.8
-    static func daily<T>(_ pool: [T], day: Int) -> [T] {
-        guard pool.count > size else { return pool }
-        let start = (day * size) % pool.count
-        return (0..<size).map { pool[(start + $0) % pool.count] }
-    }
-    /// The slides lying on one another after a change: the new one on top of those still under it.
-    static func stack(_ slides: [Int], entering new: Int) -> [Int] { slides.filter { $0 != new } + [new] }
-    /// Days since 1970 on the local calendar, so the set changes at local midnight.
-    static func dayNumber(_ date: Date = Date()) -> Int {
-        let calendar = Calendar(identifier: .gregorian)
-        return calendar.dateComponents([.day], from: calendar.startOfDay(for: Date(timeIntervalSince1970: 0)), to: calendar.startOfDay(for: date)).day ?? 0
-    }
+/// How many of the latest species stand in a row. Six where names are English: at eight a quarter of them were cut in the usual window, two thirds
+/// in the smallest. Six too for Japanese ones in a narrow window, where a quarter were cut at eight and one in twenty-five is at six.
+enum HomeTiles {
+    static func count(width: CGFloat, names: NameLanguage) -> Int { width < 760 ? 4 : names == .english || names == .japanese && width < 1080 ? 6 : 8 }
 }
 
 /// What the cover says of its year.
 enum HomeNumbers {
-    /// A number is on this page once: where all of the year's species are new, as in the first year, the second says nothing.
+    /// A number is on this page once: where all of the year's species are new, as in the first year, the second says nothing. With finished photos
+    /// alone there is neither a species nor an outing yet, and no noughts are written for them.
     static func numbers(seen: Int, new: Int, outings: Int) -> [(Int, String)] {
-        [(seen, L("种"))] + (new == seen ? [] : [(new, L("种新增"))]) + [(outings, L("次出行", as: outings == 1 ? "one" : nil))]
+        (seen == 0 ? [] : [(seen, L("种"))]) + (new == seen ? [] : [(new, L("种新增"))]) + (outings == 0 ? [] : [(outings, L("次出行", as: outings == 1 ? "one" : nil))])
     }
 }
 
@@ -49,9 +35,9 @@ enum HomeYear {
     }
 }
 
-/// What the home page's next-step card says about the latest complete checklist (see `HomeNextStep.outing`). Done only when
-/// its originals were read and every photo is identified and every burst looked at: with no originals folder nothing
-/// has been read, which is not the same as nothing left.
+/// What the home page's next-step card says about the latest complete checklist (see `HomeNextStep.outing`). Done once
+/// its originals were read and every photo is identified; picking and finished photos may be left out.
+/// With no originals folder nothing has been read, which is not the same as nothing left.
 enum HomeNextStep: Equatable {
     case noOuting
     /// Neither an originals folder nor folders chosen for the outing.
@@ -59,21 +45,18 @@ enum HomeNextStep: Equatable {
     case identify(photos: Int)
     /// An earlier outing with something left to identify, shown once the latest is done.
     case unfinished
-    case pick(bursts: Int)
-    /// Finished photos without an original, named in 整理.
-    case identifyWorks(photos: Int)
     case reading
     /// The originals were read and none belong to this outing, nor do finished photos.
     case noOriginals
+    /// The folder its originals are in is not there: its disk is not connected, or it was moved or deleted.
+    case missingFolder(MissingFolder)
     case done
 
-    static func of(hasOuting: Bool, hasOriginalsSource: Bool, reading: Bool, photos: Int, open: Int, looked: Int, bursts: Int, works: Int = 0, unnamed: Int = 0) -> Self {
+    static func of(hasOuting: Bool, hasOriginalsSource: Bool, reading: Bool, photos: Int, open: Int, works: Int = 0) -> Self {
         guard hasOuting else { return .noOuting }
         guard hasOriginalsSource || works > 0 else { return .noOriginalsFolder }
         if open > 0 { return .identify(photos: open) }
-        if bursts > looked { return .pick(bursts: bursts - looked) }
         if photos == 0, reading { return .reading }
-        if unnamed > 0 { return .identifyWorks(photos: unnamed) }
         if photos == 0, works == 0 { return .noOriginals }
         return .done
     }
@@ -84,15 +67,33 @@ enum HomeNextStep: Equatable {
         guard state == .done || state == .noOriginals else { return nil }
         return outings.first { unfinished.contains($0.id) && $0.id != outing?.id }
     }
+    /// With the folder of its originals not there, what is left on the outing waits for that: the desk had only a black stage to show. What is done stays
+    /// done, and an outing without originals in a folder nobody can look into may well have some. `onlyWorks`: what is left are finished photos, which
+    /// the desk shows without that folder, unless theirs went with the same disk.
+    func waiting(for folder: MissingFolder?, onlyWorks: Bool = false) -> Self {
+        guard let folder else { return self }
+        switch self {
+        case .identify where onlyWorks && !folder.kinds.contains(.works): return self
+        case .identify, .unfinished, .noOriginals: return .missingFolder(folder)
+        case .noOuting, .noOriginalsFolder, .reading, .missingFolder, .done: return self
+        }
+    }
+    /// The folders the photos of an outing are in. One with folders chosen for it reads its originals only from those.
+    static func folders(root: URL?, chosen: [OutingFolder], works: URL? = nil) -> [(kind: MissingFolder.Kind, url: URL)] {
+        var result = chosen.map { (kind: MissingFolder.Kind.chosen, url: URL(fileURLWithPath: $0.path, isDirectory: true)) }
+        if chosen.isEmpty, let root { result.append((kind: .originals, url: root)) }
+        if let works { result.append((kind: .works, url: works)) }
+        return result
+    }
+    /// `MissingFolder.title` as the rest of a line, not a heading, and shorter where the card is narrow.
+    static func words(_ folder: MissingFolder) -> (full: String, short: String) {
+        if folder.disk != nil { return (full: L("原片文件夹未连接", as: "inline"), short: L("原片未连接")) }
+        return (full: L("找不到原片文件夹", as: "inline"), short: L("找不到原片"))
+    }
     /// Something for the person to do (amber, "下一步").
     var pending: Bool {
-        switch self { case .noOuting, .noOriginalsFolder, .identify, .unfinished, .pick, .identifyWorks: true; case .reading, .noOriginals, .done: false }
+        switch self { case .noOuting, .noOriginalsFolder, .identify, .unfinished, .missingFolder: true; case .reading, .noOriginals, .done: false }
     }
-}
-
-struct HomeSlide {
-    let photo: Photo
-    let taxon: Taxon?
 }
 
 /// What the page says of the whole atlas and of all outings, worked out once for the same ones. The page is drawn again with every originals
@@ -104,7 +105,7 @@ struct HomeSlide {
     private var year: (revision: Int, outings: [Outing], photos: [String: Int], value: Year)?
     func atlas(_ browser: LifeDexBrowserModel) -> Atlas {
         if let atlas, atlas.revision == browser.derivedRevision { return atlas.value }
-        let person = browser.numberingPerson?.id, cards = browser.cards
+        let person = browser.numberingPerson?.id, cards = browser.counted
         let value = Atlas(years: Array(cards.reduce(into: Set<String>()) { years, card in years.formUnion(browser.sightings(of: card)?.years ?? []); if let first = card.firstDate { years.insert(String(first.prefix(4))) } }),
                           numbered: cards.compactMap { card in person.flatMap { card.number(personID: $0) }.map { (card, $0) } }.sorted { $0.1 > $1.1 },
                           reached: LifeMilestones.reached(in: cards, personID: person))
@@ -112,7 +113,7 @@ struct HomeSlide {
     }
     func year(_ browser: LifeDexBrowserModel, _ outings: [Outing], _ photos: [String: Int]) -> Year {
         if let year, year.revision == browser.derivedRevision, year.photos == photos, year.outings == outings { return year.value }
-        let found = HomeYear.latest(outingDates: outings.map(\.date), photoYears: Array(photos.keys), speciesYears: atlas(browser).years), cards = browser.cards
+        let found = HomeYear.latest(outingDates: outings.map(\.date), photoYears: Array(photos.keys), speciesYears: atlas(browser).years), cards = browser.counted
         let value = Year(year: found,
                          seen: found.map { y in cards.filter { browser.sightings(of: $0)?.years.contains(y) == true || $0.firstDate?.hasPrefix(y) == true }.count } ?? 0,
                          new: found.map { y in cards.filter { $0.firstDate?.hasPrefix(y) == true }.count } ?? 0, trips: found.map { y in outings.filter { $0.date.hasPrefix(y) }.listCount } ?? 0)
@@ -127,14 +128,21 @@ private struct HomePage: View {
     @AppStorage(SpeciesNamePreference.key) private var preference = SpeciesNamePreference.automatic
     /// The last cover and photo counts, so coming back to the home page shows them at once while they are read again;
     /// kept with the library and member they belong to, so another member's never show.
-    @MainActor private static var shown: (key: String, photoYears: [String: Int], slides: [HomeSlide]) = ("", [:], [])
+    @MainActor private static var shown: (key: String, photoYears: [String: Int], strips: [HomeStrip]) = ("", [:], [])
     @State private var shownKey = HomePage.shown.key
     @State private var storedYears: [String: Int] = HomePage.shown.photoYears
-    @State private var storedSlides: [HomeSlide] = HomePage.shown.slides
+    @State private var storedStrips: [HomeStrip] = HomePage.shown.strips
     /// The card's outing as read for it, when it is not the one open on the outings page (that one's own state is used);
     /// the last reading is kept, so coming back shows it at once (not "正在读取原片…") while it is read again.
     @MainActor private static var lastProgress: OutingsModel.Progress?
     @State private var cardProgress: OutingsModel.Progress? = HomePage.lastProgress
+    /// The folder with the originals of the card's outing, when it is not there; the last answer is kept like the progress, or coming back
+    /// the card would say "继续鉴定" for a moment.
+    private struct Away { let outing: OutingKey, folder: MissingFolder? }
+    @MainActor private static var lastAway: Away?
+    @State private var away: Away? = HomePage.lastAway
+    /// Counts the times the app came to the front, where a folder may have been put back in Finder meanwhile.
+    @State private var returns = 0
     /// The member is still at the three first steps (a library begun with the setup assistant).
     private var beginning: Bool { _ = stepsFinished; return FirstSteps.isOpen(model.snapshot?.manifest.libraryID, model.selectedPersonID) }
     @State private var stepsFinished = 0
@@ -142,18 +150,17 @@ private struct HomePage: View {
     private var memberKey: String { (model.snapshot?.manifest.libraryID.uuidString ?? "") + "|" + (model.selectedPersonID?.uuidString ?? "") }
     /// The member's finished photos by the year they were taken, counted in the library (not from the cover's candidates).
     private var photoYears: [String: Int] { shownKey == memberKey ? storedYears : [:] }
-    private var slides: [HomeSlide] { shownKey == memberKey ? Array(storedSlides.filter { !unreadable.contains($0.photo.id) }.prefix(HomeCarousel.size - (review == nil ? 0 : 1))) : [] }
-    /// The year in review: the first of the five, once the year has three weeks with an outing.
+    private var strips: [HomeStrip] { shownKey == memberKey ? storedStrips.filter { !unreadable.contains($0.photo.id) } : [] }
+    /// The year in review: it opens first, once the year has three weeks with an outing.
     private var review: ReviewCover? { model.reviewCoverKey == memberKey ? model.reviewCover : nil }
     /// Cover photos whose file cannot be read now; with none left the cover is the map of the year.
     @State private var unreadable: Set<UUID> = []
     @ObservedObject private var contents = PhotoContents.shared
-    /// The cover photo on screen; the arrow keys and the dots move it.
-    @State private var slideIndex = 0
+    /// Which of the cover's strips is open; the arrow keys move it.
+    @StateObject private var player = HomeStripsPlayer()
     @FocusState private var pageFocused: Bool
     @State private var error: String?
-    @State private var width: CGFloat = 900
-    @State private var height: CGFloat = 800
+    @State private var room = CGSize(width: 900, height: 800)
     @Environment(\.atlasPageInset) private var inset
     @Environment(\.atlasContentMaxWidth) private var contentLimit
     @Environment(\.atlasOpenSettings) private var openSettings
@@ -179,14 +186,16 @@ private struct HomePage: View {
                         lifers
                         if let error { Text(error).font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.red).textSelection(.enabled) }
                     }
-                    .atlasPagePadding().frame(maxWidth: .infinity, alignment: .topLeading)
+                    // `minWidth`: no wider than the window, though the cover is still as wide as the page was before. Held open by it, a window made
+                    // narrower was measured at its old width, and the page stayed cut at both sides.
+                    .atlasPagePadding().frame(minWidth: 0, maxWidth: .infinity, alignment: .topLeading)
                 }
-                .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
-                    width = max(320, (AtlasPageMetrics.contentWidth(size.width, limit: contentLimit) - inset * 2).rounded(.down)); height = size.height
-                }
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { room = $0 }
                 // ← → step through the cover photos; only while the home page has the keyboard, so typing elsewhere is untouched.
                 .focusable().focused($pageFocused).focusEffectDisabled()
                 .onAppear { pageFocused = true }
+                // The keys are the page's again once the photo over it is closed.
+                .onChange(of: model.isViewingPhoto) { _, viewing in if !viewing { pageFocused = true } }
                 .onKeyPress(.leftArrow) { step(-1) }
                 .onKeyPress(.rightArrow) { step(1) }
             }
@@ -199,8 +208,12 @@ private struct HomePage: View {
         // From the menu: onto its cover first, then open.
         .task(id: model.wantsReview) {
             guard model.wantsReview else { return }
-            slideIndex = 0; try? await Task.sleep(for: .milliseconds(350)); model.wantsReview = false
-            if let review { model.openReview(review, words: AnyView(HomeCoverWords.of(review))) }
+            // Another member's just now: their year is still being read. Whoever has none stays on the page.
+            for _ in 0..<100 where model.reviewCoverKey != memberKey && !Task.isCancelled { try? await Task.sleep(for: .milliseconds(50)) }
+            let stands = strips.isEmpty || player.open == strips.count
+            if !stands { player.turn(to: strips.count, .asked) }
+            try? await Task.sleep(for: .milliseconds(stands ? 350 : 850)); model.wantsReview = false
+            if let review, !Task.isCancelled { model.openReview(review, words: strips.isEmpty ? AnyView(HomeCoverWords.of(review)) : AnyView(HomeCoverWords(title: "", numbers: [], trailing: AnyView(ReviewCoverLink())))) }
         }
         .task(id: preference) {
             if let store = try? await model.workspace.library() { await browser.loadNames(preference.language(), store: store) }
@@ -208,22 +221,22 @@ private struct HomePage: View {
         }
     }
 
-    /// The grid under everything: species tiles across, half of them under each card above. Six where names are English:
-    /// at eight a quarter of them were cut in the usual window, two thirds in the smallest.
-    private var tiles: Int { width < 760 ? 4 : preference.language() == .english ? 6 : 8 }
+    /// Between the page's margins, which change with the window too: worked out as the window was measured, it kept the margins of before.
+    private var width: CGFloat { max(320, (AtlasPageMetrics.contentWidth(room.width, limit: contentLimit) - inset * 2).rounded(.down)) }
+    /// The grid under everything: species tiles across, half of them under each card above.
+    private var tiles: Int { HomeTiles.count(width: width, names: preference.language()) }
     private var tileSide: CGFloat { (width - AtlasStyle.cardGap * CGFloat(tiles - 1)) / CGFloat(tiles) }
     private static let rowHeight: CGFloat = 80
     /// The page fills the window: the cover takes what the next-step row and the species row leave, within limits.
     private var coverHeight: CGFloat {
         let section = AtlasStyle.Spacing.section, stepRow = Self.rowHeight, speciesRow = 24 + 12 + tileSide + 6 + 20 + 18
         let rest = section * 2 + stepRow + section * 2 + speciesRow
-        return min(720, max(240, (height - rest).rounded(.down)))
+        return min(720, max(240, (room.height - rest).rounded(.down)))
     }
 
     private func step(_ offset: Int) -> KeyPress.Result {
-        let count = slides.count + (review == nil ? 0 : 1)
-        guard count > 1, model.review == nil else { return .ignored }
-        slideIndex = (slideIndex + offset + count) % count
+        guard strips.count + (review == nil ? 0 : 1) > 1, !strips.isEmpty, model.review == nil, !model.isViewingPhoto else { return .ignored }
+        player.step(offset)
         return .handled
     }
 
@@ -232,27 +245,42 @@ private struct HomePage: View {
     private var speciesYears: [String] { figures.atlas(browser).years }
     private var year: String? { figures.year(browser, outings.outings, photoYears).year }
     private static var today: String { LifeMilestones.day.string(from: Date()) }
-    private func captured(_ photo: Photo) -> String? { photo.fields.correctedCaptureLocal ?? photo.fields.captureLocal }
 
     private var hero: some View {
-        let told = figures.year(browser, outings.outings, photoYears), year = told.year, seen = told.seen, new = told.new, trips = told.trips
-        return HomeCover(slides: slides, review: review, opening: model.opening, isReviewOpen: model.review != nil, openReview: openReview, index: $slideIndex, unreadable: { unreadable.insert($0); slideIndex = 0 }, height: coverHeight, title: year.map { L("\($0) 年") } ?? L("今年"),
-                         coverShown: model.opening.pageIsReady,
-                         numbers: HomeNumbers.numbers(seen: seen, new: new, outings: trips),
-                         caption: caption, outing: outing(of:), open: { slide in
-            guard let outing = outing(of: slide) else { return }
-            model.outingRequest = .outing(outing.id); model.navigate(to: .outings)
-        }, backdrop: slides.isEmpty ? year.flatMap { y in PlaceBackdrop.of(outings.outings.filter { $0.date.hasPrefix(y) }) } : nil)
+        let told = figures.year(browser, outings.outings, photoYears), year = told.year, strips = strips
+        let title = year.map { L("\($0) 年") } ?? L("今年"), numbers = HomeNumbers.numbers(seen: told.seen, new: told.new, outings: told.trips)
+        let today = HomeStrips.today(strips, day: HomeStrips.dayNumber(), review: review != nil)
+        return Group {
+            if strips.isEmpty {
+                HomePlainCover(review: review, opening: model.opening, isReviewOpen: model.review != nil, openReview: openReview, height: coverHeight, title: title, numbers: numbers, coverShown: model.opening.pageIsReady,
+                               // Whether there are finished photos is only known once they are read: until then a quiet plate, for the map says there are none.
+                               backdrop: shownKey != memberKey ? nil : year.flatMap { y in PlaceBackdrop.of(outings.outings.filter { $0.date.hasPrefix(y) }) }.map { var map = $0; map.framesPlaces = true; return map })
+            } else {
+                HomeStripsCover(player: player, strips: strips, today: today, review: review, opening: model.opening, isReviewOpen: model.review != nil, openReview: openReview, size: CGSize(width: width, height: coverHeight),
+                                title: title, numbers: numbers, caption: caption, look: look, coverShown: model.opening.pageIsReady, unreadable: { unreadable.insert($0) })
+            }
+        }
+        // Other photos, or the review come or gone: it begins again, unless the photo that was open is still among them.
+        .onChange(of: Round(photos: strips.map(\.photo.id), hasReview: review != nil), initial: true) { old, new in
+            let count = new.photos.count + (new.hasReview ? 1 : 0), was = old == new || old.hasReview != new.hasReview || !old.photos.indices.contains(player.open) ? nil : new.photos.firstIndex(of: old.photos[player.open])
+            player.stand(at: was ?? (new.hasReview ? new.photos.count : today.first ?? 0), of: count)
+        }
     }
-    /// The outing a photo was taken on, when it is clear which (see `OutingsModel.outing(of:)`). With two outings that
-    /// day and no way to tell, the cover opens nothing rather than a guess.
-    private func outing(of slide: HomeSlide) -> Outing? { outings.outing(of: slide.photo).outing }
+    private struct Round: Equatable { let photos: [UUID], hasReview: Bool }
     private func openReview(_ words: AnyView) { if let review { model.openReview(review, words: words) } }
-    /// "普通鸬鹚 · 2026年11月19日": the species and the date. The place is one click away, on the outing itself.
-    private func caption(_ slide: HomeSlide) -> Text? {
-        guard let date = captured(slide.photo) else { return nil }
-        let species = slide.taxon.map { AtlasTypesetting.text(browser.names($0, preference: preference).primary) }
-        let parts = [species, Text(Self.monthDay(String(date.prefix(10))))].compactMap { $0 }
+    /// The open strip's photo large, over the home page, with the others of its day beside it in the order they were taken. Every strip does
+    /// the same, whether its photo is of an outing or not; its date leads on to the outing.
+    private func look(at strip: HomeStrip) {
+        Task {
+            let day = (try? await model.workspace.library().browsePhotos(HomeStrips.sameDay(strip.taken, person: model.selectedPersonID), limit: 500, offset: 0).photos) ?? []
+            guard model.selection == .dashboard, model.review == nil, !model.isViewingPhoto else { return }
+            model.openPhotoBrowser(strip.photo.id, photos: day.contains { $0.id == strip.photo.id } ? HomeStrips.inTime(day) : [strip.photo])
+        }
+    }
+    /// "普通鸬鹚 · 2026年11月19日": the species and the date. The place is beside the photo, one click away.
+    private func caption(_ strip: HomeStrip) -> Text? {
+        let species = strip.taxon.map { AtlasTypesetting.text(browser.names($0, preference: preference).primary) }
+        let parts = [species, Text(Self.monthDay(String(strip.taken.prefix(10))))].compactMap { $0 }
         return Text.run(parts, separator: " · ")
     }
     static func monthDay(_ day: String) -> String { OutingText.full(day) }
@@ -261,26 +289,28 @@ private struct HomePage: View {
 
     // MARK: Next step and the next milestone
 
-    /// The one thing left on the latest complete checklist: setting the originals folder, photos to identify, else bursts
-    /// to pick; with no outing at all, importing observations. Two lines: a small label, then the outing and what is left.
+    /// The one thing left on the latest complete checklist: setting the originals folder, or photos to identify; with no
+    /// outing at all, importing observations. Two lines: a small label, then the outing and what is left.
     private var nextStep: some View {
-        var outing = HomeNextStep.outing(in: outings.outings), state: HomeNextStep
+        var outing = HomeNextStep.outing(in: outings.outings), state: HomeNextStep, onlyWorks = false
         if let outing, outing.id == outings.selectedID {
             // Open on the outings page too: its own state, which follows identifying as it goes.
-            let pick = outings.pickProgress
             state = HomeNextStep.of(hasOuting: true, hasOriginalsSource: outings.originalsRoot != nil || !outings.outingFolders.isEmpty,
                                     // Not read yet, being read, or the originals folder being looked through: still reading.
                                     reading: outings.readingDetail || outings.isWorking || outings.readDetailID != outing.id, photos: outings.photos.count,
-                                    open: outings.openGroups.reduce(0) { $0 + $1.photos.count }, looked: pick.looked, bursts: pick.total,
-                                    works: outings.loneWorks.count, unnamed: outings.review?.unnamedWorkIDs.count ?? 0)
+                                    open: outings.openGroups.reduce(0) { $0 + $1.photos.count },
+                                    works: outings.loneWorks.count)
+            onlyWorks = outings.openGroups.allSatisfy(\.isWork)
         } else if let outing, let read = cardProgress, read.outing == outing.id {
             state = HomeNextStep.of(hasOuting: true, hasOriginalsSource: read.hasOriginalsSource, reading: false, photos: read.photos,
-                                    open: read.open, looked: read.looked, bursts: read.bursts, works: read.loneWorks, unnamed: read.unnamedWorks)
+                                    open: read.open, works: read.loneWorks)
+            onlyWorks = read.photos == 0
         } else {
             state = outing == nil ? .noOuting : .reading
         }
         if let other = HomeNextStep.earlier(than: outing, state: state, in: outings.outings, unfinished: outings.unfinished) { outing = other; state = .unfinished }
-        let dot = state.pending ? AtlasStyle.Palette.amber : state == .done ? AtlasStyle.Palette.blue : AtlasStyle.Palette.soft
+        if let away, away.outing == outing?.id { state = state.waiting(for: away.folder, onlyWorks: onlyWorks) }
+        let shown = outing, dot = state.pending ? AtlasStyle.Palette.amber : state == .done ? AtlasStyle.Palette.blue : AtlasStyle.Palette.soft
         return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
@@ -291,19 +321,20 @@ private struct HomePage: View {
                 }
                 if let outing {
                     switch state {
-                    case .identify(let photos), .identifyWorks(let photos):
+                    case .identify(let photos):
                         // Full when there is room; narrower, the city goes, then the place itself.
                         nextLines(outing, L("尚有 \(photos) 张照片待鉴定"), short: L("\(photos) 张待鉴定"))
                     case .unfinished:
                         nextLines(outing, L("鉴定未完成"), short: L("鉴定未完成"))
-                    case .pick(let bursts):
-                        nextLines(outing, L("尚有 \(bursts) 组照片待选片"), short: L("\(bursts) 组待选片"))
                     case .noOriginalsFolder:
                         nextLines(outing, L("尚未设置原片文件夹"), short: L("未设原片文件夹"))
                     case .reading:
                         nextLines(outing, L("正在读取原片…"), short: L("正在读取…"))
                     case .noOriginals:
                         nextLines(outing, L("原片文件夹中没有本次出行的照片"), short: L("没有原片"))
+                    case .missingFolder(let folder):
+                        let words = HomeNextStep.words(folder)
+                        nextLines(outing, words.full, short: words.short)
                     case .done, .noOuting:
                         nextLines(outing, L("本次出行已整理完毕"), short: L("已整理完毕"))
                     }
@@ -320,20 +351,27 @@ private struct HomePage: View {
         }
         .padding(.horizontal, 20).frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(AtlasStyle.Palette.card, in: .rect(cornerRadius: AtlasStyle.Radius.card))
+        // Looked for again with every disk connected or taken away, and when the app comes back to the front.
+        .task(id: FolderLook(outing: shown?.id, root: shown.flatMap { outings.savedRoot($0.id.personID) }, disks: contents.disks, returns: returns)) { if let shown { await lookForFolder(of: shown) } }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in returns += 1 }
+    }
+    private struct FolderLook: Equatable { let outing: OutingKey?, root: URL?, disks: Int, returns: Int }
+    /// Away from the main thread: a disk may take its time to answer. The outings page asks the same for the outing open there (`OutingsModel.missing`), which need not be this one.
+    private func lookForFolder(of outing: Outing) async {
+        let person = outing.id.personID, folders = HomeNextStep.folders(root: outings.savedRoot(person), chosen: outings.folders(for: outing.id, in: outings.allFolders(person)) ?? [], works: model.worksFolder(person))
+        let found = await Task.detached(priority: .userInitiated) { MissingFolder.among(folders).first(where: \.holdsOriginals) }.value
+        guard !Task.isCancelled else { return }
+        away = Away(outing: outing.id, folder: found); Self.lastAway = away
     }
     @ViewBuilder private func nextButton(_ state: HomeNextStep, _ outing: Outing?) -> some View {
         switch state {
-        case .identify, .unfinished, .pick:
-            let identify = { if case .pick = state { false } else { true } }()
-            Button(identify ? L("继续鉴定") : L("继续选片")) {
+        case .identify, .unfinished:
+            Button(L("继续鉴定")) {
                 guard let outing else { return }
-                model.outingRequest = identify ? .desk(outing.id) : .outing(outing.id); model.navigate(to: .outings)
+                model.outingRequest = .desk(outing.id); model.navigate(to: .outings)
             }
             .buttonStyle(AtlasTintedButtonStyle(role: .pending, symbol: "arrow.right")).disabled(model.holdsPageActions)
             .accessibilityIdentifier("home.next")
-        case .identifyWorks:
-            Button(L("前往鉴定")) { model.openOrganize(.unidentified) }
-                .buttonStyle(AtlasTintedButtonStyle(role: .pending, symbol: "arrow.right")).disabled(model.holdsPageActions).accessibilityIdentifier("home.next")
         case .noOriginalsFolder:
             Button(L("打开设置")) { openSettings(.people) }
                 .buttonStyle(AtlasTintedButtonStyle(role: .pending, symbol: "arrow.right")).accessibilityIdentifier("home.settings")
@@ -341,21 +379,24 @@ private struct HomePage: View {
             Button(L("导入 eBird 清单")) { Task { await model.chooseObservationCSV() } }
                 .buttonStyle(AtlasTintedButtonStyle(role: .pending)).disabled(model.isBusy)
                 .accessibilityIdentifier("home.import")
-        case .reading, .noOriginals, .done:
+        // The outing's page says what brings a missing folder back.
+        case .missingFolder, .reading, .noOriginals, .done:
             Button(L("打开出行")) {
                 guard let outing else { return }
                 model.outingRequest = .outing(outing.id); model.navigate(to: .outings)
             }
-            .buttonStyle(AtlasTintedButtonStyle(symbol: "arrow.right"))
+            .buttonStyle(AtlasTintedButtonStyle(role: state.pending ? .pending : .plain, symbol: "arrow.right"))
         }
     }
-    /// The outing's place and what is left: as the card narrows, the shorter wording, then the place shortened in its
-    /// middle (it stays, so the outing can still be told).
+    /// The outing's place and what is left: as the card narrows, the shorter wording, then the place alone, whole (what is left
+    /// is under the pointer), and only a place too long for that is shortened in its middle, so the outing can still be told.
     private func nextLines(_ outing: Outing, _ detail: String, short: String) -> some View {
         ViewThatFits(in: .horizontal) {
             nextLine(locationNameParts(outing.placeName).primary, detail, outing)
+            nextLine(locationNameParts(outing.placeName).primary, short, outing)
             // The park without its city reads better than both with their middles gone ("Aozor…l Park").
             nextLine(shortPlaceName(outing.placeName), short, outing)
+            nextLine(shortPlaceName(outing.placeName), "", outing).atlasTooltip(detail)
             nextLine(shortPlaceName(outing.placeName), short, outing, squeezesPlace: true)
         }
     }
@@ -428,8 +469,8 @@ private struct HomePage: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(L("最近加入图鉴")).font(AtlasStyle.Scale.section)
                 // Not in the first year, when the cover says the same number.
-                if browser.cards.count != figures.year(browser, outings.outings, photoYears).seen {
-                    Text(L("共 \(browser.cards.count) 种")).font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.soft).monospacedDigit()
+                if browser.counted.count != figures.year(browser, outings.outings, photoYears).seen {
+                    Text(L("共 \(browser.counted.count) 种")).font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.soft).monospacedDigit()
                 }
                 Spacer(minLength: 8)
                 // Beside "共 86 种": all of them, whatever was filtered there last. The rail still goes back to it as it was left.
@@ -440,29 +481,26 @@ private struct HomePage: View {
             } else {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: AtlasStyle.cardGap, alignment: .top), count: columns), alignment: .leading, spacing: AtlasStyle.cardGap) {
                     ForEach(recent, id: \.0.id) { card, number in
-                        HomeSpeciesTile(card: card, picture: browser.picture(card), number: number, name: browser.names(card.taxon, preference: preference).primary) { open(card) }
+                        HomeSpeciesTile(card: card, picture: browser.picture(card), sun: browser.sun(card), number: number, name: browser.names(card.taxon, preference: preference).primary) { open(card) }
                     }
                 }
             }
         }
     }
     private func showAll() {
-        browser.showAll(); model.selectedSpeciesID = nil
-        model.navigate(to: .species)
+        model.navigate(to: .species) { browser.showAll(); model.selectedSpeciesID = nil }
     }
-    /// The species page, with nothing filtered away behind it.
-    private func open(_ card: LifeDexCardRecord) {
-        browser.showAll()
-        browser.update { $0.selectedID = card.id; $0.path = [card.id] }
-        model.selectedSpeciesID = card.id
-        model.navigate(to: .species)
-    }
+    private func open(_ card: LifeDexCardRecord) { model.openSpecies(card.id) }
 
     // MARK: Loading
 
     private func reload() async {
         guard let snapshot = model.snapshot, !model.isBusy else { return }
-        if beginning { model.opening.pageIsReady(); return }
+        if beginning {
+            // No year to look back on yet, and the last member's is not theirs to open from the menu.
+            if model.reviewCoverKey != memberKey { model.reviewCover = nil; model.reviewCoverKey = memberKey }
+            model.opening.pageIsReady(); return
+        }
         browser.personID = model.selectedPersonID
         let key = memberKey
         // The outings list first, so the species and the cover need not wait for the open outing's photos, which the
@@ -473,38 +511,36 @@ private struct HomePage: View {
             await browser.load(store: store, root: snapshot.root, people: snapshot.people)
             var filter = PhotoBrowseFilter(); filter.mediaRole = .personal; filter.personID = model.selectedPersonID
             let counts = try await store.photoCountsByCaptureYear(filter)
-            let photos = try await store.browsePhotos(filter, limit: 500).photos
             let year = HomeYear.latest(outingDates: outings.outings.map(\.date), photoYears: Array(counts.keys), speciesYears: speciesYears)
-            // The year's landscape works, best first (featured, then stars, as the browse order gives them); with none that
-            // year, the latest ones. One photo per species from the best thirty (photos of a named species before the
-            // rest, so a landscape only fills in when there are too few birds), then today's five of those.
-            let landscape = photos.filter { photo in (photo.fields.pixelWidth ?? 1) >= (photo.fields.pixelHeight ?? 0) }
-            let inYear = year.map { y in landscape.filter { captured($0)?.hasPrefix(y) == true } } ?? []
-            let pool = inYear.isEmpty ? landscape.sorted { (captured($0) ?? "") > (captured($1) ?? "") } : inYear
-            var species = Set<UUID>(), distinct: [HomeSlide] = []
-            for photo in pool.prefix(30) {
-                let taxon = try? await store.photoDetail(id: photo.id).taxa.first?.taxon
-                if let taxon, !species.insert(taxon.id).inserted { continue }
-                distinct.append(HomeSlide(photo: photo, taxon: taxon))
+            // The year's finished photos, best first (featured, then stars, as the browse order gives them); with none that year, those of
+            // the latest year that has some.
+            var photos: [Photo] = []
+            if let from = year.flatMap({ y in counts[y] != nil ? y : counts.keys.filter { $0 <= y }.max() }) {
+                filter.searchWords = [PhotoSearchWord(text: "", dayPatterns: [from + "-%"])]
+                while photos.count < 5000 {
+                    let page = try await store.browsePhotos(filter, limit: 5000, offset: photos.count); photos += page.photos
+                    if page.photos.isEmpty || photos.count >= page.total { break }
+                }
             }
+            await outings.reloadPhotoLinks(store)
+            let names = try await store.firstTaxa(ofPhotos: photos.map(\.id)), all = outings.outings, links = outings.photoLinks, found = photos
+            let made = await Task.detached(priority: .userInitiated) { HomeStrips.made(photos: found, names: names, outings: all, links: links) }.value
             guard !Task.isCancelled else { return }
-            let named = distinct.filter { $0.taxon != nil }, unnamed = distinct.filter { $0.taxon == nil }
-            let ordered = named.count >= HomeCarousel.size ? named : named + unnamed.prefix(HomeCarousel.size - named.count)
-            let today = HomeCarousel.daily(ordered, day: HomeCarousel.dayNumber())
-            if today.map(\.photo.id) != slides.map(\.photo.id) { slideIndex = 0 }
             guard key == memberKey else { return }
             try await refreshReview()
             guard !Task.isCancelled, key == memberKey else { return }
-            storedYears = counts; storedSlides = today; shownKey = key; error = nil
-            Self.shown = (key, counts, today)
+            storedYears = counts; if storedStrips != made { storedStrips = made }; shownKey = key; error = nil
+            Self.shown = (key, counts, made)
             // With a cover the window opens on it (see `hero`).
-            if today.isEmpty, review == nil { model.opening.pageIsReady() }
+            if made.isEmpty, review == nil { model.opening.pageIsReady() }
         } catch { if !Task.isCancelled { self.error = model.describe(error); model.opening.pageIsReady() } }
         guard !Task.isCancelled, key == memberKey, let outing = HomeNextStep.outing(in: outings.outings) else { return }
         if outing.id == outings.selectedID { await outings.loadDetail() } else { await readCard() }
     }
     /// The year in review, worked out anew. The same year with the same photos and names keeps its cover.
     private func refreshReview() async throws {
+        // Not from the last member's outings, before the next one's are read.
+        guard outings.loadedPerson == model.selectedPersonID else { return }
         let key = memberKey, today = Self.today
         var made: ReviewContent?
         if let year = YearReview.season(today) { made = try await ReviewContent.make(model, outings: outings, browser: browser, year: year, today: today, preference: preference) }
@@ -534,11 +570,14 @@ private struct HomePage: View {
     }
 }
 
-/// A recently added species: its photo cut around the bird, or the small feather of its year when there is none yet.
+/// A recently added species, with the picture of its card in the atlas: its photo cut around the bird, or the sky of its last sighting
+/// with the small feather when there is none yet.
 private struct HomeSpeciesTile: View {
     let card: LifeDexCardRecord
     /// A confirmed original shown while the species has no finished photo.
     let picture: LifeDexBrowserModel.Picture?
+    /// How high the sun stood at the last sighting (`LifeDexBrowserModel.sun`).
+    let sun: Double
     let number: Int
     let name: String
     let open: () -> Void
@@ -549,13 +588,11 @@ private struct HomeSpeciesTile: View {
                     .overlay {
                         switch picture {
                         case .work(let photo, let crop): StoredPhotoImage(photoID: photo, fill: true, targetPixelSize: 640, focus: .card, crop: crop).allowsHitTesting(false)
-                        case .original(let cover): OriginalCoverImage(cover: cover, pixels: 640)
-                        case nil:
-                            AtlasPlume(year: AtlasPlume.year(of: card))
+                        case .original(let cover): OriginalCoverImage(cover: cover, pixels: 640, isMarked: false)
+                        case nil: SkyPlume(year: AtlasPlume.year(of: card), sun: sun)
                         }
                     }
                     .clipShape(.rect(cornerRadius: AtlasStyle.Radius.card))
-                    .overlay { RoundedRectangle(cornerRadius: AtlasStyle.Radius.card).strokeBorder(AtlasStyle.Palette.ink.opacity(picture == nil ? 0.06 : 0), lineWidth: 1) }
                     .atlasPhotoHover(radius: AtlasStyle.Radius.card, empty: picture == nil)
                 // The name has its line to itself (beside the number, most English names were cut); on the narrowest tiles the
                 // number gives way to the date.
@@ -580,94 +617,45 @@ private struct HomeSpeciesTile: View {
     private var numeral: some View { Text(String(format: "%04d", number)).fontWeight(.semibold).foregroundStyle(AtlasStyle.Palette.number) }
 }
 
-/// The cover: today's photos one after another (a slow cross-fade every few seconds, held while the pointer rests on it),
-/// the year and its numbers over the lower left, and what the photo shows at the lower right. Under the pointer it lightens
-/// a little and takes a thin white edge like the other photos; a click opens the outing the photo was taken on.
-private struct HomeCover: View {
-    let slides: [HomeSlide]
+/// The cover of a year without a finished photo: a map of the places visited in it, or the year in review.
+private struct HomePlainCover: View {
     let review: ReviewCover?
     let opening: OpeningModel
     let isReviewOpen: Bool
     let openReview: (AnyView) -> Void
-    @Binding var index: Int
-    let unreadable: (UUID) -> Void
     let height: CGFloat
     let title: String
-    let coverShown: () -> Void
     let numbers: [(Int, String)]
-    let caption: (HomeSlide) -> Text?
-    let outing: (HomeSlide) -> Outing?
-    let open: (HomeSlide) -> Void
-    /// Shown when the year has no photos: a map of the places visited in it.
-    var backdrop: PlaceBackdrop? = nil
+    let coverShown: () -> Void
+    let backdrop: PlaceBackdrop?
     @State private var hovered = false
-    /// The slides on screen, the current one last: it fades in over the one before, which stays whole beneath until then. (With
-    /// one fading out as the other faded in, both were half there halfway, and the plate behind showed through as a dip.)
-    @State private var stack: [Int] = []
-    @State private var settling: Task<Void, Never>?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    /// The review comes before the photos.
-    private var first: Int { review == nil ? 0 : 1 }
-    private var count: Int { slides.count + first }
-    private var onReview: Bool { review != nil && index == 0 }
-    private var current: HomeSlide? { onReview ? nil : slides.indices.contains(index - first) ? slides[index - first] : slides.first }
-    private var opens: Bool { onReview || current.flatMap(outing) != nil }
     var body: some View {
-        let plain = slides.isEmpty && backdrop == nil && review == nil
-        return ZStack(alignment: .bottomLeading) {
-            ZStack {
-                if slides.isEmpty { if let backdrop { backdrop } else { AtlasStyle.Palette.card } }
-                if let review { ReviewCoverArt(cover: review, opening: opening, turn: onReview && !isReviewOpen, shown: onReview ? coverShown : nil).modifier(turning(0)) }
-                ForEach(Array(slides.enumerated()), id: \.element.photo.id) { i, slide in
-                    StoredPhotoImage(photoID: slide.photo.id, fill: true, targetPixelSize: 2400, focus: .cover, shown: i + first == index ? coverShown : nil, unreadable: { unreadable(slide.photo.id) })
-                        // Darkened along the bottom, where both the numbers and the caption sit, so white text reads even over a white sky.
-                        .overlay { HomeCoverShade() }
-                        .modifier(turning(i + first))
-                }
+        let lit = review != nil && hovered
+        ZStack(alignment: .bottomLeading) {
+            if let review {
+                ReviewCoverArt(cover: review, opening: opening, turn: !isReviewOpen, shown: coverShown)
+                HomeCoverWords.of(review)
+            } else {
+                // The map is as light, or as dark, as the page: the words are the page's too, and nothing is laid over it for them.
+                Group { if let backdrop { backdrop } else { AtlasStyle.Palette.card } }
+                HomeCoverWords(title: title, numbers: numbers, plain: true)
             }
-            .onAppear { stack = [index] }
-            .onChange(of: index) { _, new in
-                stack = HomeCarousel.stack(stack, entering: new)
-                settling?.cancel()
-                settling = Task { try? await Task.sleep(for: .seconds(HomeCarousel.fade + 0.1)); if !Task.isCancelled { stack = [new] } }
-            }
-            .frame(maxWidth: .infinity).frame(height: height).clipped()
-            .overlay { if !plain, slides.isEmpty, review == nil { HomeCoverShade() } }
-            if onReview, let review { HomeCoverWords.of(review) }
-            else { HomeCoverWords(title: title, numbers: numbers, plain: plain, foot: count > 1 ? 35 : 28, trailing: current.flatMap(caption).map { AnyView($0.font(AtlasStyle.Scale.supporting).foregroundStyle(.white.opacity(0.9)).lineLimit(1)) }) }
         }
-        .clipShape(.rect(cornerRadius: AtlasStyle.Radius.card))
-        .contentShape(.rect(cornerRadius: AtlasStyle.Radius.card))
-        .brightness(opens && hovered ? AtlasPhotoLight.brightness : 0)
-        .overlay { RoundedRectangle(cornerRadius: AtlasStyle.Radius.card).strokeBorder(Color.white.opacity(opens && hovered ? AtlasPhotoLight.edge : 0), lineWidth: AtlasPhotoLight.width).allowsHitTesting(false) }
+        .frame(maxWidth: .infinity).frame(height: height)
+        .clipShape(.rect(cornerRadius: AtlasStyle.Radius.card)).contentShape(.rect(cornerRadius: AtlasStyle.Radius.card))
+        .brightness(lit ? AtlasPhotoLight.brightness : 0)
+        .overlay { RoundedRectangle(cornerRadius: AtlasStyle.Radius.card).strokeBorder(Color.white.opacity(lit ? AtlasPhotoLight.edge : 0), lineWidth: AtlasPhotoLight.width).allowsHitTesting(false) }
         .animation(AtlasStyle.Motion.curve(AtlasStyle.Motion.highlight, reduceMotion: reduceMotion), value: hovered)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { review?.frame = $0 }
-        .onChange(of: review.map(ObjectIdentifier.init)) { old, _ in if old == nil { index = 0 } }
-        .onTapGesture { if onReview, let review { openReview(AnyView(HomeCoverWords.of(review))) } else if let current { open(current) } }
-        .modifier(HomeCoverPress(enabled: opens))
-        // Over the cover rather than in it: a press on a dot is not one on the photo, which would darken under it.
-        .overlay(alignment: .bottom) {
-            if count > 1 {
-                HomeCarouselDots(count: count, index: $index, paused: hovered || isReviewOpen, auto: !reduceMotion).padding(.bottom, 16)
-            }
-        }
+        .onTapGesture { if let review { openReview(AnyView(HomeCoverWords.of(review))) } }
+        .modifier(HomeCoverPress(enabled: review != nil))
         .onHover { hovered = $0 }
         .accessibilityElement(children: .combine).accessibilityIdentifier("home.season")
     }
 }
 
-private extension HomeCover {
-    /// Fades in over the one before it, which stays whole beneath until then.
-    func turning(_ i: Int) -> Turning { Turning(on: i == index, under: stack.firstIndex(of: i), top: count, still: reduceMotion) }
-    struct Turning: ViewModifier {
-        let on: Bool, under: Int?, top: Int, still: Bool
-        func body(content: Content) -> some View {
-            content.opacity(on || under != nil ? 1 : 0).animation(still || !on ? nil : .easeInOut(duration: HomeCarousel.fade), value: on).zIndex(on ? Double(top) : Double(under ?? -1))
-        }
-    }
-}
-private struct HomeCoverShade: View {
+struct HomeCoverShade: View {
     var body: some View {
         LinearGradient(stops: [.init(color: .black.opacity(0.62), location: 0), .init(color: .black.opacity(0.34), location: 0.4), .init(color: .clear, location: 0.76)], startPoint: .bottom, endPoint: .top).allowsHitTesting(false)
     }
@@ -677,14 +665,15 @@ struct HomeCoverWords: View {
     let title: String
     let numbers: [(Int, String)]
     var plain = false
-    /// The dots have a line of their own below, so they stay in the middle however long the numbers get.
-    let foot: CGFloat
-    let trailing: AnyView?
+    /// As far from the cover's foot as from its sides, measured from where the figures stand and not from the line's own box.
+    static let margin: CGFloat = 28, foot: CGFloat = 24
+    var trailing: AnyView? = nil
     /// What the review's cover says: the same line about its own year, and that there is more behind it.
     @MainActor static func of(_ cover: ReviewCover) -> HomeCoverWords {
-        let review = cover.content.review, t = review.totals
-        return HomeCoverWords(title: L("\(String(review.year)) 年"), numbers: HomeNumbers.numbers(seen: t.species, new: t.new, outings: t.outings), foot: 35, trailing: AnyView(ReviewCoverPill()))
+        HomeCoverWords(title: title(cover), numbers: numbers(cover), trailing: AnyView(ReviewCoverLink()))
     }
+    @MainActor static func title(_ cover: ReviewCover) -> String { L("\(String(cover.content.review.year)) 年") }
+    @MainActor static func numbers(_ cover: ReviewCover) -> [(Int, String)] { let t = cover.content.review.totals; return HomeNumbers.numbers(seen: t.species, new: t.new, outings: t.outings) }
     var body: some View {
         let strong: Color = plain ? AtlasStyle.Palette.ink : .white, quiet: Color = plain ? AtlasStyle.Palette.soft : .white.opacity(0.85)
         VStack(alignment: .leading, spacing: 10) {
@@ -700,48 +689,8 @@ struct HomeCoverWords: View {
                 trailing
             }
         }
-        .padding(.horizontal, 28).padding(.bottom, foot).shadow(color: .black.opacity(plain ? 0 : 0.35), radius: 6)
+        .padding(.horizontal, Self.margin).padding(.bottom, Self.foot).shadow(color: .black.opacity(plain ? 0 : 0.35), radius: 6)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-    }
-}
-
-/// One dot per photo; the current one is a short bar that fills over the photo's time, and stops while the cover is
-/// under the pointer. A dot jumps to its photo. With reduced motion nothing advances on its own and the bar stays full.
-private struct HomeCarouselDots: View {
-    let count: Int
-    @Binding var index: Int
-    let paused: Bool
-    let auto: Bool
-    @State private var elapsed: Double = 0
-    @State private var hoveredDot: Int?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private static let tick = 1.0 / 30
-    private let timer = Timer.publish(every: tick, on: .main, in: .common).autoconnect()
-    var body: some View {
-        HStack(spacing: 0) {
-            ForEach(0..<count, id: \.self) { i in
-                Group {
-                    if i == index {
-                        Capsule().fill(.white.opacity(hoveredDot == i ? 0.5 : 0.35)).frame(width: 30, height: 6)
-                            .overlay(alignment: .leading) { Capsule().fill(.white).frame(width: auto ? max(6, 30 * elapsed / HomeCarousel.interval) : 30, height: 6) }
-                    } else {
-                        // Under the pointer a dot turns solid and grows a little, like every other thing that can be clicked.
-                        Circle().fill(.white.opacity(hoveredDot == i ? 1 : 0.5)).frame(width: hoveredDot == i ? 8 : 6, height: hoveredDot == i ? 8 : 6)
-                    }
-                }
-                .frame(minWidth: 8).padding(.horizontal, 2).frame(height: 22).contentShape(.rect)
-                .onHover { inside in hoveredDot = inside ? i : (hoveredDot == i ? nil : hoveredDot) }
-                .onTapGesture { index = i; elapsed = 0 }
-            }
-        }
-        .animation(AtlasStyle.Motion.curve(AtlasStyle.Motion.highlight, reduceMotion: reduceMotion), value: hoveredDot)
-        .onChange(of: index) { _, _ in elapsed = 0 }
-        .onReceive(timer) { _ in
-            guard auto, !paused else { return }
-            elapsed += Self.tick
-            if elapsed >= HomeCarousel.interval { elapsed = 0; index = (index + 1) % count }
-        }
-        .accessibilityHidden(true)
     }
 }
 

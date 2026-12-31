@@ -61,6 +61,79 @@ final class PhotoViewportTests: XCTestCase {
         canvas.hold(); canvas.found(CGRect(x: 2900, y: 1800, width: 96, height: 96)); XCTAssertEqual(canvas.viewport, held, "looking again does not move the view")
     }
 
+    /// The box on the photo: its corners size it, its name moves it, and everywhere else, inside it too, the photo is moved.
+    @MainActor func testTheBoxIsTakenByItsCornersAndItsNameAndThePhotoEverywhereElse() throws {
+        let canvas = DeskCanvas(), size = CGSize(width: 6000, height: 4000), box = CGRect(x: 2000, y: 1000, width: 2000, height: 1500)
+        canvas.resize(CGSize(width: 900, height: 600)); canvas.show(imageSize: size, region: box); canvas.fit(); canvas.nameSize = CGSize(width: 70, height: 22)
+        var read: [CGRect] = []; canvas.boxed = { read.append($0) }
+        // The whole photo at 0.15: the box lies at 300, 150 and is 300 × 225.
+        XCTAssertEqual(canvas.viewport.view(box), CGRect(x: 300, y: 150, width: 300, height: 225)); XCTAssertEqual(canvas.viewport.pixel(CGPoint(x: 300, y: 150)), box.origin)
+        XCTAssertEqual(canvas.handle(at: CGPoint(x: 295, y: 145), box: box), .corner(.topLeft), "a little outside will do"); XCTAssertEqual(canvas.handle(at: CGPoint(x: 598, y: 373), box: box), .corner(.bottomRight))
+        XCTAssertEqual(canvas.nameFrame(of: box), CGRect(x: 300, y: 120, width: 70, height: 22)); XCTAssertEqual(canvas.handle(at: CGPoint(x: 340, y: 130), box: box), .name)
+        XCTAssertNil(canvas.handle(at: CGPoint(x: 450, y: 260), box: box), "inside it the photo is moved"); XCTAssertFalse(canvas.press(at: CGPoint(x: 450, y: 260), box: box)); XCTAssertNil(canvas.handle(at: CGPoint(x: 295, y: 145), box: nil))
+
+        // A corner, taken 5 points off it: the opposite one stays.
+        XCTAssertTrue(canvas.press(at: CGPoint(x: 605, y: 380), box: box)); XCTAssertEqual(canvas.held, .corner(.bottomRight)); XCTAssertNil(canvas.draft, "nothing moves by a click")
+        canvas.drag(to: CGPoint(x: 635, y: 350)); XCTAssertEqual(try XCTUnwrap(canvas.draft), CGRect(x: 2000, y: 1000, width: 2200, height: 1300)); canvas.release()
+        XCTAssertEqual(read, [CGRect(x: 2000, y: 1000, width: 2200, height: 1300)]); XCTAssertNotNil(canvas.draft, "stays until it is read"); canvas.settle(true); XCTAssertNil(canvas.draft); XCTAssertEqual(canvas.box, read[0])
+        canvas.found(DeskPlace(view: box, box: box)); XCTAssertEqual(canvas.box, box, "as the reading says from then on")
+        // Past the opposite corner it turns over, past the photo's edge it stops.
+        XCTAssertTrue(canvas.press(at: CGPoint(x: 600, y: 375), box: box)); canvas.drag(to: CGPoint(x: 200, y: 900)); XCTAssertEqual(try XCTUnwrap(canvas.draft).maxX, 2000, accuracy: 1); XCTAssertEqual(try XCTUnwrap(canvas.draft).maxY, 4000, accuracy: 1)
+        canvas.leaveBox(); XCTAssertNil(canvas.draft); canvas.drag(to: CGPoint(x: 300, y: 300)); XCTAssertNil(canvas.draft, "Esc: the rest of the drag does nothing"); canvas.release(); XCTAssertEqual(read.count, 1)
+        // Its name moves all of it, no further than the photo goes.
+        XCTAssertTrue(canvas.press(at: CGPoint(x: 340, y: 130), box: box)); canvas.drag(to: CGPoint(x: 355, y: 130)); XCTAssertEqual(try XCTUnwrap(canvas.draft).minX, 2100, accuracy: 1)
+        canvas.drag(to: CGPoint(x: -900, y: -900)); XCTAssertEqual(try XCTUnwrap(canvas.draft), CGRect(origin: .zero, size: box.size)); canvas.release(); XCTAssertEqual(read.last, CGRect(origin: .zero, size: box.size)); canvas.settle()
+        // A click on a handle reads nothing.
+        XCTAssertTrue(canvas.press(at: CGPoint(x: 340, y: 130), box: box)); canvas.release(); XCTAssertEqual(read.count, 2)
+    }
+
+    @MainActor func testANewBoxIsDrawnOnceAskedForAndASlipOfTheMouseIsNone() throws {
+        let canvas = DeskCanvas(), size = CGSize(width: 6000, height: 4000), box = CGRect(x: 2000, y: 1000, width: 2000, height: 1500)
+        canvas.resize(CGSize(width: 900, height: 600)); canvas.show(imageSize: size, region: box); canvas.fit()
+        var read: [CGRect] = []; canvas.boxed = { read.append($0) }
+        canvas.toggleDrawing(); XCTAssertTrue(canvas.isDrawing); XCTAssertNil(canvas.handle(at: CGPoint(x: 300, y: 150), box: box), "on a corner too a new one begins")
+        XCTAssertTrue(canvas.press(at: CGPoint(x: 400, y: 200), box: box)); canvas.drag(to: CGPoint(x: 403, y: 202)); canvas.release()
+        XCTAssertTrue(read.isEmpty); XCTAssertNil(canvas.draft); XCTAssertTrue(canvas.isDrawing, "still to be drawn")
+        XCTAssertTrue(canvas.press(at: CGPoint(x: 400, y: 200), box: box)); canvas.drag(to: CGPoint(x: 100, y: 80)); canvas.release()
+        XCTAssertEqual(read.count, 1); XCTAssertEqual(try XCTUnwrap(read.first).minX, 666, accuracy: 2); XCTAssertEqual(try XCTUnwrap(read.first).maxY, 1334, accuracy: 2)
+        XCTAssertFalse(canvas.isDrawing, "dragging moves the photo again"); canvas.settle(); XCTAssertFalse(canvas.press(at: CGPoint(x: 450, y: 260), box: box))
+        canvas.toggleDrawing(); canvas.toggleDrawing(); XCTAssertFalse(canvas.isDrawing)
+    }
+
+    /// The same with the mouse, on the view itself.
+    @MainActor func testTheMouseTakesTheBoxByItsCornerOrMovesThePhoto() async throws {
+        let size = CGSize(width: 900, height: 600), canvas = DeskCanvas(), box = CGRect(x: 2000, y: 1000, width: 2000, height: 1500)
+        func desk(_ box: CGRect?) -> some View { DeskCanvasView(canvas: canvas, viewport: canvas.viewport, image: nil, box: box, isDrawing: canvas.isDrawing).overlay { DeskBoxMarks(canvas: canvas, box: box, isRead: false) }.frame(width: size.width, height: size.height) }
+        let window = NSWindow(contentRect: CGRect(origin: CGPoint(x: 60, y: 60), size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; defer { window.close() }
+        let host = NSHostingView(rootView: desk(box)); window.contentView = host; window.orderFront(nil)
+        func settle() async throws { host.rootView = desk(box); host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(200)); host.rootView = desk(box); host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(50)) }
+        try await settle(); canvas.show(imageSize: CGSize(width: 6000, height: 4000), region: box); canvas.fit(); try await settle()
+        var read: [CGRect] = []; canvas.boxed = { read.append($0) }
+        func send(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) throws {
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: CGPoint(x: x, y: size.height - y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+            window.sendEvent(event)
+        }
+        XCTAssertGreaterThan(canvas.nameSize.width, 30, "its name is measured")
+        try send(.leftMouseDown, 600, 375); try send(.leftMouseDragged, 660, 420); XCTAssertEqual(canvas.held, .corner(.bottomRight))
+        try send(.leftMouseUp, 660, 420); XCTAssertEqual(read, [CGRect(x: 2000, y: 1000, width: 2400, height: 1800)]); canvas.settle()
+        let name = try XCTUnwrap(canvas.nameFrame(of: box)); try send(.leftMouseDown, name.midX, name.midY); try send(.leftMouseDragged, name.midX - 60, name.midY + 30); XCTAssertEqual(canvas.held, .name)
+        try send(.leftMouseUp, name.midX - 60, name.midY + 30); XCTAssertEqual(read.last, CGRect(x: 1600, y: 1200, width: 2000, height: 1500)); canvas.settle()
+        try send(.leftMouseDown, 450, 260); try send(.leftMouseDragged, 480, 300); XCTAssertNil(canvas.draft, "in the middle the photo is moved"); try send(.leftMouseUp, 480, 300); XCTAssertEqual(read.count, 2)
+        canvas.toggleDrawing(); try await settle(); try send(.leftMouseDown, 330, 130); try send(.leftMouseDragged, 640, 390); XCTAssertNotNil(canvas.draft)
+        try send(.leftMouseUp, 640, 390); XCTAssertEqual(read.count, 3); XCTAssertFalse(canvas.isDrawing)
+    }
+    func testTheBoxsNameStaysInSightAndOffTheBird() {
+        let view = CGSize(width: 900, height: 600), name = CGSize(width: 70, height: 22)
+        XCTAssertEqual(DeskBox.name(name, of: CGRect(x: 400, y: 300, width: 60, height: 50), in: view)?.maxY, 292, "above the box")
+        XCTAssertEqual(DeskBox.name(name, of: CGRect(x: 400, y: 10, width: 60, height: 50), in: view)?.minY, 68, "below it at the top")
+        XCTAssertEqual(DeskBox.name(name, of: CGRect(x: -200, y: -100, width: 1500, height: 900), in: view)?.origin, CGPoint(x: 8, y: 8), "it fills the view")
+        XCTAssertEqual(DeskBox.name(name, of: CGRect(x: 300, y: 20, width: 200, height: 520), in: view)?.origin, CGPoint(x: 308, y: 28), "below it are the tools")
+        XCTAssertNil(DeskBox.name(name, of: CGRect(x: 1000, y: 100, width: 200, height: 200), in: view))
+        // A box a few points wide can still be sized: its corners do not cover each other.
+        let small = CGRect(x: 100, y: 100, width: 24, height: 24); XCTAssertNil(DeskBox.handle(at: CGPoint(x: 112, y: 112), box: small, name: nil)); XCTAssertEqual(DeskBox.handle(at: CGPoint(x: 126, y: 98), box: small, name: nil), .corner(.topRight))
+    }
+
     @MainActor func testAnOriginalCoverIsDecodedAroundItsBirdAndTheBirdFillsAboutHalfTheCard() {
         // A 280-pixel bird in a 6048 × 4032 preview, near the right edge.
         let size = CGSize(width: 6048, height: 4032), bird = CGRect(x: 5600, y: 1900, width: 280, height: 200)
@@ -119,10 +192,10 @@ final class PhotoViewportTests: XCTestCase {
 
     func testTheProcessingCardCountsThePhotoBeingReadNotTheLastSave() {
         // 288 photos, none read before the run, the run at 121: the card says 121, not the 100 last saved.
-        XCTAssertEqual(OutingProgress.identifiedCount(total: 288, unread: 188, run: (done: 121, of: 288)), 121)
+        XCTAssertEqual(OutingProgress.processed(total: 288, unread: 188, unrated: 0, run: (done: 121, of: 288)), 121)
         // 1000 read earlier, 347 in this run, 40 done.
-        XCTAssertEqual(OutingProgress.identifiedCount(total: 1347, unread: 347, run: (done: 40, of: 347)), 1040)
-        XCTAssertEqual(OutingProgress.identifiedCount(total: 1347, unread: 7, run: nil), 1340)
+        XCTAssertEqual(OutingProgress.processed(total: 1347, unread: 347, unrated: 0, run: (done: 40, of: 347)), 1040)
+        XCTAssertEqual(OutingProgress.processed(total: 1347, unread: 7, unrated: 0, run: nil), 1340)
     }
 
     func testASpeciesMonthsJoinAllYearsAndItsFirstDate() {

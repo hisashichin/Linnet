@@ -314,6 +314,24 @@ final class OutingTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(review.notBirds.map(\.id), ["A/3.NEF"]); XCTAssertEqual(review.undecided.map(\.id), ["A/2.NEF", "A/4.NEF", "A/5.NEF"]); XCTAssertEqual(review.pending, 1); XCTAssertEqual(review.workIDs.count, 1)
     }
 
+    /// What may not be a bird waits for a person like the rest, and after it. Decided, a burst waits no more, and what it was read as
+    /// can still be asked for.
+    func testWhatMayNotBeABirdWaitsLikeTheRestAndComesLast() {
+        let photos = (0..<4).map { photo("2026-11-19T13:0\($0):00", name: "A/\($0).NEF") }
+        let readings = [photos[0].id: reading([(3, 0.97)], bird: 0, other: ("reptile", 0.7)), photos[1].id: reading([(0, 0.6), (1, 0.3)]), photos[3].id: reading([(2, 0.6)])]
+        func review(_ decisions: [OriginalIdentity: [OriginalDecision]]) -> OutingReview { OutingReview.build(species: [species("egret")], photos: photos, readings: readings, labels: labels, decisions: decisions) }
+        let first = review([:])
+        XCTAssertEqual(first.openGroups.map(\.id), ["A/1.NEF", "A/2.NEF", "A/3.NEF", "A/0.NEF"]); XCTAssertEqual(first.notBirdCount, 0, "nobody said so yet")
+        XCTAssertEqual(first.candidates(of: [photos[1]]), first.rows(.both).first?.groups.first?.candidates, "ranked in one way")
+        func decision(_ name: String?) -> OriginalDecision { OriginalDecision(taxonID: name.map { _ in UUID() }, taxon: name.map { TaxonFields(scientificName: "Avis " + $0) }, ebirdCode: name, batchID: UUID(), decidedAt: "") }
+        let then = review([OriginalIdentity(photos[0])!: [decision(nil)], OriginalIdentity(photos[1])!: [decision("egret")]])
+        XCTAssertEqual(then.openGroups.map(\.id), ["A/2.NEF", "A/3.NEF"]); XCTAssertEqual(then.decidedCount, 2); XCTAssertEqual(then.notBirdCount, 1)
+        XCTAssertEqual(then.candidates(of: [photos[1]]).map(\.label.ebirdCode), ["egret", "reefegret"]); XCTAssertEqual(then.candidates(of: [photos[0]]).map(\.label.ebirdCode), ["robin"]); XCTAssertEqual(then.candidates(of: [photos[2]]), [], "not looked at yet")
+        // Confirmed though it is not on the checklist: its candidates do not say it is.
+        let off = review([OriginalIdentity(photos[3])!: [decision("kingfisher")]]).candidates(of: [photos[3]])
+        XCTAssertEqual(off.map(\.label.ebirdCode), ["kingfisher"]); XCTAssertEqual(off.map(\.recordedOnOuting), [false]); XCTAssertEqual(then.candidates(of: [photos[1]]).map(\.recordedOnOuting), [true, false])
+    }
+
     /// The outing counts every export of its originals, renamed ones too, each under the species of its own frame.
     func testAnOutingCountsRenamedAndRepeatedExportsOfItsOriginals() {
         func shot(_ name: String, _ part: String) -> OriginalPhoto { OriginalPhoto(path: "A/" + name + ".NEF", fileSize: 1, modified: 1, capturedAt: "2026-11-19T13:00:00", subsecond: part) }
@@ -334,6 +352,10 @@ final class OutingTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(reading.resolve(labels: labels)?.region, reeds)
         let review = OutingReview.build(species: [species("egret")], photos: [shot], readings: [shot.id: reading], labels: labels)
         XCTAssertEqual(review.identifications[shot.id]?.region, bird); XCTAssertEqual(review.rows(.both).first?.groups.first?.coverRegion, bird)
+        // In a box a person drew, the box is the place, whichever part of it told the species.
+        let box = CGRect(x: 10, y: 20, width: 60, height: 70), drawn = OutingReview.build(species: [species("egret")], photos: [shot], readings: [shot.id: reading.drawn(box)], labels: labels)
+        XCTAssertEqual(drawn.identifications[shot.id]?.region, box); XCTAssertEqual(drawn.identifications[shot.id]?.measured, CGRect(x: -8, y: -1, width: 96, height: 112)); XCTAssertEqual(review.identifications[shot.id]?.measured, bird)
+        XCTAssertEqual(drawn.rows(.both).first?.groups.first?.coverRegion, box); XCTAssertEqual(drawn.identifications[shot.id]?.candidates.first?.label, review.identifications[shot.id]?.candidates.first?.label)
     }
 
     func testWhereAPersonPointsDecidesTheBurst() throws {
@@ -465,7 +487,8 @@ final class OutingTests: XCTestCase, @unchecked Sendable {
         _ = try await f.store.importObservations(f.plan(ObservationCSVImporter.parse(CSVFixture.data([Self.row("Schoeniclus personatus", id: "S1")]))))
         let taxon = try await f.store.createTaxon(TaxonFields(scientificName: "Schoeniclus personatus"))
         let db = try SQLiteConnection(url: f.root.appendingPathComponent("atlas.sqlite")); defer { try? db.close() }
-        try db.execute("UPDATE observations SET taxon_id=?", [.text(taxon.id.uuidString)])
+        func match(_ id: UUID?) throws { try db.execute("UPDATE observations SET taxon_id=?", [.optional(id)]) }
+        try match(taxon.id)
         func install(_ version: String, _ rows: String) throws {
             let folder = f.root.appendingPathComponent("ImportLogs/TaxonomyReferences/ebird-" + version + "-test", isDirectory: true)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -477,8 +500,11 @@ final class OutingTests: XCTestCase, @unchecked Sendable {
         try install("2025", "1,species,bkfbun2,avibase-test-mask,Masked Bunting,Emberiza personata,Passeriformes,Emberizidae,Buntings,\n")
         try install("2026", "1,species,bkfbun2,avibase-test-mask,Masked Bunting,Schoeniclus personatus,Passeriformes,Emberizidae,Buntings,\n" +
                             "2,slash,blfbun1,avibase-test-slash,Black-faced/Masked Bunting,Schoeniclus spodocephalus/personatus,Passeriformes,Emberizidae,Buntings,\n")
-        let outings = try await f.store.outings()
+        var outings = try await f.store.outings()
         XCTAssertEqual(outings.first?.species.map(\.ebirdCode), ["bkfbun2"])
+        // Not matched to a species yet, its scientific name tells which it is: it can be named in the interface's language.
+        try match(nil); outings = try await f.store.outings()
+        XCTAssertEqual(outings.first?.species.map(\.ebirdCode), ["bkfbun2"]); XCTAssertEqual(outings.first?.species.map(\.taxonID), [nil])
         try await f.store.close()
     }
 
@@ -533,6 +559,14 @@ final class OutingTests: XCTestCase, @unchecked Sendable {
         let reopened = OriginalsCache(root: originals, directory: cache)
         var readings = await reopened.readings(found, model: "m1"); XCTAssertEqual(readings.count, 1)
         readings = await reopened.readings(found, model: "m2"); XCTAssertTrue(readings.isEmpty)
+        // The same model looking in another way: the old reading is no longer the answer, but still known; one a person pointed at stays.
+        var older = await reopened.earlierReadings(found, model: "m1"); XCTAssertTrue(older.isEmpty)
+        await reopened.record(reading([(0, 1)]), for: found[0], model: "w|v1")
+        readings = await reopened.readings(found, model: "w|v2"); XCTAssertTrue(readings.isEmpty); older = await reopened.earlierReadings(found, model: "w|v2"); XCTAssertEqual(older.count, 1)
+        older = await reopened.earlierReadings(found, model: "x|v2"); XCTAssertTrue(older.isEmpty, "another model")
+        await reopened.record(BirdPhotoReading(imageSize: CGSize(width: 10, height: 10), areas: reading([(0, 1)]).areas, pointed: true), for: found[0], model: "w|v1")
+        readings = await reopened.readings(found, model: "w|v2"); XCTAssertEqual(readings.count, 1); older = await reopened.earlierReadings(found, model: "w|v2"); XCTAssertTrue(older.isEmpty)
+        await reopened.record(reading([(0, 1)]), for: found[0], model: "m1")
         XCTAssertEqual(try Data(contentsOf: originals.appendingPathComponent("a/one.JPG")), before)
         try write("a/one.JPG", software: "Ver.2 changed content")
         let again = try await reopened.rescan(); readings = await reopened.readings(again, model: "m1"); XCTAssertTrue(readings.isEmpty)
@@ -880,6 +914,15 @@ final class OutingTests: XCTestCase, @unchecked Sendable {
         let hint = try XCTUnwrap(hints[photo.id])
         XCTAssertEqual(hint.area, area)
         XCTAssertEqual(hint.frame??.minX ?? 0, frame.minX / CGFloat(size), accuracy: 0.0001)
+        // A box a person drew is where the bird is: nothing is looked for, and the frame found before has no say.
+        let box = CGRect(x: 40, y: 60, width: 200, height: 100), before = BirdPhotoReading(imageSize: CGSize(width: size, height: size), areas: [BirdAreaReading(region: area,
+            evidence: BirdSubjectEvidence(birdConfidence: 0.9), scores: [BirdScore(index: 0, value: 0.8)])], pointed: true)
+        await reopened.record(before.drawn(box), for: photo, model: "m"); try await reopened.save()
+        let drawn = OriginalsCache(root: root, directory: directory), boxed = await drawn.frame(path: photo.id, area: box)
+        XCTAssertEqual(boxed, .some(CGRect(x: 60, y: 70, width: 160, height: 80)), "with a little room taken off, as around the birds the app finds")
+        XCTAssertEqual(BirdPhotoReading.box(around: CGRect(x: 60, y: 70, width: 160, height: 80)), box, "the desk draws the box where it was drawn")
+        let drawnHint = await drawn.coverHints(paths: [photo.id])[photo.id]; XCTAssertEqual(drawnHint?.area, box); XCTAssertEqual(drawnHint?.frame??.midX ?? 0, box.midX / CGFloat(size), accuracy: 0.0001)
+        let known = await drawn.readings([photo], model: "m")[photo.id]; XCTAssertEqual(known?.place, box); XCTAssertEqual(known?.isPointed, true)
         // The file changed: what was found no longer counts.
         try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(60)], ofItemAtPath: file.path)
         _ = try await reopened.rescan()

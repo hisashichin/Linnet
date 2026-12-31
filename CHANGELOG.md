@@ -2,6 +2,18 @@
 
 What changed for people who use Linnet, newest first.
 
+## 1.4.0 — January 2027
+
+- **Species pages** have a new design: one day at a time, with a sideways swipe or a slider through all your sightings. Finished photos and sightings each have a page of their own.
+- **Home** opens on the outings of the year, one strip for each outing with finished photos. A click opens the photo large.
+- **Add** takes the place of Organize: drop photos or eBird checklists, and they join outings by date. A day without a checklist becomes an outing by default, and what needs an answer is asked one at a time. Connecting a camera's card brings an offer to add its new photos.
+- **Identification** finds the bird first and looks again up close, so distant birds are identified more accurately. It reads the focus points of Sony, Canon and Fujifilm cameras as well as Nikon, shows where it looked, and takes finished photos without an original.
+- Photos under “Possibly Not Birds” need an answer before an outing counts as done, so some finished outings are brought up again.
+- **Photos** has the date and place at the left of the photos, and the inspector no longer covers any.
+- **Searching** for a bird puts it first on the outing's page, and a button leads back from an outing to the species it was opened from.
+- The app opens faster with a large library.
+- Photos that had been renamed or moved to a subfolder are no longer copied twice, “Undo” stays within the outing it belongs to, and many smaller faults are put right.
+
 ## 1.3.1 — December 2026
 
 - The birds of the IUCN Red List come with the app, so conservation status needs no API key. Linnet looks for a later version once a day and downloads it when you say so, in Settings › Species Data.

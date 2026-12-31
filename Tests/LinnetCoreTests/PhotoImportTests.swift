@@ -138,7 +138,12 @@ final class PhotoImportTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(CameraIdentity.suggestion(make: "NIKON CORPORATION", model: "NIKON Z f", takenCodes: ["zf"])?.code, "ZF2", "a taken code gets a number")
         XCTAssertEqual(CameraIdentity.suggestion(make: "Apple", model: "iPhone 18 Pro", takenCodes: [])?.displayName, "iPhone 18 Pro")
         XCTAssertEqual(CameraIdentity.suggestion(make: "Apple", model: "iPhone 18 Pro Max", takenCodes: [])?.code, "IPHONE18PROM", "at most twelve characters")
-        XCTAssertNil(CameraIdentity.suggestion(make: "SONY", model: "  ", takenCodes: []))
+        XCTAssertNil(CameraIdentity.suggestion(make: "SONY", model: "  ", takenCodes: [])); XCTAssertNil(CameraIdentity.suggestion(make: "SONY", model: "SONY", takenCodes: []))
+        // The brand's word is part of the model's own name.
+        for (model, code) in [("OM-1", "OM1"), ("OM-5MarkII", "OM5MARKII")] {
+            let camera = CameraIdentity.suggestion(make: "OM Digital Solutions", model: model, takenCodes: [])
+            XCTAssertEqual(camera?.displayName, model); XCTAssertEqual(camera?.code, code)
+        }
 
         let temp = try TemporaryDirectory(); defer { temp.remove() }
         let first = temp.url.appendingPathComponent("Source/A.jpg"), second = temp.url.appendingPathComponent("Source/B.jpg")

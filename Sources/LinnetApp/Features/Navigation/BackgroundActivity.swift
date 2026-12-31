@@ -9,7 +9,9 @@ struct BackgroundActivityItem: Identifiable {
     typealias Action = (title: String, hint: String, role: AtlasTintedButtonStyle.Role, symbol: String?, run: () -> Void)
     let id: String
     let title: String
-    let detail: String
+    var detail: String
+    /// The detail with the short name of its place, for where the whole does not fit, and the place in full, said under the pointer then.
+    var short: (detail: String, place: String)?
     var done: Int
     /// Nil while the amount is not known yet (reading a folder).
     let total: Int?
@@ -18,23 +20,27 @@ struct BackgroundActivityItem: Identifiable {
     /// The detail begins with what it is doing now ("正在识别 · …"), which is left out once done.
     var stage = false
     var action: Action?
+    /// What the button to its page says: most are an outing's.
+    var openTitle = L("打开出行")
     var open: (() -> Void)?
     /// As the list shows it once done: the full count, no "正在…" stage, nothing to press but the outing.
     var finishing: BackgroundActivityItem {
         var item = self
         if let total { item.done = total }
-        let parts = detail.components(separatedBy: " · ")
-        if parts.count > 1, stage {
-            item = BackgroundActivityItem(id: id, title: title, detail: parts.dropFirst().joined(separator: " · "), done: item.done, total: total, unit: unit, state: state, action: nil, open: open)
-        }
+        if stage { item.detail = Self.withoutStage(detail); item.short = short.map { (Self.withoutStage($0.detail), $0.place) } }
         item.action = nil
         return item
+    }
+    private static func withoutStage(_ detail: String) -> String {
+        let parts = detail.components(separatedBy: " · ")
+        return parts.count > 1 ? parts.dropFirst().joined(separator: " · ") : detail
     }
 }
 
 /// The work that goes on while the person is elsewhere: an outing's identification and suggested stars (or reading its
-/// originals), the Red List's update, and the taxonomy filled in after an import. Thumbnails and names are left out (too brief to
-/// matter), as are imports and backups, which keep their own progress on screen.
+/// originals), originals being copied or moved into their folder, the Red List's update, a check of the species data, and the names filled
+/// in after an import. Thumbnails and names are left out (too brief to matter), as are checklist imports and backups, which keep their own
+/// progress on screen, and finished photos added by themselves, whose copy does not say how far it is.
 ///
 /// A paused task stays listed until it is continued or its outing or member changes. A task that finishes (not one
 /// that is stopped or cancelled) stays as "已完成"; once nothing runs or waits the ring turns into a blue check, which
@@ -173,15 +179,18 @@ struct BackgroundActivityItem: Identifiable {
     static func current(model: AppModel, outings: OutingsModel) -> [BackgroundActivityItem] {
         var items: [BackgroundActivityItem] = []
         if let outing = outings.selected, outings.work != nil || outings.pausedWithWork {
-            let place = OutingText.day(outing.date) + " · " + locationNameParts(outing.placeName).primary
+            let day = OutingText.day(outing.date) + " · ", name = locationNameParts(outing.placeName).primary, place = day + name, short = (detail: day + shortPlaceName(outing.placeName), place: name)
             let onOuting = model.selection?.page == .outings && outings.browsing != .map
             let open: (() -> Void)? = onOuting ? nil : { [weak model] in
                 model?.outingRequest = .outing(outing.id); model?.navigate(to: .outings)
             }
-            if let work = outings.work, outings.isProcessing {
+            // Of all the outing's photos, going on, paused and done alike, as its steps count them.
+            let through = outings.processedCount
+            if outings.isProcessing {
+                let stage = (outings.identifying ? L("正在识别") : L("正在自动评星")) + " · "
                 items.append(BackgroundActivityItem(
-                    id: "outing", title: L("识别与自动评星"), detail: (outings.identifying ? L("正在识别") : L("正在自动评星")) + " · " + place,
-                    done: work.done, total: work.total, unit: L("张"), stage: true,
+                    id: "outing", title: L("识别与自动评星"), detail: stage + place, short: (stage + short.detail, name),
+                    done: through.done, total: through.of, unit: L("张"), stage: true,
                     action: (L("暂停处理"), L("暂停本次出行的处理；可在此继续"), .plain, nil, { outings.pauseProcessing() }), open: open))
             } else if let work = outings.work {
                 let title = L("读取原片")
@@ -189,22 +198,22 @@ struct BackgroundActivityItem: Identifiable {
                 let owner = model.perspectivePeople.first { $0.id == outing.id.personID }?.displayName
                 let whose = outings.originalsRoot == nil ? place : owner.map { L("\($0) 的原片文件夹") } ?? L("原片文件夹")
                 items.append(BackgroundActivityItem(
-                    id: "outing", title: title, detail: whose, done: work.done, total: work.total, unit: L("张"),
+                    id: "outing", title: title, detail: whose, short: outings.originalsRoot == nil ? short : nil, done: work.done, total: work.total, unit: L("张"),
                     action: (L("停止"), L("停止读取；可在出行页继续"), .plain, "stop.fill", { outings.stop() }), open: open))
             } else {
-                let total = outings.photos.count
                 items.append(BackgroundActivityItem(
-                    id: "outing", title: L("识别与自动评星"), detail: place, done: total - outings.unreadCount, total: total, unit: L("张"), state: .paused,
+                    id: "outing", title: L("识别与自动评星"), detail: place, short: short, done: through.done, total: through.of, unit: L("张"), state: .paused,
                     action: (L("继续处理"), L("继续识别与自动评星"), .pending, nil, { outings.resumeProcessing() }), open: open))
             }
         }
         // Photos being copied into the photo folders (整理's page shows the same; the copy goes on wherever one is).
         if let run = PhotoCopyStatus.shared.run, !run.finished, let progress = run.progress {
+            let kind = PhotoCopyStatus.shared.pending?.kind, onPage = model.selection?.page == .inbox && kind.map { model.organizeSection == .photos($0) } ?? false
             items.append(BackgroundActivityItem(
                 id: "photo-copy", title: run.moving ? L("移动原片") : L("复制原片"), detail: WorksFolderText.bytes(progress.bytesDone) + " / " + WorksFolderText.bytes(progress.bytesTotal),
                 done: progress.done, total: progress.total, unit: L("张"),
                 action: (L("停止"), run.moving ? L("已移动的照片保留在目标文件夹，其余不再移动") : L("已复制完整的照片保留，其余不再复制"), .plain, "stop.fill", { model.stopPhotoCopy() }),
-                open: { [weak model] in if let kind = PhotoCopyStatus.shared.pending?.kind { model?.openOrganize(.photos(kind)) } }))
+                openTitle: L("查看"), open: onPage ? nil : { [weak model] in if let kind = PhotoCopyStatus.shared.pending?.kind { model?.openOrganize(.photos(kind)) } }))
         }
         // The Red List's update, asked for in 设置, goes on with 设置 closed.
         let redList = RedListUpdates.shared
@@ -354,15 +363,23 @@ struct BackgroundActivityPanel: View {
     private func row(_ item: BackgroundActivityItem) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(item.title).font(AtlasStyle.Scale.body.weight(.semibold)).lineLimit(1)
+                Text(item.title).font(AtlasStyle.Scale.body.weight(.semibold)).lineLimit(1).layoutPriority(1)
                 if item.state == .paused {
                     Text(L("已暂停")).font(AtlasStyle.Scale.label).foregroundStyle(AtlasStyle.Palette.soft)
                         .padding(.horizontal, 6).padding(.vertical, 1).background(AtlasStyle.Palette.ink.opacity(0.1), in: .rect(cornerRadius: AtlasStyle.Radius.tag))
                 }
                 Spacer(minLength: 8)
-                Text(count(item)).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).monospacedDigit()
+                // Where the name needs the room, what is counted goes and the numbers stay.
+                ViewThatFits(in: .horizontal) { Text(count(item)); if let total = item.total, total > 0 { Text(verbatim: "\(item.done.grouped) / \(total.grouped)") } }
+                    .font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).monospacedDigit()
             }
-            Text(item.detail).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).lineLimit(1).truncationMode(.middle)
+            Group {
+                if let short = item.short {
+                    // As on the home page, the park without its city reads better than both with their middles gone.
+                    ViewThatFits(in: .horizontal) { Text(item.detail); Text(short.detail).atlasTooltip(short.place) }
+                } else { Text(item.detail).truncationMode(.middle) }
+            }
+            .font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).monospacedDigit().lineLimit(1)
             if let total = item.total, total > 0 {
                 let fraction = item.state == .finished ? 1 : min(1, Double(item.done) / Double(total))
                 let fill: Color = item.state == .finished ? AtlasStyle.Palette.blue : item.state == .paused ? AtlasStyle.Palette.ink.opacity(0.35) : AtlasStyle.Palette.amber
@@ -388,7 +405,7 @@ struct BackgroundActivityPanel: View {
                             .atlasTooltip(action.hint).accessibilityIdentifier("activity." + item.id + ".action")
                     }
                     if let open = item.open {
-                        Button(L("打开出行")) { close(); open() }.buttonStyle(AtlasTintedButtonStyle(symbol: "arrow.right"))
+                        Button(item.openTitle) { close(); open() }.buttonStyle(AtlasTintedButtonStyle(symbol: "arrow.right"))
                             .accessibilityIdentifier("activity." + item.id + ".open")
                     }
                 }

@@ -15,8 +15,8 @@ RESOURCES = ROOT / "Sources/LinnetApp/Resources"
 ASSETS = RESOURCES / "NavigationIcons.xcassets"
 ICONS = {
     "house": "NavHouse", "bird": "NavBird", "calendar-days": "NavCalendarDays",
-    "images": "NavImages", "map": "NavMap", "chart-no-axes-column": "NavChartNoAxesColumn",
-    "inbox": "NavInbox", "file-input": "NavFileInput", "settings": "NavSettings",
+    "images": "NavImages", "map": "NavMap", "chart-column": "NavChartColumn",
+    "inbox": "NavInbox", "layers-plus": "NavLayersPlus", "file-input": "NavFileInput", "settings": "NavSettings",
     "hard-drive": "IconHardDrive", "download": "IconDownload", "user-round": "IconUser",
     "panel-right": "IconInspector", "funnel": "IconFunnel", "layout-grid": "IconGrid",
     "list": "IconList", "search": "IconSearch", "x": "IconClose", "ellipsis": "IconMore",

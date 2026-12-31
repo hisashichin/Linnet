@@ -15,7 +15,7 @@ struct NavigationRail: View {
             // say which app this is. The pages begin right under the window's buttons.
             ScrollView(.vertical) {
                 VStack(spacing: 4) {
-                    // Three groups, as Lightroom divides its rail: home; outings, atlas, photos, statistics; tidying.
+                    // Three groups, as Lightroom divides its rail: home; outings, atlas, photos, statistics; adding.
                     destinations(AtlasDestination.home)
                     Divider().frame(width: 28).padding(.vertical, 8).accessibilityHidden(true)
                     destinations(AtlasDestination.browsing)
@@ -29,7 +29,8 @@ struct NavigationRail: View {
             .scrollIndicators(.hidden)
             // Scrolls only when the window is too short for the pages; otherwise the icons stay put under the trackpad.
             .scrollBounceBehavior(.basedOnSize)
-            .disabled(locked)
+            // Without a library no page has anything to show; the gear below still leads to where one is opened or restored.
+            .disabled(locked || model.snapshot == nil)
 
             // Above the gear, only while something runs behind the pages, 4 apart like the pages above. It stays
             // usable while the rest is locked (the taxonomy filled in after an import is one of the things it lists).

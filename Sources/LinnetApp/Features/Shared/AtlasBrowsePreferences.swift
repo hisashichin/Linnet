@@ -32,7 +32,12 @@ extension AppModel {
         photoImportPaths = nil
         photoBrowseTask?.cancel(); photoBrowseRequestID = UUID()
     }
-    func clearPhotoFilters() { photoImportPaths = nil; photoFilter.clearFilters() }
+    func clearPhotoFilters() {
+        let alone = photoImportPaths != nil
+        photoImportPaths = nil; photoFilter.clearFilters()
+        // Shown alone, they are no part of the filter, and with that as it was nothing reads the wall again.
+        if alone { if selection == .photos { clearPhotoSelection() }; schedulePhotoBrowse() }
+    }
     func loadFilterTaxa() async {
         guard let root = snapshot?.root else { return }
         if filterTaxaRoot == root { return }

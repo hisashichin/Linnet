@@ -62,6 +62,12 @@ presentation_product = add("presentation-product", "PBXFileReference", explicitF
 localization = file("Sources/LinnetApp/Resources/zh-Hans.lproj/Localizable.strings", "text.plist.strings")
 objects[localization]["name"] = "zh-Hans"
 resources = add("localizations", "PBXVariantGroup", children=[localization], name="Localizable.strings", sourceTree="<group>")
+# What macOS says for the app when it asks whether a card may be read: in the system's words, so in files of its own.
+info_strings = []
+for language in ["zh-Hans", "en", "ja"]:
+    info_strings.append(file(f"Sources/LinnetApp/Resources/{language}.lproj/InfoPlist.strings", "text.plist.strings"))
+    objects[info_strings[-1]]["name"] = language
+info_localizations = add("info-localizations", "PBXVariantGroup", children=info_strings, name="InfoPlist.strings", sourceTree="<group>")
 map_resource = file("Sources/LinnetApp/Resources/world-regions.json", "text.json")
 province_resource = file("Sources/LinnetApp/Resources/world-provinces.json", "text.json")
 translations = file("Sources/LinnetApp/Resources/Translations.json", "text.json")
@@ -74,7 +80,7 @@ iucn_license = file("Sources/LinnetApp/Resources/IUCN-LICENSE.txt", "text")
 birdtrace_license = file("Sources/LinnetApp/Resources/BirdTrace-LICENSE.txt", "text")
 sparkle_license = file("Sources/LinnetApp/Resources/Sparkle-LICENSE.txt", "text")
 info = file("Sources/LinnetApp/Resources/Info.plist", "text.plist.xml")
-app_group = add("app-group", "PBXGroup", children=app_sources + [resources, map_resource, province_resource, translations, app_icon, navigation_icons, lucide_license, red_list_resource, region_resource, iucn_license, birdtrace_license, sparkle_license, info], name="LinnetApp", sourceTree="<group>")
+app_group = add("app-group", "PBXGroup", children=app_sources + [resources, info_localizations, map_resource, province_resource, translations, app_icon, navigation_icons, lucide_license, red_list_resource, region_resource, iucn_license, birdtrace_license, sparkle_license, info], name="LinnetApp", sourceTree="<group>")
 core_group = add("core-group", "PBXGroup", children=core_sources, name="LinnetCore", sourceTree="<group>")
 test_group = add("test-group", "PBXGroup", children=test_sources + presentation_sources, name="Tests", sourceTree="<group>")
 docs = [file(name, "net.daringfireball.markdown") for name in
@@ -95,7 +101,7 @@ app_framework_phase = add("app-frameworks", "PBXFrameworksBuildPhase", buildActi
 tests_framework_phase = add("test-frameworks", "PBXFrameworksBuildPhase", buildActionMask="2147483647",
                             files=[build_file("test-core", productRef=core_product)], runOnlyForDeploymentPostprocessing="0")
 resource_phase = add("app-resources", "PBXResourcesBuildPhase", buildActionMask="2147483647",
-                     files=[build_file("localizations", fileRef=resources), build_file("world-map", fileRef=map_resource), build_file("world-provinces", fileRef=province_resource), build_file("translations", fileRef=translations), build_file("app-icon", fileRef=app_icon), build_file("navigation-icons", fileRef=navigation_icons), build_file("lucide-license", fileRef=lucide_license), build_file("avilist-iucn", fileRef=red_list_resource), build_file("region-species", fileRef=region_resource), build_file("avilist-license", fileRef=iucn_license), build_file("birdtrace-license", fileRef=birdtrace_license), build_file("sparkle-license", fileRef=sparkle_license)], runOnlyForDeploymentPostprocessing="0")
+                     files=[build_file("localizations", fileRef=resources), build_file("info-localizations", fileRef=info_localizations), build_file("world-map", fileRef=map_resource), build_file("world-provinces", fileRef=province_resource), build_file("translations", fileRef=translations), build_file("app-icon", fileRef=app_icon), build_file("navigation-icons", fileRef=navigation_icons), build_file("lucide-license", fileRef=lucide_license), build_file("avilist-iucn", fileRef=red_list_resource), build_file("region-species", fileRef=region_resource), build_file("avilist-license", fileRef=iucn_license), build_file("birdtrace-license", fileRef=birdtrace_license), build_file("sparkle-license", fileRef=sparkle_license)], runOnlyForDeploymentPostprocessing="0")
 
 # The bird model (LocalModels/BirdTrace, about 108 MB, CC BY-NC, kept out of Git) goes inside the app when this machine has
 # it; without it the app still builds, and looks for a model chosen by hand.

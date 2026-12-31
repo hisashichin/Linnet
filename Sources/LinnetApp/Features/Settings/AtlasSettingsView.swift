@@ -35,18 +35,12 @@ struct AtlasSettingsView: View {
             }
             .id(selectedCategory.rawValue + model.language.rawValue).frame(maxWidth: .infinity, maxHeight: .infinity)
             .accessibilityIdentifier("settings.content." + selectedCategory.rawValue)
-            .disabled((model.isBusy && !model.isSyncingTaxonomy) || model.isChoosingLibrary)
+            .disabled(model.holdsSettings(selectedCategory))
         }
         .overlay(alignment: .topTrailing) {
-            // On a band of the page's colour that fades out below it, so cards scrolled up pass under the band, not the button.
+            // In the margin beside the cards, which pass it by as they scroll.
             AtlasCloseButton(title: L("关闭设置"), size: 28) { dismiss() }
                 .disabled(!canDismiss).padding(14).accessibilityIdentifier("settings.close")
-                .background(alignment: .top) {
-                    LinearGradient(stops: [.init(color: Color(nsColor: AtlasShellStyle.contentColor(scheme)), location: 0.7),
-                                           .init(color: Color(nsColor: AtlasShellStyle.contentColor(scheme)).opacity(0), location: 1)],
-                                   startPoint: .top, endPoint: .bottom)
-                        .frame(width: 72, height: 60).allowsHitTesting(false)
-                }
         }
         .background(Color(nsColor: AtlasShellStyle.contentColor(scheme)))
         .foregroundStyle(AtlasStyle.Palette.ink)
@@ -85,7 +79,7 @@ struct AtlasSettingsView: View {
                 .accessibilityIdentifier("settings.section." + category.rawValue)
             }
             Spacer(minLength: 0)
-            Text(L("资料库：") + model.libraryDisplayName).lineLimit(1).truncationMode(.middle)
+            Text(model.snapshot == nil ? model.libraryDisplayName : L("资料库：") + model.libraryDisplayName).lineLimit(1).truncationMode(.middle)
             .font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.faint).padding(.horizontal, 10)
         }
         .padding(.horizontal, 12).padding(.top, 22).padding(.bottom, 18)
@@ -121,11 +115,11 @@ struct AtlasSettingsView: View {
                         .accessibilityLabel(L("设置 \(person.displayName) 的头像"))
                         .accessibilityIdentifier("person.avatar." + person.id.uuidString)
                     } trailing: {
-                        Button(L("编辑")) { editor = SettingsEditor(kind: .person(person)) }.buttonStyle(SettingsButtonStyle())
+                        Button(L("编辑…")) { editor = SettingsEditor(kind: .person(person)) }.buttonStyle(SettingsButtonStyle())
                             .accessibilityLabel(L("编辑 \(person.displayName)"))
                     }
                 }
-                addRow(L("添加成员")) { editor = SettingsEditor(kind: .person(nil)) }
+                addRow(L("添加成员…")) { editor = SettingsEditor(kind: .person(nil)) }
             }
             SettingsPhotoFoldersGroup()
             SettingsGroup(title: L("相机", as: "title"), note: L("按照片中的相机信息自动添加。"), identifier: "settings.cameras") {
@@ -135,7 +129,7 @@ struct AtlasSettingsView: View {
                     if index > 0 { SettingsDivider() }
                     SettingsRow(title: camera.displayName, detail: cameraDetail(camera)) {
                         Text(L("\(cameraCounts[camera.id] ?? 0) 张")).font(AtlasStyle.Scale.supporting).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft)
-                        Button(L("编辑")) { editor = SettingsEditor(kind: .camera(camera)) }.buttonStyle(SettingsButtonStyle())
+                        Button(L("编辑…")) { editor = SettingsEditor(kind: .camera(camera)) }.buttonStyle(SettingsButtonStyle())
                             .accessibilityLabel(L("编辑 \(camera.displayName)"))
                     }
                 }
@@ -284,10 +278,12 @@ private struct SettingsLibraryPage: View {
     @Binding var showsRecovery: Bool
     @State private var usage: [(String, Int64)]?
     @State private var recoverable: (observations: Int, photos: Int)?
+    @ObservedObject private var works = WorksFolderStatus.shared
+    @State private var confirmsTrash = false
 
     var body: some View {
         SettingsPage(title: L("资料库")) {
-            SettingsGroup(title: L("当前资料库"), note: model.usesLaunchOverride ? L("本次打开的是指定的资料库，不影响日常使用的资料库。") : nil) {
+            SettingsGroup(title: L("当前资料库"), note: model.usesLaunchOverride && model.snapshot != nil ? L("本次打开的是指定的资料库，不影响日常使用的资料库。") : nil) {
                 if let snapshot = model.snapshot {
                     SettingsRow(title: model.libraryDisplayName, detail: (snapshot.root.path as NSString).abbreviatingWithTildeInPath) {
                         Button { model.revealLibrary() } label: { SettingsIconLabel(title: L("在 Finder 中显示"), symbol: "folder") }
@@ -311,8 +307,22 @@ private struct SettingsLibraryPage: View {
                     .padding(.horizontal, SettingsMetrics.rowInset).padding(.vertical, 12)
                 }
             }
-            SettingsGroup(title: L("存储占用")) {
-                StorageUsageRow(usage: usage)
+            if model.snapshot != nil {
+                SettingsGroup(title: L("存储占用")) {
+                    StorageUsageRow(usage: usage)
+                    // Works once copied into the library that are read from a works folder now: a second copy, only taking room.
+                    if !works.leftovers.isEmpty {
+                        SettingsDivider()
+                        SettingsRow(title: L("成片的旧副本"), detail: L("\(works.leftovers.count) 张 · \(WorksFolderText.bytes(works.leftovers.reduce(Int64(0)) { $0 + $1.byteCount })) · 与成片文件夹中的照片内容相同")) {
+                            Button(L("移到废纸篓…")) { confirmsTrash = true }.buttonStyle(SettingsButtonStyle(destructive: true)).disabled(model.isBusy).accessibilityIdentifier("worksFolder.trashCopies")
+                        }
+                    }
+                    if let notice = works.notice { SettingsDivider(); SettingsError(text: notice).padding(.horizontal, SettingsMetrics.rowInset).padding(.vertical, 12) }
+                }
+                .alert(L("将 \(works.leftovers.count) 张旧副本移到废纸篓？"), isPresented: $confirmsTrash) {
+                    Button(L("取消"), role: .cancel) {}
+                    Button(L("移到废纸篓"), role: .destructive) { Task { await model.trashLeftoverCopies(); await measure() } }
+                } message: { Text(L("成片仍从成片文件夹读取，不受影响。")) }
             }
             MaintenanceProgressCard()
             // Backup and restore are the two things done here; each is a row of its own, no window in between.
@@ -323,7 +333,7 @@ private struct SettingsLibraryPage: View {
                 SettingsRow(title: L("快速检查"), detail: healthDetail, detailColor: model.health?.isHealthy == false ? AtlasStyle.Palette.red : AtlasStyle.Palette.soft) {
                     if let health = model.health, health.isHealthy { SettingsStatus(text: L("通过")) }
                     Button(model.isCheckingHealth ? L("正在检查…") : L("开始检查")) { Task { await model.checkHealth() } }
-                        .buttonStyle(SettingsButtonStyle()).disabled(model.isCheckingHealth || model.isBusy)
+                        .buttonStyle(SettingsButtonStyle()).disabled(model.snapshot == nil || model.isBusy)
                         .accessibilityIdentifier("settings.library.quickCheck")
                 }
                 if let health = model.health, !health.isHealthy {
@@ -335,13 +345,14 @@ private struct SettingsLibraryPage: View {
                 LibraryFullCheckRows()
                 SettingsDivider()
                 SettingsRow(title: L("已作废与已移除"), detail: recoveryDetail) {
-                    Button(L("查看…")) { showsRecovery = true }.buttonStyle(SettingsButtonStyle())
+                    Button(L("查看…")) { showsRecovery = true }.buttonStyle(SettingsButtonStyle()).disabled(model.snapshot == nil || model.isMaintaining)
                         .accessibilityIdentifier("settings.library.recovery")
                 }
             }
             MaintenanceMessages(check: true)
         }
         .task(id: model.snapshot?.root) { await measure() }
+        .task { works.notice = nil; await model.reloadWorksFolderInfo() }
         .task(id: "\(model.snapshot?.root.path ?? "")|\(showsRecovery)") { await countRecoverable() }
     }
 
@@ -351,20 +362,20 @@ private struct SettingsLibraryPage: View {
         return (health.isHealthy ? L("上次检查 ") : L("发现异常 · ")) + OutingText.fullTime(health.checkedAt)
     }
     /// "观察记录 12 条 · 照片 3 张", or that there is nothing.
-    private var recoveryDetail: String {
-        guard let recoverable else { return " " }
+    private var recoveryDetail: String? {
+        guard let recoverable else { return model.snapshot == nil ? nil : " " }
         if recoverable.observations == 0 && recoverable.photos == 0 { return L("暂无内容") }
         return L("观察记录 \(recoverable.observations) 条 · 照片 \(recoverable.photos) 张")
     }
     private func countRecoverable() async {
         guard !showsRecovery, let store = try? await model.workspace.library() else { return }
-        let observations = (try? await store.withdrawnObservations().count) ?? 0, photos = (try? await store.removedPhotos().count) ?? 0
+        let observations = (try? await store.withdrawnObservationCount()) ?? 0, photos = (try? await store.removedPhotoCount()) ?? 0
         recoverable = (observations, photos)
     }
 
     /// The library folder's parts, measured off the main thread: the works, their thumbnails, the database and the import logs.
     private func measure() async {
-        guard let root = model.snapshot?.root else { usage = []; return }
+        guard let root = model.snapshot?.root else { return }
         usage = nil
         usage = await Task.detached(priority: .utility) {
             func size(_ url: URL) -> Int64 {
@@ -431,6 +442,16 @@ private struct StorageUsageRow: View {
         }
         .padding(.horizontal, SettingsMetrics.rowInset).padding(.vertical, 14)
         .accessibilityElement(children: .combine).accessibilityIdentifier("settings.library.storage")
+    }
+}
+
+extension AppModel {
+    /// A page of 设置 rests while something else is at work. A taxonomy check only reads, and 资料库 has the button that stops a backup,
+    /// a restore or a check; what would change something there waits by itself. With no library open, nobody can be added and there are no
+    /// species: these pages could only say that it failed.
+    func holdsSettings(_ page: AtlasSettingsCategory) -> Bool {
+        (isBusy && !isSyncingTaxonomy && !(isMaintaining && page == .library)) || isChoosingLibrary
+            || snapshot == nil && (page == .people || page == .taxonomy)
     }
 }
 

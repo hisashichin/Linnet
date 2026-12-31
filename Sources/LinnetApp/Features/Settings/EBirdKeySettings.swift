@@ -23,7 +23,7 @@ struct EBirdKeySettings: View {
                 // Titled by what it gives, as 保护等级's token row is; the key's state and the lists it fetched below.
                 SettingsRow(title: title, detail: regions ?? L("保存在本机钥匙串中")) {
                     SettingsStatus(text: L("已保存"))
-                    Button(L("移除")) { confirmsRemoval = true }
+                    Button(L("移除…", as: "key")) { confirmsRemoval = true }
                         .buttonStyle(SettingsButtonStyle(destructive: true)).accessibilityIdentifier("ebird.key.remove")
                 }
             } else {
@@ -44,7 +44,7 @@ struct EBirdKeySettings: View {
         }
         .task { hasKey = EBirdKeychain.hasKey }
         .alert(L("移除 eBird API 密钥？"), isPresented: $confirmsRemoval) {
-            Button(L("移除"), role: .destructive) { remove() }
+            Button(L("移除", as: "key"), role: .destructive) { remove() }
             Button(L("取消"), role: .cancel) {}
         } message: { Text(L("移除后不再更新地区名录；已取得的名录仍可使用。")) }
     }
@@ -102,8 +102,8 @@ struct RedListRow: View {
         }
         if let problem = updates.problem { return problem }
         if sync.birds.count == 0 { return L("无法读取随 App 提供的资料") }
-        let day = updates.foundCurrent.map { " · " + L("\(OutingText.full($0))检查，已是最新") } ?? ""
-        return (sync.species.isEmpty ? L("图鉴中尚无物种") : L("全部成员的图鉴共 \(sync.species.count) 种，\(sync.assessed) 种有 IUCN 评估")) + day
+        let day = updates.foundCurrent.map { " · " + L("\(OutingText.full($0))检查，已是最新", as: "inline") } ?? ""
+        return (sync.species.isEmpty ? L("图鉴中尚无物种", as: "detail") : L("全部成员的图鉴共 \(sync.species.count) 种，\(sync.assessed) 种有 IUCN 评估")) + day
     }
 }
 

@@ -26,6 +26,8 @@ extension AppModel {
 
     func selectPhoto(_ id: UUID, extending: Bool, range: Bool) {
         guard activePhotos.contains(where: { $0.id == id }) else { return }
+        // What was last done has been read; it stays only for its 撤销.
+        if id != activeSelectedPhotoID, photoFeedback != nil, !photoAssociationCanUndo { photoFeedback = nil }
         photoSelectionRequestID = UUID()
         if range, let anchor = activePhotoSelectionAnchorID,
            let a = activePhotos.firstIndex(where: { $0.id == anchor }), let b = activePhotos.firstIndex(where: { $0.id == id }) {
@@ -39,7 +41,8 @@ extension AppModel {
     }
 
     func editSelectedPhotos(ids: Set<UUID>? = nil, correctsCapture: Bool = false) async {
-        guard !isBusy, !activePhotoSelectionIsUpdating else { return }
+        // Those named are known, however much of the wall is being read meanwhile, as it is under the viewer.
+        guard !isBusy, ids != nil || !activePhotoSelectionIsUpdating else { return }
         let targets = ids ?? activeSelectedPhotoIDs
         guard !targets.isEmpty, targets.count <= 500 else { photoError = L("每批请选择 1–500 张照片。"); return }
         isEditingArchive = true; defer { isEditingArchive = false }
@@ -53,7 +56,7 @@ extension AppModel {
                 originals.merge(try await store.originals(of: Set(theirs.map(\.id)), among: outingsModel.knownOriginals(person, in: self), personID: person)) { a, _ in a }
             }
             photoEditorSelection = PhotoEditorSelection(details: details, correctsCapture: correctsCapture, originals: originals)
-        } catch { photoError = describe(error) }
+        } catch { PhotoCopyStatus.shared.show(describe(error)) }
     }
 
     func savePhotoEdit(_ selection: PhotoEditorSelection, edit: PhotoEdit) async throws {
@@ -161,7 +164,7 @@ extension AppModel {
             // Said last, it stands over what was chosen in 封面和裁切 before; that window then starts with it.
             if let person = selectedPersonID { try await store.setSpeciesCoverChoice(CoverChoice(picture: .work(photoID), crop: nil), personID: person, taxonID: taxonID) }
             if let snapshot { await personalLifeDex.load(store: store, root: snapshot.root, people: snapshot.people) }
-        } catch { photoError = describe(error) }
+        } catch { PhotoCopyStatus.shared.show(describe(error)) }
     }
 
     /// 封面和裁切 of a species, saved: the picture and its cut, or nil for the app's own choice.
@@ -176,23 +179,18 @@ extension AppModel {
             if let marks { try await setCover(try await store.speciesDetail(taxonID: taxonID, personID: personID), photoID: marks) }
             try await store.setSpeciesCoverChoice(choice, personID: personID, taxonID: taxonID)
             await personalLifeDex.refreshOriginalCovers(store: store)
-        } catch { photoError = describe(error) }
+        } catch { PhotoCopyStatus.shared.show(describe(error)) }
     }
 
     /// A species page's "在照片中查看": the species' name goes into the wall's search, as "在出行中查看" does on 出行, so
     /// the page says what it shows (只看白鹭) and 清除 takes it away; only that species counts (`photoOnlySpecies`).
     func showSpeciesActivityPhotos(_ taxonID: UUID) async {
-        let preference = SpeciesNamePreference(rawValue: UserDefaults.standard.string(forKey: SpeciesNamePreference.key) ?? "") ?? .automatic
-        let name = personalLifeDex.cards.first { $0.taxon.id == taxonID }.map { personalLifeDex.names($0.taxon, preference: preference).primary }
-        photoImportPaths = nil; photoFilter = PhotoBrowseFilter()
-        if let name { photoFilter.search = name; photoOnlySpecies = taxonID } else { photoFilter.taxonID = taxonID }
-        selection = .photos; await reloadPhotoLibrary()
+        guard let name = speciesName(taxonID) else { return }
+        leavingSpecies {
+            navigate(to: .photos) {
+                photoImportPaths = nil; photoFilter = PhotoBrowseFilter(); photoFilter.search = name; photoOnlySpecies = taxonID
+            }
+        }
+        await reloadPhotoLibrary()
     }
-
-
-    func showSpeciesPhotos(_ taxonID: UUID, role: MediaRole? = nil) async {
-        photoImportPaths = nil; photoFilter = PhotoBrowseFilter(); photoFilter.taxonID = taxonID; photoFilter.mediaRole = role
-        selection = .photos; await reloadPhotoLibrary()
-    }
-
 }

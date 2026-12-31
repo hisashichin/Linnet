@@ -5,6 +5,12 @@ import SwiftUI
 struct TaxonMappingView: View {
     @EnvironmentObject private var model: AppModel
     @State private var plan: TaxonomyMatchPlan?
+    /// What the table says of the names, read when the first of them is opened: its answers are those of 逐件确认.
+    @State private var hints: [String: NameCheck]?
+    /// The names were read since the page opened.
+    @State private var isRead = false
+    /// eBird's species and their names were.
+    @State private var hasNames = false
     @State private var expanded: UUID?
     @State private var showsConfirmed = false
     /// What eBird's own rules settled: forms counted as their species, and names counted as none.
@@ -31,7 +37,7 @@ struct TaxonMappingView: View {
                         // The title row every page of 整理 starts with: the count and what it means on the line under it.
                         ImportTitleRow(title: L("名称待对照"), subtitle: pendingCount > 0 ? L("对照前，相应记录不计入图鉴") : "") { EmptyView() }
                         // Only while names wait (or a check is under way): with nothing to check the card has nothing to do.
-                        if pendingCount > 0 || plan != nil { OfficialNameCard(plan: $plan, tally: tally).padding(.bottom, AtlasStyle.Spacing.small) }
+                        if pendingCount > 0 || plan != nil { OfficialNameCard(plan: $plan, tally: tally).padding(.top, 8).padding(.bottom, AtlasStyle.Spacing.small) }
                         Section {
                             // The lists swap at once: only the switch's plate slides, nothing else moves.
                             Group {
@@ -44,21 +50,21 @@ struct TaxonMappingView: View {
                         } header: {
                             // Waiting or confirmed, one at a time; pinned, so it stays in reach however far the list scrolls.
                             AtlasSegmentedControl(items: [(false, L("待对照 \(pendingCount)")), (true, L("已确认 \(confirmed.count)"))],
-                                                  selection: $showsConfirmed) { $0 ? "mapping.show.confirmed" : "mapping.show.pending" }
+                                                  selection: Binding { showsConfirmed } set: { showsConfirmed = $0; expanded = nil }) { $0 ? "mapping.show.confirmed" : "mapping.show.pending" }
                                 .fixedSize()
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.vertical, AtlasStyle.Spacing.xs)
                                 .background(AtlasStyle.Palette.content)
                         }
                     }
-                    .padding(.horizontal, pageInset).padding(.top, 20).padding(.bottom, AtlasStyle.Spacing.medium)
+                    .padding(.horizontal, pageInset).padding(.top, ImportPageMetrics.top).padding(.bottom, AtlasStyle.Spacing.medium)
                     // The page's own top, margin included: scrolling here leaves the page exactly as it opened.
                     .id(Self.top)
                 }
                 // The other list is usually much shorter: start it from the top, or the page is left scrolled past its end.
                 .onChange(of: showsConfirmed) { _, _ in
                     var still = Transaction(); still.disablesAnimations = true
-                    withTransaction(still) { expanded = nil; proxy.scrollTo(Self.top, anchor: .top) }
+                    withTransaction(still) { proxy.scrollTo(Self.top, anchor: .top) }
                 }
                 .onChange(of: expanded) { _, id in
                     guard let id else { return }
@@ -66,15 +72,25 @@ struct TaxonMappingView: View {
                 }
             }
         }
-        .task { await model.reloadMappings() }
+        .task { await model.reloadMappings(); isRead = true }
+        .task(id: preference) { _ = model.outingsModel.installedModel(); await model.outingsModel.loadNames(preference.language()); hasNames = true }
+        .task(id: expanded == nil) {
+            guard expanded != nil, hints == nil, plan == nil, let found = try? await model.workspace.library().previewInstalledEBirdMatch(), !Task.isCancelled else { return }
+            hints = NameCheckIndex.build(NameCheckIndex.rows(found))
+        }
         .task(id: "\(model.archiveDisplayRevision)|\(model.inboxTotal)|\(model.selectedPersonID?.uuidString ?? "")") {
             if let found = try? await model.workspace.library().namesSettledByEBird(personID: model.selectedPersonID), !Task.isCancelled { settled = found }
         }
-        .task(id: model.requestedMappingID) {
-            guard let id = model.requestedMappingID else { return }
-            model.requestedMappingID = nil
-            showsConfirmed = model.mappings.first(where: { $0.id == id })?.fields.status == .confirmed
-            expanded = id
+        // One the page was opened for: found among all of them, shown in its list, opened.
+        .task(id: "\(isRead)|\(model.requestedMappingID?.uuidString ?? "")") {
+            guard isRead, let id = model.requestedMappingID else { return }
+            var read = -1
+            while !model.mappings.contains(where: { $0.id == id }), model.mappingHasMore, model.mappings.count > read, !Task.isCancelled { read = model.mappings.count; await model.reloadMappings(loadMore: true) }
+            showsConfirmed = model.mappings.first { $0.id == id }?.fields.status == .confirmed; expanded = nil
+            // Once the other list stands there, with its top in sight.
+            try? await Task.sleep(for: .milliseconds(50))
+            guard !Task.isCancelled else { return }
+            expanded = id; model.requestedMappingID = nil
         }
     }
 
@@ -96,9 +112,9 @@ struct TaxonMappingView: View {
         } else {
             LazyVStack(spacing: 0) {
                 ForEach(Array(shown.enumerated()), id: \.element.id) { index, mapping in
-                    if index > 0 { Divider().padding(.leading, 14) }
-                    TaxonMappingRow(mapping: mapping, check: checks.flatMap { NameCheckIndex.check($0, mapping.fields) },
-                                    checked: checks != nil, expanded: $expanded, onConfirmed: recheck)
+                    if index > 0 { Divider().padding(.leading, AddMetrics.inset).padding(.trailing, AddMetrics.inset) }
+                    TaxonMappingRow(mapping: mapping, check: checks.flatMap { NameCheckIndex.check($0, mapping.fields) }, hint: hints.flatMap { NameCheckIndex.check($0, mapping.fields) },
+                                    names: names, labels: hasNames ? model.outingsModel.labels : [], checked: checks != nil, expanded: $expanded, onConfirmed: recheck)
                         .id(mapping.id)
                 }
             }
@@ -147,22 +163,22 @@ struct TaxonMappingView: View {
             Spacer(minLength: 8)
             trailing().font(AtlasStyle.Scale.body).lineLimit(1)
         }
-        .padding(.horizontal, 14).padding(.vertical, 8)
-        .overlay(alignment: .bottom) { if line { Divider().padding(.leading, 14) } }
+        .padding(.horizontal, AddMetrics.inset).padding(.vertical, 8)
+        .overlay(alignment: .bottom) { if line { Divider().padding(.leading, AddMetrics.inset).padding(.trailing, AddMetrics.inset) } }
         .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder private var footer: some View {
         if model.mappingHasMore || (!showsConfirmed && model.inboxEntries.count < model.inboxTotal) {
             Button(L("载入更多名称")) { Task { await model.reloadMappings(loadMore: model.mappingHasMore); await model.reloadInbox(loadMore: true) } }
-                .buttonStyle(AtlasButtonStyle(kind: .secondary)).padding(.top, AtlasStyle.Spacing.medium)
+                .buttonStyle(.addPill()).padding(.top, AtlasStyle.Spacing.medium)
         }
     }
 
     /// A name confirmed by hand leaves the list, and changes what the table can confirm, so an open check is run again.
     private func recheck() {
         Task {
-            await model.reloadInbox()
+            hints = nil; await model.reloadInbox()
             if plan != nil { plan = try? await model.workspace.library().previewInstalledEBirdMatch() }
         }
     }

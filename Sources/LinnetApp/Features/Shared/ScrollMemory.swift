@@ -14,6 +14,8 @@ import SwiftUI
     /// The page on screen. While pages change, the old page is still there for a moment and the new one's areas sit
     /// where its were: only the page on screen keeps positions, or the old page took the new one's as its own.
     fileprivate static weak var current: AnyObject?
+    /// Before a page goes: one that was never scrolled had not been kept, and was taken for one without a place when it came back.
+    static func keep() { (current as? ScrollMemoryProbe.Probe)?.save() }
     static func needsRestore(_ page: String, _ context: String) -> Bool {
         guard let entry = saved[page], entry.context == context else { return false }
         return entry.areas.contains { $0.offset > 1 }
@@ -101,12 +103,14 @@ private struct ScrollMemoryProbe: NSViewRepresentable {
         }
 
         private func scrolled(_ clip: NSClipView?) {
+            // The atlas stays under a species' page whose own list came and went.
+            if ScrollMemory.current == nil { ScrollMemory.current = self }
             guard !restoring, ScrollMemory.current === self, let clip, let scroll = clip.enclosingScrollView, let window, scroll.window === window else { return }
             guard area.contains(scroll.convert(scroll.bounds, to: nil)), !pendingSave else { return }
             pendingSave = true
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in self?.pendingSave = false; self?.save() }
         }
-        private func save() {
+        fileprivate func save() {
             guard !restoring, ScrollMemory.current === self else { return }
             let views = scrollViews()
             guard !views.isEmpty else { return }

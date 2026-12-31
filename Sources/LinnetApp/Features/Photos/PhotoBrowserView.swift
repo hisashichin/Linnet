@@ -37,11 +37,6 @@ struct PhotoViewer: View {
         .environment(\.colorScheme, .dark)
         .focusable().focused($focused).focusEffectDisabled()
         .onKeyPress { press in
-            // The inbox still sorts with its keys while looking; the works wall has no stars or picks.
-            if model.usesInboxPhotos, !press.modifiers.contains(.command), !press.modifiers.contains(.control), !press.modifiers.contains(.option),
-               let command = PhotoQuickCommand(characters: press.characters), let id = model.photoBrowserID {
-                Task { await model.performPhotoQuickCommand(command, ids: [id]) }; return .handled
-            }
             // Z looks closer and back, as in Lightroom.
             if press.characters.lowercased() == "z", press.modifiers.isEmpty { zoomRequest += 1; return .handled }
             switch press.key {
@@ -143,7 +138,7 @@ struct ZoomablePhoto: View {
                     else if let sharp { Image(nsImage: sharp).resizable().interpolation(.high) }
                     else {
                         StoredPhotoImage(photoID: id, large: true,
-                                         targetPixelSize: Int(max(fit.width, fit.height) * (NSScreen.main?.backingScaleFactor ?? 2)))
+                                         targetPixelSize: Int(max(fit.width, fit.height) * (NSScreen.main?.backingScaleFactor ?? 2)), before: StoredPhotoImage.kept(id, side: 640, model: model))
                     }
                 }
                 .frame(width: fit.width * scale, height: fit.height * scale)
@@ -168,6 +163,7 @@ struct ZoomablePhoto: View {
                 }
             }
             .frame(width: box.width, height: box.height).clipShape(.rect(cornerRadius: radius))
+            .modifier(LandsInViewer(photo: photoFrame(box)))
             .contentShape(.rect)
             .onTapGesture(coordinateSpace: .local) { point in
                 if scale > 1 || photoFrame(box).contains(point) { toggle(at: point, box: box) }
@@ -263,7 +259,7 @@ private struct PhotoViewerStrip: View {
                     ScrollView(.horizontal) {
                         LazyHStack(spacing: Self.gap) {
                             ForEach(photos) { photo in
-                                StripSquare(names: names, photo: photo, current: photo.id == model.photoBrowserID) { model.photoBrowserID = photo.id }.id(photo.id)
+                                StripSquare(names: names, photo: photo, current: photo.id == model.photoBrowserID) { model.photoBrowserID = photo.id; model.readViewerOn() }.id(photo.id)
                             }
                         }
                         .padding(.horizontal, Self.inset).padding(.bottom, 12)
@@ -320,10 +316,18 @@ private struct StripSquare: View {
 struct PhotoViewerTitle: View {
     @EnvironmentObject private var model: AppModel
     var body: some View {
-        AtlasBackButton(title: model.photoBrowserContext?.backTitle ?? (model.selection ?? .photos).page.title) { model.closePhotoViewer() }
-            .accessibilityIdentifier("browser.back")
-            .frame(maxWidth: .infinity, alignment: .leading)
+        // Opened on a page behind 添加, it closes onto that page.
+        let behind = model.selection == .inbox ? model.organizeSection.flatMap { $0.isPage ? $0.backTitle : nil } : nil
+        let title = model.photoBrowserContext?.backTitle ?? behind ?? (model.selection ?? .photos).page.title
+        AtlasBackButton(title: title, shortens: true) { model.closePhotoViewer() }
+            .keyboardShortcut("[", modifiers: .command).frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityLabel(L("返回\(title)")).accessibilityIdentifier("browser.back")
     }
+}
+
+extension Photo {
+    /// The day it was taken, "2026-11-19".
+    var capturedDay: String? { (fields.correctedCaptureLocal ?? fields.captureLocal).map { String($0.prefix(10)) } }
 }
 
 extension AppModel {
@@ -332,22 +336,21 @@ extension AppModel {
         guard let id = photoBrowserID else { return nil }
         return photoBrowserContext?.photos[id] ?? activePhotos.first { $0.id == id }
     }
-    var viewerDay: String? { (viewerPhoto?.fields.correctedCaptureLocal ?? viewerPhoto?.fields.captureLocal).map { String($0.prefix(10)) } }
+    var viewerDay: String? { viewerPhoto?.capturedDay }
     /// The photos of the shown one's day, in the order they were opened in.
     var viewerDayPhotos: [Photo] {
         guard let context = photoBrowserContext, let day = viewerDay else { return viewerPhoto.map { [$0] } ?? [] }
-        return context.photoIDs.compactMap { context.photos[$0] }
-            .filter { ($0.fields.correctedCaptureLocal ?? $0.fields.captureLocal).map { String($0.prefix(10)) } == day }
+        return context.photoIDs.compactMap { id in context.photos[id].flatMap { ($0.fields.correctedCaptureLocal ?? $0.fields.captureLocal)?.hasPrefix(day) == true ? $0 : nil } }
     }
     func viewerCanMove(_ offset: Int) -> Bool {
         guard let context = photoBrowserContext, let id = photoBrowserID, let index = context.photoIDs.firstIndex(of: id) else { return false }
         return context.photoIDs.indices.contains(index + offset)
     }
-    /// The arrows go on across days; the strip follows.
+    /// The arrows go on across days; the strip follows, and so does what is read of the wall.
     func moveViewer(_ offset: Int) {
-        guard let context = photoBrowserContext, let id = photoBrowserID, let index = context.photoIDs.firstIndex(of: id),
-              context.photoIDs.indices.contains(index + offset) else { return }
-        photoBrowserID = context.photoIDs[index + offset]
+        guard let context = photoBrowserContext, let id = photoBrowserID, let index = context.photoIDs.firstIndex(of: id) else { return }
+        if context.photoIDs.indices.contains(index + offset) { photoBrowserID = context.photoIDs[index + offset] }
+        readViewerOn()
     }
 }
 
@@ -398,7 +401,8 @@ struct PhotoAssociationPicker: View {
         let found = names.search(search, labels: labels).map { label in known[label.scientificName.lowercased()].map(Choice.taxon) ?? .label(label) }
         return found + TaxonSearch.matches(taxa, search).map(Choice.taxon).filter { !found.contains($0) }
     }
-    private func name(_ choice: Choice) -> String {
+    private func name(_ choice: Choice) -> String { Self.name(choice, names: names, labels: labels) }
+    static func name(_ choice: Choice, names: OutingNames, labels: [BirdSpeciesLabel]) -> String {
         switch choice {
         case .taxon(let taxon):
             let name = names.taxon(taxon.fields)

@@ -371,14 +371,15 @@ final class LifeDexNumberTests: XCTestCase {
         try await f.store.undoIdentification(done); now = try await numbers(f); XCTAssertEqual(now, [1: "Alcedo atthis", 2: "Avis altera"])
     }
 
-    /// A photo's file not found is a question, not the end of the sighting: the species keeps its place meanwhile.
+    /// A photo's file not found is a question, not the end of the sighting: the species keeps its place meanwhile, without being counted or showing a number.
     func testASpeciesWaitingForAnAnswerKeepsItsPlace() async throws {
         let f = try await LifeDexFixture(); defer { f.temp.remove() }
         let photo = try await f.photo(f.taxon("Ardea cinerea"), owner: f.h, date: "2020:01:01 08:00:00", verify: false); _ = try await f.observe(f.taxon("Ardea alba"), owners: [f.h.id], date: "2021-01-01", verify: false)
         var now = try await numbers(f); XCTAssertEqual(now, [1: "Ardea cinerea", 2: "Ardea alba"])
         do { let db = try f.db(); defer { try? db.close() }; try db.execute("UPDATE photos SET file_state='missing' WHERE id=?", [.text(photo.id.uuidString)]) }
         now = try await numbers(f); XCTAssertEqual(now, [1: "Ardea cinerea", 2: "Ardea alba"])
-        let asked = try await questions(f); XCTAssertEqual(asked.map(\.kind), [.photoMissing]); XCTAssertEqual(asked.first?.number, 1)
+        let asked = try await questions(f), page = try await f.store.personalLifeDex(personID: f.h.id)
+        XCTAssertEqual(asked.map(\.kind), [.photoMissing]); XCTAssertEqual(asked.count, 1); XCTAssertNil(asked.first?.number); XCTAssertEqual(page.entries.map(\.counts), [false, true])
     }
 
     // MARK: What is left to ask (待核对)

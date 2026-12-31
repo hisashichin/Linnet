@@ -35,9 +35,16 @@ struct MissingFolder: Equatable, Sendable {
     }
     /// The same, where only the originals matter: at the desk.
     var ofOriginals: MissingFolder { MissingFolder(kinds: kinds.filter { $0 != .works }, path: path, disk: disk) }
-    var advice: String {
-        if let disk { return L("请连接磁盘“\(disk)”。") }
-        return L("“\((path as NSString).abbreviatingWithTildeInPath)”可能已移动或删除。")
+    var advice: String { wordings[0] }
+    /// The advice, then with less and less of the path: the folder's own name, which tells the most, is in all of them. Cut in the middle
+    /// as a whole, the sentence lost that name, with the closing quote, where more of it follows the path (in Japanese).
+    var wordings: [String] {
+        if let disk { return [L("请连接磁盘“\(disk)”。")] }
+        return Self.shortened((path as NSString).abbreviatingWithTildeInPath).map { L("“\($0)”可能已移动或删除。") }
+    }
+    static func shortened(_ path: String) -> [String] {
+        let parts = path.components(separatedBy: "/")
+        return [path] + [(3, 2), (2, 2), (1, 2), (1, 1)].filter { $0.0 + $0.1 < parts.count }.map { (parts.prefix($0.0) + ["…"] + parts.suffix($0.1)).joined(separator: "/") }
     }
 }
 
@@ -49,7 +56,14 @@ struct MissingFolderNote: View {
         HStack(spacing: 8) {
             AtlasIcon(symbol: "externaldrive", size: 15).foregroundStyle(AtlasStyle.Palette.amberText)
             Text(folder.title).font(AtlasStyle.Scale.body.weight(.semibold)).fixedSize()
-            Text(folder.advice).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+            let wordings = folder.wordings
+            ViewThatFits(in: .horizontal) {
+                ForEach(wordings.indices, id: \.self) { index in
+                    // The shortest too long for one line takes two.
+                    Text(wordings[index]).lineLimit(index + 1 < wordings.count ? 1 : 2).help(index > 0 ? folder.path : "")
+                }
+            }
+            .font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).textSelection(.enabled)
             Spacer(minLength: 8)
             // One chosen for this outing alone is changed right here, below.
             if folder.kinds != [.chosen] {

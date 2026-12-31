@@ -1,4 +1,14 @@
+import CSQLite
 import Foundation
+
+/// A checklist an import brought, which is one outing, or changed.
+public struct ImportedChecklist: Sendable, Equatable, Identifiable {
+    public let id: UUID
+    /// yyyy-MM-dd
+    public let date: String
+    public let place: String
+    public let isNew: Bool
+}
 
 extension LibraryStore {
     public func previewObservationImport(_ file: ObservationImportFile, accountID: UUID, observerIDs: [UUID],
@@ -98,17 +108,27 @@ extension LibraryStore {
             }
         } catch ObservationImportError.stalePreview { throw ObservationImportError.stalePreview }
         catch {
-            let cancelled = error is CancellationError
+            let cancelled = error is CancellationError, failure = Self.importFailure(error)
             // The business transaction has rolled back. Preserve an audit if storage is still writable.
             try? db.transaction {
-                try insertObservationBatch(plan, id: batchID, status: cancelled ? "cancelled" : "failed", message: error.localizedDescription, database: db)
+                try insertObservationBatch(plan, id: batchID, status: cancelled ? "cancelled" : "failed", message: cancelled ? nil : failure.localizedDescription, database: db)
                 for row in plan.file.rows {
                     try insertObservationLog(row, batchID: batchID, observationID: nil, status: cancelled ? "cancelled" : "failed", before: nil,
-                                             message: cancelled ? L("已取消，未导入任何记录。") : error.localizedDescription, database: db)
+                                             message: cancelled ? L("已取消，未导入任何记录。") : failure.localizedDescription, database: db)
                 }
             }
             if cancelled { return ObservationImportResult(batchID: batchID, inserted: 0, updated: 0, duplicates: 0, conflicts: 0, cancelled: true) }
-            throw error
+            throw failure
+        }
+    }
+
+    /// Why nothing was written, and what to do, in words that need no knowing of the library's workings: they stay in its record.
+    static func importFailure(_ error: Error) -> ObservationImportError {
+        if let known = error as? ObservationImportError { return known }
+        return switch (error as? SQLiteFailure).map({ $0.code & 0xff }) {
+        case SQLITE_FULL: .invalid(L("磁盘空间不足，请腾出空间后重新导入。"))
+        case SQLITE_READONLY, SQLITE_IOERR, SQLITE_CANTOPEN: .invalid(L("资料库所在的磁盘无法写入，请检查磁盘后重新导入。"))
+        default: .invalid(L("写入资料库时出错，请重新导入。"))
         }
     }
 
@@ -172,21 +192,36 @@ extension LibraryStore {
             WHERE b.deleted_at IS NULL AND (?1 IS NULL OR a.person_id=?1) ORDER BY b.created_at DESC,b.id DESC LIMIT ?2
             """, [person, .integer(Int64(limit))]).map {
             try ObservationImportBatch(id: $0.uuid("id"), filename: $0.string("filename"), format: $0.string("format"), status: $0.string("status"), createdAt: $0.string("created_at"),
-                inserted: Int($0.integer("inserted_count")), updated: Int($0.integer("updated_count")), duplicates: Int($0.integer("duplicate_count")), conflicts: Int($0.integer("conflict_count")), message: $0.optionalString("message"), sourceAccountID: $0.optionalUUID("source_account_id"))
+                inserted: Int($0.integer("inserted_count")), updated: Int($0.integer("updated_count")), duplicates: Int($0.integer("duplicate_count")), conflicts: Int($0.integer("conflict_count")), message: $0.optionalString("message"), sourceAccountID: $0.optionalUUID("source_account_id"), policy: $0.string("policy"))
         }
+    }
+
+    /// The checklists each import brought or changed, for a person's imports, the latest day first: one is new to the import
+    /// that has it first, and changed by any later one.
+    public func importedChecklists(personID: UUID? = nil) throws -> [UUID: [ImportedChecklist]] {
+        let person: SQLiteValue = personID.map { .text($0.uuidString) } ?? .null
+        var seen = Set<UUID>(), found: [UUID: [ImportedChecklist]] = [:]
+        for row in try connection().query("""
+            SELECT b.id AS batch,o.checklist_id AS checklist,c.observed_on AS day,l.name AS place
+            FROM observation_import_batches b LEFT JOIN source_accounts a ON a.id=b.source_account_id
+            JOIN observation_import_items i ON i.batch_id=b.id AND i.status IN ('inserted','updated')
+            JOIN observations o ON o.id=i.observation_id JOIN checklists c ON c.id=o.checklist_id LEFT JOIN locations l ON l.id=c.location_id
+            WHERE b.deleted_at IS NULL AND (?1 IS NULL OR a.person_id=?1)
+            GROUP BY b.id,o.checklist_id ORDER BY b.created_at,b.id,c.observed_on DESC,c.observed_time DESC
+            """, [person]) {
+            let batch = try row.uuid("batch"), checklist = try row.uuid("checklist")
+            try found[batch, default: []].append(ImportedChecklist(id: checklist, date: row.string("day"), place: row.optionalString("place") ?? "", isNew: seen.insert(checklist).inserted))
+        }
+        return found
     }
 
     public func observationImportLog(batchID: UUID, limit: Int = 500, offset: Int = 0) throws -> [ObservationImportLogItem] {
         guard (1...1000).contains(limit), offset >= 0 else { throw AtlasDataError.invalidField("pagination") }
         return try connection().query("SELECT * FROM observation_import_items WHERE batch_id=? ORDER BY source_line LIMIT ? OFFSET ?", [.text(batchID.uuidString), .integer(Int64(limit)), .integer(Int64(offset))]).map {
             var item = try ObservationImportLogItem(id: $0.uuid("id"), line: Int($0.integer("source_line")), sourceRecordID: $0.optionalString("source_record_id"), status: $0.string("status"), message: $0.optionalString("message"))
-            // The raw row is kept as it came (eBird's own column names); a field missing or blank stays nil.
-            if let raw = try? JSONSerialization.jsonObject(with: Data($0.string("raw_payload").utf8)) as? [String: Any] {
-                func field(_ names: String...) -> String? {
-                    names.lazy.compactMap { (raw[$0] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) }.first { !$0.isEmpty }
-                }
-                item.commonName = field("Common Name", "common_name"); item.scientificName = field("Scientific Name", "scientific_name")
-                item.count = field("Count"); item.observedOn = field("Date", "observed_on"); item.location = field("Location", "place_guess")
+            if let raw = try? JSONDecoder().decode([String: String].self, from: Data($0.string("raw_payload").utf8)) {
+                let line = CSVSourceLine(raw)
+                item.commonName = line.commonName; item.scientificName = line.scientificName; item.count = line.count; item.observedOn = line.observedOn; item.location = line.location
             }
             return item
         }

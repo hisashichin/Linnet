@@ -8,9 +8,9 @@ import XCTest
         await app.activateWithFamily(root)
         let first = try XCTUnwrap(app.perspectivePeople.first), person = try XCTUnwrap(app.perspectivePeople.dropFirst().first)
         XCTAssertEqual(app.selectedPersonID, first.id, "a library opens on its first member; there is no joint view")
-        app.photoFilter.search = "first photo"; app.photoFilter.minimumRating = 3; app.photoFilter.sort = .captured
+        app.photoFilter.search = "first photo"; app.photoFilter.minimumRating = 3; app.photoFilter.sort = .captured; app.statisticsYear = 2019
         app.choosePerspective(person.id)
-        XCTAssertFalse(app.photoFilter.hasFilters)
+        XCTAssertFalse(app.photoFilter.hasFilters); XCTAssertNil(app.statisticsYear, "the next member may have nothing of that year")
         app.photoFilter.search = "personal photo"; app.photoFilter.featuredOnly = true; app.photoFilter.direction = .ascending
         app.photoFilter.observationID = UUID()
         app.choosePerspective(first.id)
@@ -65,8 +65,22 @@ import XCTest
         app.openPage(.species); app.personalLifeDex.update { $0.search = "野鸭"; $0.path = [UUID()] }
         app.openPage(.photos); app.openPage(.species)
         XCTAssertEqual(app.personalLifeDex.state.path.count, 1, "coming back from another page it is as it was left")
-        app.openPage(.species)
+        app.photoBrowserID = UUID(); app.openPage(.species)
         XCTAssertEqual(app.selection, .species); XCTAssertEqual(app.personalLifeDex.state.path, []); XCTAssertEqual(app.personalLifeDex.state.search, "野鸭")
+        XCTAssertFalse(app.isViewingPhoto, "a photo of its open large does not stay over the list")
+        try await app.workspace.close()
+    }
+
+    /// 出行 is narrowed by the kind of checklist and by stars; the menu takes both away and leaves the search, as on the other pages.
+    func testTheMenuClearsTheFiltersOfTheOutings() async throws {
+        let app = AppModel(), outings = app.outingsModel; defer { outings.checklistKind = .all }
+        await app.activateWithFamily(TestFolder.url.appendingPathComponent("Atlas-OutingFilters-" + UUID().uuidString))
+        outings.checklistKind = .all; app.openPage(.outings); outings.search = "公園"
+        XCTAssertFalse(app.hasCurrentPageFilters, "a search is no filter")
+        outings.checklistKind = .complete; XCTAssertTrue(app.hasCurrentPageFilters)
+        outings.checklistKind = .all; outings.minimumStars = 3; XCTAssertTrue(app.hasCurrentPageFilters)
+        outings.checklistKind = .complete; app.resetCurrentPageFilters()
+        XCTAssertFalse(app.hasCurrentPageFilters); XCTAssertEqual(outings.checklistKind, .all); XCTAssertFalse(outings.filtering); XCTAssertEqual(outings.search, "公園")
         try await app.workspace.close()
     }
 

@@ -22,6 +22,29 @@ enum ReviewBird {
     }
 }
 
+/// Where a place's name stands beside its dot.
+enum ReviewNamePlace {
+    /// Eight places, the best first; `edge` is the side its words are set against: 0 the left, 1 the middle, 2 the right.
+    static func around(_ p: CGPoint, _ r: CGFloat, _ size: CGSize) -> [(at: CGPoint, edge: Int)] {
+        let x = p.x, y = p.y, w = size.width, h = size.height, g: CGFloat = 7
+        return [(x + r + g, y - h / 2, 0), (x - r - g - w, y - h / 2, 2), (x - w / 2, y + r + g - 2, 1), (x - w / 2, y - r - g - h + 2, 1), (x + r * 0.8 + g, y + r * 0.5, 0), (x - r * 0.8 - g - w, y + r * 0.5, 2),
+                (x + r * 0.8 + g, y - r * 0.5 - h, 0), (x - r * 0.8 - g - w, y - r * 0.5 - h, 2)].map { (CGPoint(x: $0.0, y: $0.1), $0.2) }
+    }
+    /// The first that is clear, where it stood last before the others; if it may cross the lines, the one that meets least of them.
+    static func choose(_ boxes: [CGRect], last: Int?, room: CGRect, taken: [CGRect], lines: [CGRect], crosses: Bool) -> Int? {
+        var best: (side: Int, met: Int)?
+        for side in (last.map { [$0] } ?? []) + Array(boxes.indices) {
+            let box = boxes[side].insetBy(dx: -2, dy: -1)
+            guard room.contains(boxes[side]), !taken.contains(where: box.intersects) else { continue }
+            let met = lines.count(where: box.intersects)
+            if met == 0 { return side }
+            if crosses, met < best?.met ?? .max { best = (side, met) }
+        }
+        return best?.side
+    }
+    static func cut(_ name: String, to most: Int) -> String { name.count > most ? name.prefix(most - 1).trimmingCharacters(in: .whitespaces) + "…" : name }
+}
+
 /// The globe, its land in points, the places and the ways between. Close to the ground there are no borders any more: only points,
 /// small where the land ends and brighter round where one has been.
 struct ReviewGlobe: View {
@@ -290,29 +313,28 @@ struct ReviewGlobe: View {
 
         struct Label { let key: String; let at: CGPoint; let r: CGFloat; let opacity: Double; let name: String; let note: String }
         struct Placed { let box: CGRect; let line: CGFloat; let name: GraphicsContext.ResolvedText; let note: GraphicsContext.ResolvedText; let nameX, noteX: CGFloat; let opacity: Double }
-        /// Beside its dot wherever there is room, or not at all.
+        /// Beside its dot wherever there is room, or not at all. The places gone to most are named all the same: shorter, and at last over a line.
         private func place(_ c: GraphicsContext, _ labels: [Label]) -> [Placed] {
-            let grid = model.grid, f: CGFloat = grid.pick(11, 12, 15)
-            var taken = labels.map { CGRect(x: $0.at.x - $0.r - 1, y: $0.at.y - $0.r - 1, width: $0.r * 2 + 2, height: $0.r * 2 + 2) }, result: [Placed] = []
+            let grid = model.grid, f: CGFloat = grid.pick(11, 12, 15), room = CGRect(x: grid.margin * 0.6, y: 54, width: W - 20 - grid.margin * 0.6, height: grid.foot + 18 - 54)
+            var taken = labels.map { CGRect(x: $0.at.x - $0.r - 1, y: $0.at.y - $0.r - 1, width: $0.r * 2 + 2, height: $0.r * 2 + 2) }, lines: [CGRect] = [], result: [Placed] = []
             taken.append(CGRect(x: 0, y: 0, width: grid.x(4), height: grid.noteLine + 24))
-            if m.lines > 0.5 { for way in model.ways { if let bow = bow(model.beads[way.a].at, model.beads[way.b].at) { for i in 1..<24 { let p = bow.at(Double(i) / 24); taken.append(CGRect(x: p.x - 2, y: p.y - 2, width: 4, height: 4)) } } } }
-            if let far = m.far, m.dim > 0.5, let bow = bow(model.spots[far.0].at, model.spots[far.1].at, 0.17) { for i in 1..<40 { let p = bow.at(Double(i) / 40); taken.append(CGRect(x: p.x - 2, y: p.y - 2, width: 4, height: 4)) } }
-            for l in labels.sorted(by: { ($0.r, $1.key) > ($1.r, $0.key) }) {
-                let most = l.name.utf8.count > l.name.count ? 24 : 36, short = l.name.count > most ? l.name.prefix(most - 1) + "…" : l.name
-                let name = c.resolve(AtlasTypesetting.text(String(short)).font(.system(size: f, weight: .semibold)).foregroundStyle(.white)), note = c.resolve(AtlasTypesetting.text(l.note).font(.system(size: f)).foregroundStyle(.white))
-                let nw = name.measure(in: CGSize(width: 600, height: 60)).width, sw = note.measure(in: CGSize(width: 600, height: 60)).width, w = max(nw, sw), h = f * 2.6, g: CGFloat = 7, r = l.r, x = l.at.x, y = l.at.y
-                let spots: [(CGFloat, CGFloat, Int)] = [(x + r + g, y - h / 2, 0), (x - r - g - w, y - h / 2, 2), (x - w / 2, y + r + g - 2, 1), (x - w / 2, y - r - g - h + 2, 1), (x + r * 0.8 + g, y + r * 0.5, 0), (x - r * 0.8 - g - w, y + r * 0.5, 2), (x + r * 0.8 + g, y - r * 0.5 - h, 0), (x - r * 0.8 - g - w, y - r * 0.5 - h, 2)]
-                func fits(_ s: (CGFloat, CGFloat, Int)) -> Bool {
-                    let box = CGRect(x: s.0 - 2, y: s.1 - 1, width: w + 4, height: h + 2)
-                    return s.0 > grid.margin * 0.6 && s.0 + w < W - 20 && s.1 > 54 && s.1 + h < grid.foot + 18 && !taken.contains { $0.intersects(box) }
+            if m.lines > 0.5 { for way in model.ways { if let bow = bow(model.beads[way.a].at, model.beads[way.b].at) { for i in 1..<24 { let p = bow.at(Double(i) / 24); lines.append(CGRect(x: p.x - 2, y: p.y - 2, width: 4, height: 4)) } } } }
+            if let far = m.far, m.dim > 0.5, let bow = bow(model.spots[far.0].at, model.spots[far.1].at, 0.17) { for i in 1..<40 { let p = bow.at(Double(i) / 40); lines.append(CGRect(x: p.x - 2, y: p.y - 2, width: 4, height: 4)) } }
+            for (i, l) in labels.sorted(by: { ($0.r, $1.key) > ($1.r, $0.key) }).enumerated() {
+                let wide = l.name.utf8.count > l.name.count, full = ReviewNamePlace.cut(l.name, to: wide ? 24 : 36), brief = ReviewNamePlace.cut(l.name, to: wide ? 8 : 14)
+                let note = c.resolve(AtlasTypesetting.text(l.note).font(.system(size: f)).foregroundStyle(.white)), sw = note.measure(in: CGSize(width: 600, height: 60)).width
+                var found = false
+                for (words, crosses) in i < 5 ? [(full, false), (brief, false), (brief, true)] : [(full, false)] {
+                    let name = c.resolve(AtlasTypesetting.text(words).font(.system(size: f, weight: .semibold)).foregroundStyle(.white)), nw = name.measure(in: CGSize(width: 600, height: 60)).width
+                    let size = CGSize(width: max(nw, sw), height: f * 2.6), places = ReviewNamePlace.around(l.at, l.r, size)
+                    guard let side = ReviewNamePlace.choose(places.map { CGRect(origin: $0.at, size: size) }, last: model.sides[l.key], room: room, taken: taken, lines: lines, crosses: crosses) else { continue }
+                    model.sides[l.key] = side; found = true
+                    let box = CGRect(origin: places[side].at, size: size)
+                    taken.append(box.insetBy(dx: -3, dy: -1))
+                    func edge(_ t: CGFloat) -> CGFloat { box.minX + (box.width - t) * CGFloat(places[side].edge) / 2 }
+                    result.append(Placed(box: box, line: f, name: name, note: note, nameX: edge(nw), noteX: edge(sw), opacity: l.opacity)); break
                 }
-                let order = (model.sides[l.key].map { [$0] } ?? []) + Array(0..<8)
-                guard let found = order.first(where: { fits(spots[$0]) }) else { model.sides[l.key] = nil; continue }
-                model.sides[l.key] = found
-                let s = spots[found], box = CGRect(x: s.0, y: s.1, width: w, height: h)
-                taken.append(box.insetBy(dx: -3, dy: -1))
-                func edge(_ t: CGFloat) -> CGFloat { s.2 == 0 ? s.0 : s.2 == 2 ? s.0 + w - t : s.0 + (w - t) / 2 }
-                result.append(Placed(box: box, line: f, name: name, note: note, nameX: edge(nw), noteX: edge(sw), opacity: l.opacity))
+                if !found { model.sides[l.key] = nil }
             }
             return result
         }

@@ -58,9 +58,13 @@ struct AtlasToolbarItemContent: View {
             case .viewerTitle:
                 PhotoViewerTitle()
             case .speciesBack:
-                AtlasBackButton(title: model.speciesReturn?.page.title ?? L("图鉴")) { model.leaveSpeciesPage() }
+                SpeciesBack(page: model.speciesPage)
+            case .speciesLeft:
+                SpeciesLeftBack()
+            case .addBack:
+                AtlasBackButton(title: model.organizeBackTitle ?? L("添加"), shortens: true) { model.leaveOrganizePage() }
                     .keyboardShortcut("[", modifiers: .command).frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityLabel(L("返回\(model.speciesReturn?.page.title ?? L("图鉴"))")).accessibilityIdentifier("lifedex.back")
+                    .accessibilityLabel(L("返回\(model.organizeBackTitle ?? L("添加"))")).accessibilityIdentifier("add.back")
             case .profile:
                 HStack(spacing: AtlasControlMetrics.profileGroupSpacing) {
                     Rectangle().fill(Color.primary.opacity(0.12)).frame(width: 1, height: 20)
@@ -234,11 +238,13 @@ private struct AtlasPageFilterButton: View {
     /// The atlas list on show; nil for the first level.
     @State private var level: AtlasFilterLevel?
     private var page: AtlasDestination { model.selection ?? .dashboard }
+    /// Families have longer names in English (“Ducks, Geese, and Waterfowl”).
+    private static var atlasWidth: CGFloat { InterfaceLanguage.current == .english ? 290 : 260 }
     var body: some View {
         AtlasButton(L("筛选"), atlasIcon: "line.3.horizontal.decrease.circle") { level = nil; open.toggle() }
             .atlasSelected(page == .species ? atlas.state.hasFilters : outings.checklistKind != .all)
             .accessibilityIdentifier("toolbar.filter")
-            .atlasFloatingMenu(isPresented: $open, width: 260) {
+            .atlasFloatingMenu(isPresented: $open, width: page == .species ? Self.atlasWidth : 260) {
                 if page == .species, let level { atlasList(level) }
                 else {
                     VStack(alignment: .leading, spacing: AtlasChoiceMenuMetrics.rowSpacing) {
@@ -268,7 +274,11 @@ private struct AtlasPageFilterButton: View {
         row(L("完整清单"), count: complete, selected: outings.checklistKind == .complete) { open = false; outings.checklistKind = .complete }
         row(L("不完整清单"), count: all.filter { OutingChecklistKind.incomplete.admits($0) }.listCount, selected: outings.checklistKind == .incomplete) { open = false; outings.checklistKind = .incomplete }
         hairline
-        row(L("鉴定未完成"), count: all.filter { outings.unfinished.contains($0.id) }.listCount, selected: outings.checklistKind == .unfinished) { open = false; outings.checklistKind = .unfinished }
+        row(L("鉴定未完成", as: "filter"), count: all.filter { outings.unfinished.contains($0.id) }.listCount, selected: outings.checklistKind == .unfinished) { open = false; outings.checklistKind = .unfinished }
+        // Only while there is something to enter, or something said to be left alone that can be taken back.
+        if outings.gaps.count > 0 || outings.gaps.dismissed > 0 {
+            row(L("待补记到 eBird"), count: outings.gaps.count, selected: outings.checklistKind == .gaps) { open = false; outings.checklistKind = .gaps }
+        }
     }
 
     // MARK: 图鉴
@@ -356,4 +366,33 @@ enum AtlasFilterLevel: String, CaseIterable {
     case region, year, taxon, pictures
     var title: String { switch self { case .region: L("地区"); case .year: L("年份"); case .taxon: L("目科"); case .pictures: L("照片") } }
     var allTitle: String { switch self { case .region: L("全部地区"); case .year: L("全部年份"); case .taxon: L("全部目科"); case .pictures: L("全部物种") } }
+}
+
+/// Back to the species' page that led to 照片 or 出行.
+private struct SpeciesLeftBack: View {
+    @EnvironmentObject private var model: AppModel
+    @AppStorage(SpeciesNamePreference.key) private var preference = SpeciesNamePreference.automatic
+    var body: some View {
+        // While the item leaves the bar there is no species any more.
+        let left = model.speciesLeft?.id, title = model.personalLifeDex.cards.first { $0.id == left }.map { model.personalLifeDex.names($0.taxon, preference: preference).primary } ?? ""
+        AtlasBackButton(title: title, shortens: true) { model.returnToSpecies() }
+            .keyboardShortcut("[", modifiers: .command).frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityLabel(L("返回\(title)")).accessibilityIdentifier("species.return")
+    }
+}
+
+/// Back from a species' page; from the photos or the sightings lying over it, to the page itself.
+private struct SpeciesBack: View {
+    @EnvironmentObject private var model: AppModel
+    @ObservedObject var page: SpeciesPageModel
+    @AppStorage(SpeciesNamePreference.key) private var preference = SpeciesNamePreference.automatic
+    private var title: String {
+        guard page.side != nil, let id = page.taxonID, let record = model.personalLifeDex.cards.first(where: { $0.id == id }) else { return model.speciesReturn?.page.title ?? L("图鉴") }
+        return model.personalLifeDex.names(record.taxon, preference: preference).primary
+    }
+    var body: some View {
+        AtlasBackButton(title: title, shortens: true) { if page.side != nil { page.side = nil } else { model.leaveSpeciesPage() } }
+            .keyboardShortcut("[", modifiers: .command).frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityLabel(L("返回\(title)")).accessibilityIdentifier("lifedex.back")
+    }
 }

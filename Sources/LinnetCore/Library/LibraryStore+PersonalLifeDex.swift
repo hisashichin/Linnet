@@ -231,7 +231,8 @@ extension LibraryStore {
         let species = Set(numbers.keys).union(reviews.keys).filter { people.contains($0.personID) }
         return species.compactMap { key -> LifeDexQuestion? in
             guard let taxon = query.taxa[key.taxonID], let (kind, photo) = query.question(key, reviews: reviews[key] ?? [], numbered: numbers[key] != nil) else { return nil }
-            return LifeDexQuestion(personID: key.personID, taxon: taxon, number: numbers[key], kind: kind, photoID: photo)
+            // The place it keeps is not a number to show: nothing of it counts now.
+            return LifeDexQuestion(personID: key.personID, taxon: taxon, number: query.states[key]?.discovery == nil ? nil : numbers[key], kind: kind, photoID: photo)
         }.sorted { ($0.number ?? 0, $0.taxon.fields.scientificName, $0.id) < ($1.number ?? 0, $1.taxon.fields.scientificName, $1.id) }
     }
 
@@ -310,7 +311,7 @@ extension LibraryStore {
         let state = query.state(personID: personID, taxonID: taxonID)
         let award = try JSONDecoder().decode(LifeDexState.self, from: Data(row.string("award_json").utf8))
         return try PersonalLifeDexEntry(id: row.uuid("id"), owner: person, taxon: taxon, number: number, awardedDiscovery: award.discovery, state: state,
-            representativePhoto: state.representativePhotoID.flatMap { query.photos[$0] }, lastCommittedState: JSONDecoder().decode(LifeDexState.self, from: Data(row.string("state_json").utf8)))
+            representativePhoto: state.representativePhotoID.flatMap { query.photos[$0] }, equalPhotos: query.equalPhotos(personID: personID, taxonID: taxonID), lastCommittedState: JSONDecoder().decode(LifeDexState.self, from: Data(row.string("state_json").utf8)))
     }
 
     private func lifeDexJSON<T: Encodable>(_ value: T) throws -> String {

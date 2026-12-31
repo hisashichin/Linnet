@@ -125,6 +125,8 @@ struct AtlasInspectorSplit<Content: View, Inspector: View>: View {
     let isPresented: Bool
     /// What the page needs beside it: in a narrow window the inspector is only as wide as that leaves, but never less than its own least.
     var page: CGFloat = 360
+    /// On a species' page it comes and goes with the photo that opens into the viewer.
+    var flight: PhotoFlight? = nil
     @ViewBuilder var content: Content
     @ViewBuilder var inspector: Inspector
     @State private var chosen = AtlasShellStyle.inspectorIdealWidth
@@ -145,11 +147,13 @@ struct AtlasInspectorSplit<Content: View, Inspector: View>: View {
             if isPresented {
                 inspector.frame(width: width).frame(maxHeight: .infinity).background(AtlasStyle.Palette.content)
                     .overlay(alignment: .leading) { edge }
+                    .modifier(ComesWithFlight(flight: flight ?? Self.none))
                     .transition(.move(edge: .trailing))
             }
         }
         .clipped()
     }
+    private static var none: PhotoFlight { PhotoFlight.never }
     private var edge: some View {
         Rectangle().fill(AtlasStyle.Palette.ink.opacity(0.1)).frame(width: 1)
             .overlay {
@@ -478,7 +482,8 @@ struct AtlasStatusChip: View {
 /// blue on one page and grey on the next): blue when it leads on, grey when it does its work here. Only what waits for the
 /// person (`pending`, amber) and a page's one main action (`main`, blue) are said.
 struct AtlasTintedButtonStyle: ButtonStyle {
-    enum Role { case plain, pending, main }
+    /// `remove`: takes something out of the library, and asks first where it is much.
+    enum Role { case plain, pending, main, remove }
     var role: Role = .plain
     /// "arrow.right" only where a click really leads to another page: it was the default once, and 暂停处理 pointed onwards too.
     var symbol: String? = nil
@@ -491,6 +496,7 @@ struct AtlasTintedButtonStyle: ButtonStyle {
         switch role {
         case .pending: AtlasStyle.Palette.amber
         case .main: AtlasStyle.Palette.blue
+        case .remove: AtlasStyle.Palette.red
         case .plain: symbol.map(leading.contains) == true ? AtlasStyle.Palette.blue : AtlasStyle.Palette.plain
         }
     }

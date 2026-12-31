@@ -48,7 +48,7 @@ struct EBirdNoteCard: View {
             row(L("开始时间"), note.start, hint: L("第一张照片的时间，不确定时可留空"))
             if note.species.isEmpty { row(L("物种"), L("尚未鉴定")) }
             else { row(L("物种"), note.species.joined(separator: L("、")), hint: L("数量不确定时填写 X"), copies: note.species.joined(separator: "\n")) }
-            row(L("完整清单", as: "one"), L("否"))
+            row(L("完整清单", as: "field"), L("否"))
             row(L("备注"), L("根据照片补记"), copies: L("根据照片补记"))
             Text(L("补记后重新导入 MyEBirdData，清单将取代本次出行，照片和鉴定保留。")).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).padding(.top, 8)
         }
@@ -83,5 +83,20 @@ private struct CopyButton: View {
         }
         .buttonStyle(SettingsButtonStyle(compact: true)).fixedSize().accessibilityLabel(L("拷贝") + title)
         .task(id: copied) { guard copied else { return }; try? await Task.sleep(for: .seconds(1.6)); copied = false }
+    }
+}
+
+/// The rare thing to do with what eBird lacks of an outing: to leave it alone.
+struct GapMenu: View {
+    let dismiss: () -> Void
+    @State private var open = false
+    var body: some View {
+        Button { open.toggle() } label: {
+            AtlasIcon(symbol: "ellipsis.circle", size: 15).foregroundStyle(AtlasStyle.Palette.soft).frame(width: 28, height: 28).contentShape(.circle)
+        }
+        .buttonStyle(.plain).atlasHover(radius: 14).atlasTooltip(L("更多")).accessibilityLabel(L("更多")).accessibilityIdentifier("gaps.more")
+        .atlasFloatingMenu(isPresented: $open, width: 180) {
+            AtlasMenuRow(title: L("不补记此项")) { open = false; dismiss() }.padding(AtlasPopoverStyle.inset)
+        }
     }
 }

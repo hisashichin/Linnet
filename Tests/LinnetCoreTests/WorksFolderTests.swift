@@ -175,7 +175,11 @@ final class WorksFolderScanTests: XCTestCase {
         // A photo with no shooting time goes under the day it was dropped; the plan says where before anything is copied.
         try JPEGFixture.write(dropped.appendingPathComponent("undated.jpg"), color: 77)
         let plan = try await store.planWorksFolderCopy([dropped], today: day)
-        XCTAssertEqual(plan.folders.map(\.name), ["2026-12-09"]); XCTAssertEqual(plan.alreadyIn, 2)
+        XCTAssertEqual(plan.folders.map(\.name), ["2026-12-09"]); XCTAssertEqual(plan.alreadyIn, 2); XCTAssertEqual(plan.files.map(\.undated), [true], "that day is not the one it was taken on")
+        // Those told of with the originals they came in with are not new in the folder once more.
+        let arrivals = try await store.worksArrivals(personIDs: [person]), all = try XCTUnwrap(arrivals.first)
+        XCTAssertTrue(all.works.contains { $0.path == copy.copied[0] }); XCTAssertEqual(all.latest, all.works[0].created); XCTAssertEqual(all.without([]), all)
+        XCTAssertEqual(all.without([copy.copied[0]])?.works.count ?? 0, all.works.count - 1); XCTAssertNil(all.without(Set(all.works.map(\.path))))
         try await store.close()
     }
 
@@ -466,6 +470,27 @@ final class WorksFolderScopeTests: XCTestCase {
         scan = try await f.store.scanWorksFolder(personID: f.person, markingMissing: shown)
         XCTAssertEqual(scan.missing, 19); XCTAssertEqual(scan.held, [ids["DSC_0025.jpg"]!])
         let works = try await ready(f); XCTAssertNotNil(works["DSC_0000.jpg"]); XCTAssertNotNil(works["DSC_0025.jpg"])
+        try await f.store.close()
+    }
+
+    /// Decided on the originals while the files were away: they have it once they are back, at their place or under another.
+    func testAFileThatComesBackHasWhatWasDecidedMeanwhile() async throws {
+        let f = try await fixture(); defer { f.temp.remove() }
+        let away = f.temp.url.appendingPathComponent("away"); try FileManager.default.createDirectory(at: away, withIntermediateDirectories: true)
+        for (name, minute, color) in [("DSC_0001", "00", 20), ("DSC_0002", "10", 90), ("DSC_0003", "20", 160)] as [(String, String, UInt8)] {
+            try JPEGFixture.write(f.works.appendingPathComponent(name + ".jpg"), color: color, make: "NIKON CORPORATION", model: "NIKON Z f", date: "2026:11:18 09:\(minute):00", subsecond: "54")
+        }
+        _ = try await f.store.scanWorksFolder(personID: f.person); let ids = try await ready(f).mapValues(\.id)
+        for name in ["DSC_0001.jpg", "DSC_0002.jpg"] { try FileManager.default.moveItem(at: f.works.appendingPathComponent(name), to: away.appendingPathComponent(name)) }
+        var scan = try await f.store.scanWorksFolder(personID: f.person); XCTAssertEqual(scan.missing, 2)
+        let shots = [("DSC_0001", "00"), ("DSC_0002", "10")].map { OriginalPhoto(path: "A/\($0.0).NEF", fileSize: 10, modified: 1, capturedAt: "2026-11-18T09:\($0.1):00", subsecond: "54", camera: "NIKON Z f") }
+        let decided = try await f.store.decideOriginals(shots, personID: f.person, choice: .notBird); XCTAssertEqual(decided.worksUpdated, 0)
+        try FileManager.default.moveItem(at: away.appendingPathComponent("DSC_0001.jpg"), to: f.works.appendingPathComponent("DSC_0001.jpg"))
+        try FileManager.default.moveItem(at: away.appendingPathComponent("DSC_0002.jpg"), to: f.works.appendingPathComponent("DSC_0002-2.jpg"))
+        scan = try await f.store.scanWorksFolder(personID: f.person); XCTAssertEqual([scan.relinked, scan.added, scan.missing], [2, 0, 0])
+        for (name, expected) in [("DSC_0001.jpg", true), ("DSC_0002.jpg", true), ("DSC_0003.jpg", false)] {
+            let said = try await f.store.photoDetail(id: ids[name]!).isNonBird; XCTAssertEqual(said, expected, name)
+        }
         try await f.store.close()
     }
 

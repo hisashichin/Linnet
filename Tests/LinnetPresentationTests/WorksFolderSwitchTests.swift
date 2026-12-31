@@ -63,7 +63,7 @@ func writeTestPicture(_ url: URL, gray: CGFloat, date: String) throws {
         }
         guard case .work(let first, nil)? = browser.picture(try await open(0)) else { return XCTFail("a finished photo") }
         let other = try XCTUnwrap(works[0].first { $0 != first }), cut = CoverCrop(x: 0, y: 0, width: 0.375, height: 0.5, aspect: 4.0 / 3)
-        await model.setSpeciesCover(taxonID: taxon, photoID: other)
+        PhotoCopyStatus.shared.notice = nil; await model.setSpeciesCover(taxonID: taxon, photoID: other)
         var record = try await open(0); XCTAssertEqual(browser.picture(record), .work(other, nil)); XCTAssertEqual(browser.shownCover(record, originals: []), CoverChoice(picture: .work(other), crop: nil))
         // The first one, cut by hand; then the other made the cover again from its own page.
         await model.saveSpeciesCover(taxonID: taxon, personID: people[0].id, CoverChoice(picture: .work(first), crop: cut))
@@ -77,7 +77,7 @@ func writeTestPicture(_ url: URL, gray: CGFloat, date: String) throws {
         await model.saveSpeciesCover(taxonID: taxon, personID: people[0].id, nil)
         let marked = try await store.markedSpeciesCover(taxonID: taxon); XCTAssertEqual(marked, theirs)
         record = try await open(0); XCTAssertEqual(browser.picture(record), .work(first, nil), "back to the app's own")
-        XCTAssertNil(model.photoError); try await model.workspace.close()
+        XCTAssertNil(PhotoCopyStatus.shared.notice); try await model.workspace.close()
     }
 
     func testOpeningAnotherLibraryAndComingBackKeepsItsWorksReadable() async throws {

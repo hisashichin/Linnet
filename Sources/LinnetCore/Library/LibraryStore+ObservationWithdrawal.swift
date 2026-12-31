@@ -28,15 +28,20 @@ extension LibraryStore {
         try DataValidation.translateConstraints { try db.transaction { for id in Set(ids) { try reviveWithdrawn(id, database: db) } } }
     }
 
-    public func withdrawnObservations(limit: Int = 500, offset: Int = 0) throws -> [WithdrawnObservation] {
-        guard (1...500).contains(limit), offset >= 0 else { throw AtlasDataError.invalidField("pagination") }
-        return try connection().query("""
+    /// All of them, newest first: what is not listed cannot be brought back.
+    public func withdrawnObservations() throws -> [WithdrawnObservation] {
+        try connection().query("""
             SELECT o.*,v.value AS withdrawal FROM observations o JOIN library_metadata v ON v.key=?||o.id
-            WHERE o.deleted_at IS NOT NULL ORDER BY o.deleted_at DESC,o.id LIMIT ? OFFSET ?
-            """, [.text(ObservationWithdrawal.prefix), .integer(Int64(limit)), .integer(Int64(offset))]).map {
+            WHERE o.deleted_at IS NOT NULL ORDER BY o.deleted_at DESC,o.id
+            """, [.text(ObservationWithdrawal.prefix)]).map {
             let note = try JSONDecoder().decode(ObservationWithdrawal.self, from: Data($0.string("withdrawal").utf8))
             return try WithdrawnObservation(observation: ArchiveRepository.decode(ObservationFields.self, $0), reason: note.reason, bySource: note.bySource, withdrawnAt: note.withdrawnAt)
         }
+    }
+
+    public func withdrawnObservationCount() throws -> Int {
+        try Int(connection().query("SELECT COUNT(*) AS n FROM observations o JOIN library_metadata v ON v.key=?||o.id WHERE o.deleted_at IS NOT NULL",
+                                   [.text(ObservationWithdrawal.prefix)]).first!.integer("n"))
     }
 
     func withdraw(_ id: UUID, revision: Int64, reason: String, bySource: Bool, database db: SQLiteConnection) throws {

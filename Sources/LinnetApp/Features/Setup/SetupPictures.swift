@@ -18,6 +18,8 @@ struct LinnetPicture: View {
     static let square = CGRect(x: 58, y: 0, width: 200, height: 200)
     /// The original close enough for the bird to be seen in a 66 × 44 picture.
     static let small = CGRect(x: 52, y: 36, width: 210, height: 140)
+    /// Closer still, as the desk shows the bird to be named.
+    static let close = CGRect(x: 92, y: 58, width: 150, height: 100)
 
     var body: some View {
         GeometryReader { proxy in
@@ -103,7 +105,7 @@ enum SampleChecklist {
     struct Sample { let place: String; let day: String; let birds: [String] }
     static let counts = [7, 12, 2]
     static func sample(_ language: String) -> Sample {
-        if language.hasPrefix("ja") { return Sample(place: "リッチモンド公園", day: "3月28日 · 21種", birds: ["ムネアカヒワ", "マガモ", "アオサギ"]) }
+        if language.hasPrefix("ja") { return Sample(place: "リッチモンド公園", day: "3月28日 · 21 種", birds: ["ムネアカヒワ", "マガモ", "アオサギ"]) }
         if language.hasPrefix("en") { return Sample(place: "Richmond Park", day: "Mar 28 · 21 species", birds: ["Eurasian Linnet", "Mallard", "Gray Heron"]) }
         return Sample(place: "里士满公园", day: "3月28日 · 21 种", birds: ["赤胸朱顶雀", "绿头鸭", "苍鹭"])
     }

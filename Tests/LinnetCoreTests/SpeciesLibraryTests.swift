@@ -139,6 +139,7 @@ final class SpeciesLibraryTests: XCTestCase, @unchecked Sendable {
             page = try await f.store.browsePhotos(filter); XCTAssertEqual(page.total, 1)
             filter.personID = f.w.fields.photographerPersonID; page = try await f.store.browsePhotos(filter); XCTAssertEqual(page.total, 0)
             filter = PhotoBrowseFilter(); filter.mediaRole = .externalReference; page = try await f.store.browsePhotos(filter); XCTAssertEqual(page.photos.map(\.id), [f.reference.id])
+            _ = try await f.store.browsePhotos(limit: 10_000); do { _ = try await f.store.browsePhotos(limit: 10_001); XCTFail() } catch { }
             let first = try await f.store.browsePhotos(limit: 2); let second = try await f.store.browsePhotos(limit: 2, offset: 2)
             XCTAssertEqual(first.total, 3); XCTAssertEqual(Set((first.photos + second.photos).map(\.id)).count, 3)
         }

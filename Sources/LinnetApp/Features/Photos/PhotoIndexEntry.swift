@@ -78,7 +78,8 @@ struct PhotoIndexEntry: Identifiable, Equatable {
         return L("\(days.reduce(0) { $0 + $1.count }) 张") + (step != .day && outings > 0 ? L(" · \(outings) 次出行") : "")
     }
     /// Where a click goes on the wall, and how many photos have to be read for it to be there: all before it and a page of its own.
-    var target: String { step == .day ? "day-" + days[0].id : PhotoWallItem.monthID(String(days[0].id.prefix(7))) }
+    var target: String { step == .day ? "day-" + days[0].id : Self.monthID(String(days[0].id.prefix(7))) }
+    static func monthID(_ key: String) -> String { "month-" + key }
     var reach: Int { days[0].before + 200 }
     func holds(_ visible: Set<String>) -> Bool { visible.contains { step.key($0) == id } }
 }

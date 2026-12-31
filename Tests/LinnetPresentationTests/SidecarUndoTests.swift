@@ -133,12 +133,18 @@ import XCTest
         copy.choose(moving: true); XCTAssertEqual(copy.pending?.moves, true)
         app.startPendingCopy(); XCTAssertEqual(copy.run?.moving, true)
         for _ in 0..<1000 { if copy.run?.finished == true { break }; try await Task.sleep(for: .milliseconds(10)) }
-        XCTAssertEqual(copy.run?.summary, "已移动原片 2 张"); XCTAssertEqual(copy.run?.record?.moved, true); XCTAssertTrue(copy.run?.record?.detail.hasPrefix("新增 2 张 · 移至原片文件夹 · ") == true)
+        XCTAssertEqual(copy.run?.summary, "已移动原片 2 张"); XCTAssertEqual(copy.run?.record?.moved, true); XCTAssertEqual(copy.run?.record?.originals.count, 2)
         XCTAssertEqual(try manager.contentsOfDirectory(atPath: from.path), [])
         // The next time it is chosen already; photos in a photo folder are only copied, whatever was chosen.
         try Data("three".utf8).write(to: from.appendingPathComponent("DSC_3.NEF")); await app.offerPhotoCopy([from], kind: .originals); XCTAssertEqual(copy.pending?.moves, true)
-        let day = root.appendingPathComponent("elsewhere"); try manager.createDirectory(at: day, withIntermediateDirectories: true); try Data("four".utf8).write(to: day.appendingPathComponent("DSC_4.NEF"))
-        await app.offerPhotoCopy([day], kind: .originals); XCTAssertEqual(copy.pending?.moves, false); XCTAssertEqual(copy.pending?.canMove, false)
+        let other = try XCTUnwrap(app.snapshot?.people.first { $0.id != person }).id, theirKey = OutingsModel.originalsKey(library: app.snapshot?.manifest.libraryID, person: other), theirs = base.appendingPathComponent("别人的原片")
+        UserDefaults.standard.set(theirs.path, forKey: theirKey); defer { UserDefaults.standard.removeObject(forKey: theirKey) }
+        try manager.createDirectory(at: theirs, withIntermediateDirectories: true); try Data("four".utf8).write(to: theirs.appendingPathComponent("DSC_4.NEF"))
+        await app.offerPhotoCopy([theirs], kind: .originals); XCTAssertEqual(copy.pending?.moves, false); XCTAssertEqual(copy.pending?.canMove, false)
+        // In a folder of one's own among the originals, a photo is there already.
+        copy.pending = nil; let own = root.appendingPathComponent("20261207 公园"); try manager.createDirectory(at: own, withIntermediateDirectories: true); try Data("five".utf8).write(to: own.appendingPathComponent("DSC_5.NEF"))
+        try Data("five".utf8).write(to: from.appendingPathComponent("DSC_5.NEF")); await app.offerPhotoCopy([from.appendingPathComponent("DSC_5.NEF")], kind: .originals)
+        XCTAssertNil(copy.pending); XCTAssertEqual(copy.notice, "此照片已添加过，无需再次添加。")
         try await app.workspace.close()
     }
 }

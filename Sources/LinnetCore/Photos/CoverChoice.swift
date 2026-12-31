@@ -85,6 +85,19 @@ extension LibraryStore {
     public func outingCoverChoices(_ keys: [OutingKey]) throws -> [String: CoverChoice] {
         try keys.reduce(into: [:]) { result, key in result.merge(try covers(Self.outingPrefix(key))) { own, _ in own } }
     }
+    /// Every picture chosen for one of these members' outings, by outing and by what it is for.
+    public func outingCovers(personIDs: [UUID]) throws -> [OutingKey: [String: CoverChoice]] {
+        var result: [OutingKey: [String: CoverChoice]] = [:]
+        for person in personIDs {
+            for (name, choice) in try covers(Self.outingCovers + person.uuidString + "|") {
+                // date | place | checklist | what for; a place's own name may hold a bar.
+                let parts = name.components(separatedBy: "|")
+                guard parts.count >= 4, let slot = parts.last, let date = parts.first else { continue }
+                result[OutingKey(personID: person, date: date, place: parts[1..<(parts.count - 2)].joined(separator: "|"), checklist: parts[parts.count - 2]), default: [:]][slot] = choice
+            }
+        }
+        return result
+    }
     public func setOutingCoverChoice(_ choice: CoverChoice?, outing keys: [OutingKey], slot: String) throws {
         guard let own = keys.first else { return }
         for other in keys.dropFirst() { try setCover(Self.outingPrefix(other) + slot, nil) }

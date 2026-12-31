@@ -7,6 +7,7 @@ struct RootView: View {
     @State private var chromeBreadth = AtlasShellStyle.defaultChromeBreadth
     /// Kept from the outings' own announcement: watching all of them here would redraw the window with every photo read.
     @State private var showsDesk = false
+    @State private var showsMap = false
     /// The window's size, for sizing Settings. Kept out of SwiftUI's state: written on every frame of a resize, a state
     /// value redrew every page each frame. Only while Settings is open does a resize redraw (`settingsResize`).
     @State private var windowSize = WindowSize()
@@ -24,15 +25,18 @@ struct RootView: View {
                     SetupView(setup: setup).id(model.language).background { SetupWindowSize() }
                 } else {
                     AtlasAppShell(chromeBreadth: chromeBreadth) {
-                        AtlasInspectorSplit(isPresented: model.docksInspector, page: model.isViewingPhoto ? 360 : OrganizeMetrics.page) {
+                        AtlasInspectorSplit(isPresented: model.docksInspector, page: model.isViewingPhoto ? 360 : OrganizeMetrics.page, flight: model.selection == .species ? model.speciesPage.flight : nil) {
                             // The viewer lies over the page, which stays as it was underneath (the wall keeps its place).
                             ZStack {
-                                workspace.modifier(KeepsItsWidth(isCovered: model.selection == .photos && model.isViewingPhoto))
+                                workspace.modifier(KeepsItsWidth(isCovered: [.photos, .species, .dashboard].contains(model.selection) && model.isViewingPhoto))
                                 if model.selection == .photos { PhotoInspectorDrawer(isOut: model.photoDrawerIsOut) }
-                                if model.isViewingPhoto { PhotoViewer().transition(.opacity) }
+                                if model.isViewingPhoto { viewer.transition(.opacity) }
+                                if model.selection == .species { PhotoFlightLayer(flight: model.speciesPage.flight) }
                             }
+                            .coordinateSpace(.named(PhotoFlight.space))
                         } inspector: { inspectorContent }
                     }
+                    .overlay { CardPrompt() }
                     .id(model.language)
                     // Under the introduction nothing lights up or shows its name as the pointer passes.
                     .allowsHitTesting(model.tourStep == nil && model.review == nil).accessibilityHidden(model.review != nil)
@@ -40,7 +44,7 @@ struct RootView: View {
             }
             .overlay { OpeningCover(opening: model.opening) }
             .background {
-                AtlasNativeToolbar(model: model, browser: model.personalLifeDex, presentation: toolbarPresentation, showsDesk: showsDesk,
+                AtlasNativeToolbar(model: model, browser: model.personalLifeDex, presentation: toolbarPresentation, showsDesk: showsDesk, showsMap: showsMap,
                                    onChromeHeightChange: { chromeBreadth = $0 })
                     .allowsHitTesting(false).accessibilityHidden(true)
             }
@@ -61,6 +65,8 @@ struct RootView: View {
         .background { ReviewLayer(model: model, stage: model.review).accessibilityHidden(true) }
         .modifier(ReviewCloses(model: model))
         .onChange(of: model.setup == nil) { _, ended in
+            // A library with nobody in it, opened or made in 设置: what comes next is behind it.
+            if !ended { toolbarPresentation.isSettingsPresented = false }
             guard ended, model.introducesPages else { return }
             model.introducesPages = false
             // After the window has grown back to its usual size.
@@ -68,6 +74,7 @@ struct RootView: View {
         }
         .onAppear { model.appearance.apply() }
         .onReceive(model.outingsModel.deskShown) { showsDesk = $0 }
+        .onReceive(model.outingsModel.mapShown) { showsMap = $0 }
         .dialogIcon(Image("AppPlate"))
         .focusedSceneObject(model)
         .focusedSceneObject(toolbarPresentation)
@@ -137,6 +144,7 @@ struct RootView: View {
     }
 
     /// Under the viewer, whose inspector takes room beside it, the wall stays as wide as it was: laid out twice, it came back some rows off.
+    /// A species' page too: it came back a size smaller for a moment, and the atlas under it somewhere else.
     private struct KeepsItsWidth: ViewModifier {
         let isCovered: Bool
         @State private var width: CGFloat?
@@ -145,11 +153,15 @@ struct RootView: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { if !isCovered { width = $0 } }
         }
     }
+    /// On a species' page the photo grows out of the cover; from everywhere else the viewer is there at once.
+    @ViewBuilder private var viewer: some View {
+        if model.selection == .species { PhotoViewer().modifier(ComesWithFlight(flight: model.speciesPage.flight)) } else { PhotoViewer() }
+    }
     @ViewBuilder private var inspectorContent: some View {
         if model.isViewingPhoto {
             PhotoViewerInspector()
         } else if model.selection == .inbox && model.inboxTask?.isPhotoTask == true {
-            // 整理's works are named here: suggestions, the day's checklist and a search, beside the works.
+            // The works to identify are named here: suggestions, the day's checklist and a search, beside the works.
             OrganizeIdentifyPane()
         } else {
             AtlasInspectorEmpty(icon: "cursorarrow", title: L("未选择项目"), message: L("选择项目以查看详细信息"))
@@ -160,10 +172,10 @@ struct RootView: View {
         switch model.selection ?? .dashboard {
         case .dashboard: DashboardView()
         case .photos: PhotoLibraryView()
-        case .imports: InboxView()
+        case .imports: AddPage()
         case .species: SpeciesLibraryView()
         case .statistics: StatisticsView()
-        case .inbox: InboxView()
+        case .inbox: AddPage()
         case .outings: OutingsView()
         }
     }
@@ -182,6 +194,8 @@ struct RootView: View {
                 Button(L10n.text("action.retry")) { Task { await model.loadIfNeeded() } }.buttonStyle(AtlasTintedButtonStyle(role: .main, symbol: "arrow.clockwise"))
                 Button(L10n.text("library.open")) { Task { await model.chooseExistingLibrary() } }.buttonStyle(AtlasTintedButtonStyle(symbol: "folder"))
                 Button(L10n.text("library.create")) { Task { await model.chooseNewLibrary() } }.buttonStyle(AtlasTintedButtonStyle(symbol: "plus"))
+                Button(L("从备份恢复…")) { toolbarPresentation.showSettings(for: model, at: .library) }.buttonStyle(AtlasTintedButtonStyle(symbol: "arrow.uturn.backward"))
+                    .accessibilityIdentifier("library.restore")
             }
             .padding(.top, 18)
         }

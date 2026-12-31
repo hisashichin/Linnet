@@ -99,6 +99,8 @@ struct AtlasTurningPlan: Equatable {
     struct Card: Identifiable {
         var id: UUID { record.id }
         let record: LifeDexCardRecord
+        /// How high the sun stood at the last sighting: the sky on the card's back.
+        let sun: Double
         let number: Int, year: Int
         let name: String, scientific: String
         let nameIsScientific: Bool
@@ -191,7 +193,7 @@ struct AtlasTurningLayer: View {
     var body: some View {
         let t = clock.t, plan = turning.plan, places = plan.places(in: page, below: clear)
         ZStack(alignment: .topLeading) {
-            AtlasStyle.Palette.content.opacity(0.74 * plan.veil(t)).padding(.top, clear)
+            AtlasStyle.Palette.content.opacity(0.9 * plan.veil(t)).padding(.top, clear)
             if t < plan.done + 60 {
                 ForEach(Array(turning.cards.enumerated()), id: \.element.id) { i, card in
                     let cell = turning.cells[card.id]
@@ -212,12 +214,12 @@ struct AtlasTurningLayer: View {
         let box = turning.plan.inPlace ? home : place, k = pose.up, wide = ReviewMotion.mix(home.width, box.width, k), scale = wide / box.width
         let high = turning.plan.inPlace ? box.width : ReviewMotion.mix(box.width, box.height, k)
         let x = ReviewMotion.mix(home.minX, box.minX, k), y = ReviewMotion.mix(home.minY, box.minY, k) - sin(.pi * pose.returning) * 24
-        let edge = sin(.pi * pose.angle / 180), radius = ReviewMotion.mix(AtlasStyle.Radius.card / scale, 13, turning.plan.inPlace ? 0 : k), lifted = turning.plan.inPlace ? edge : k
+        let edge = sin(.pi * pose.angle / 180), radius = AtlasStyle.Radius.card / scale, lifted = turning.plan.inPlace ? edge : k
         return AtlasTurningCard(card: card, side: box.width, height: high, radius: radius, few: turning.plan.few, pose: pose, bare: turning.plan.inPlace, feather: turning.feathers[card.year]?.first, photo: photo(card.record))
             .background {
                 // A plate of its own casts the shadow, always the same one: a shadow of the card itself was made anew for each frame, and with
                 // fourteen cards the picture came down to forty frames a second.
-                RoundedRectangle(cornerRadius: 13).fill(AtlasStyle.Palette.card).shadow(color: .black.opacity(0.36), radius: 17, y: 12)
+                RoundedRectangle(cornerRadius: radius).fill(AtlasStyle.Palette.card).shadow(color: .black.opacity(0.22), radius: 17, y: 10)
                     .opacity(lifted * (1 - ReviewMotion.smooth(pose.returning / 0.3))).rotation3DEffect(.degrees(pose.angle > 90 ? pose.angle - 180 : pose.angle), axis: (x: 0, y: 1, z: 0), perspective: 0.42)
             }
             .scaleEffect(1 + edge * (turning.plan.few ? 0.05 : 0.08))
@@ -247,17 +249,22 @@ private struct AtlasTurningCard: View {
         .frame(width: side, height: height, alignment: .top)
         .rotation3DEffect(.degrees(faceUp ? pose.angle - 180 : pose.angle), axis: (x: 0, y: 1, z: 0), perspective: 0.42)
     }
-    /// The same feather all the way: it grows with the card, and the grey under it turns to the year's colour.
+    @Environment(\.colorScheme) private var scheme
+    /// The cell as it lay there, taken up: its sky, and the same feather all the way, growing with the card.
     private var back: some View {
-        let g = pose.grown, large = ReviewMotion.smooth(g * 2.6), full = side * 1.02, grow = ReviewMotion.mix(AtlasPlume.size / 1.02 * 1.12, 1, g), palette = ReviewPalette.of(year: card.year)
+        let g = pose.grown, large = ReviewMotion.smooth(g * 2.6), full = side * 1.02, small: CGFloat = 0.16, grow = ReviewMotion.mix(small / 1.02 * 1.12, 1, g), high = height
         return ZStack {
-            AtlasPlume(year: card.year).scaleEffect(ReviewMotion.mix(1, 1.02 / (AtlasPlume.size * 1.12), g)).frame(width: side, height: side).opacity(1 - large).background(AtlasStyle.Palette.card)
-            palette.ground.opacity(ReviewMotion.smooth(g * 1.25))
+            LinearGradient(gradient: SkyLight.gradient(sun: card.sun, dark: scheme == .dark), startPoint: .top, endPoint: .bottom)
+            Canvas { c, box in
+                let size = side * ReviewMotion.mix(small, 0.92, g)
+                AtlasFeather.draw(c, in: CGRect(x: (box.width - size) / 2, y: high * 0.487 - size / 2, width: size, height: size), palette: ReviewPalette.of(year: card.year), on: scheme == .dark ? .dark : .light)
+            }
+            .opacity(1 - large)
             if let feather {
                 Image(decorative: feather, scale: 1).resizable().interpolation(.high).frame(width: full * 320 / 900, height: full).rotationEffect(.degrees(28)).scaleEffect(grow).opacity(large)
             }
         }
-        .frame(width: side, height: height).background(AtlasStyle.Palette.card).clipShape(.rect(cornerRadius: radius))
+        .frame(width: side, height: height).clipShape(.rect(cornerRadius: radius))
     }
     private var face: some View {
         // On the way back the card under the photo goes first, and the photo alone comes to its cell.
@@ -278,7 +285,7 @@ private struct AtlasTurningCard: View {
             if few {
                 Text(L("第 \(card.number) 种")).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
                 name.font(.system(size: 20, weight: .semibold))
-                if !card.nameIsScientific { Text(card.scientific).italic().font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft) }
+                if !card.nameIsScientific { Text(verbatim: card.scientific).italic().font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft) }
             } else {
                 name.font(AtlasStyle.Scale.body.weight(.semibold))
                 Text(L("第 \(card.number) 种")).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)

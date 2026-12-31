@@ -46,10 +46,12 @@ struct OfficialNameCard: View {
                     Text(L("可自动确认 \(tally.automatic) 个 · 需人工确认 \(tally.review) 个"))
                         .font(AtlasStyle.Scale.body.monospacedDigit())
                     Spacer(minLength: 8)
-                    Button(L("确认 \(tally.automatic) 个")) { apply(plan) }
-                        .buttonStyle(AtlasButtonStyle(kind: .primary))
-                        .disabled(plan.automaticCount == 0 || working != nil || model.isBusy)
-                        .accessibilityIdentifier("mapping.official.apply")
+                    if tally.automatic > 0 {
+                        Button(L("确认 \(tally.automatic) 个")) { apply(plan) }
+                            .buttonStyle(AtlasTintedButtonStyle(role: .main, height: 28))
+                            .disabled(plan.automaticCount == 0 || working != nil || model.isBusy)
+                            .accessibilityIdentifier("mapping.official.apply")
+                    }
                 }
                 let outdated = plan.rows.filter { $0.reason == "release_not_installed" }.count
                 if outdated > 0 {
@@ -63,7 +65,7 @@ struct OfficialNameCard: View {
                 Text(error).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.red).textSelection(.enabled)
             }
         }
-        .padding(14)
+        .padding(AddMetrics.inset)
         .opacity(loaded ? 1 : 0)
         .background(AtlasStyle.Palette.card, in: .rect(cornerRadius: AtlasStyle.Radius.card))
         .task(id: model.snapshot?.manifest.libraryID) { plan = nil; message = nil; await reload() }

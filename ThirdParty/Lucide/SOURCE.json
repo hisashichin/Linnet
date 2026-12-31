@@ -53,8 +53,8 @@
       "sha256": "ebbb3178dd80dfd942770a2237fe7bfc3515c55c7daa9d3666933a656d2790e3"
     },
     {
-      "path": "icons/chart-no-axes-column.svg",
-      "sha256": "5dfd8fc5b5417dad858991de4969c3fe1c4a466104d0880a15b691ff7c5b1f12"
+      "path": "icons/chart-column.svg",
+      "sha256": "80664a4c5ca1bca10bcb88c1a99f62593c94d61d72d3a4bbf577eb3f3ea4da57"
     },
     {
       "path": "icons/check.svg",
@@ -212,6 +212,11 @@
     {
       "path": "icons/key-round.svg",
       "sha256": "f8cdea843754ed360e36b04bf6aa2c2b3610935dd39ffc685a36c4d0a05be248"
+    },
+    {
+      "path": "icons/layers-plus.svg",
+      "sha256": "96fb0cc0a8ceb75aab8316d42622527d923d3a96658cc2932fe628dc22671530",
+      "note": "paths copied from https://lucide.dev/icons/layers-plus on 2026-12-30"
     },
     {
       "path": "icons/layers.svg",
@@ -374,5 +379,5 @@
       "sha256": "28e7849b55bb9b34cb24be83b4e8ef58f2ae164fc451fbd60e026bfb507d2921"
     }
   ],
-  "updated": "2026-12-09: image-off, image-minus, file-exclamation-point, file-diff from the same commit (earlier: 2026-12-04 arrow-up, arrow-down, chevron-up)"
+  "updated": "2026-12-31: chart-column in place of chart-no-axes-column, same commit; 2026-12-09: image-off, image-minus, file-exclamation-point, file-diff from the same commit (earlier: 2026-12-04 arrow-up, arrow-down, chevron-up)"
 }

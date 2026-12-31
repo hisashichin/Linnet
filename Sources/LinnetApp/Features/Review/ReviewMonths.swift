@@ -175,9 +175,10 @@ struct ReviewMonthsPage: View {
         let grid = model.grid, rows = model.rows, height: CGFloat = grid.pick(44, 56, 72), size: CGFloat = grid.pick(24, 28, 36), small: CGFloat = grid.pick(11.5, 12, 14), wide = grid.span(3), last: CGFloat = grid.pick(52, 64, 84)
         return ZStack(alignment: .topLeading) {
             Color.clear
-            if model.content.review.before != nil {
-                ReviewLine(text: ReviewText.beforeTitle(model.content.review), size: small, color: .white.opacity(0.62), x: grid.margin + wide, y: grid.foot - CGFloat(rows.count) * height + 1, trailing: true)
-            }
+            // The month above changes and these do not: each column says whose figures it has.
+            let head = grid.foot - CGFloat(rows.count) * height + 1
+            ReviewLine(text: ReviewText.year(model.content.review.year), size: small, color: .white.opacity(0.62), x: grid.margin, y: head)
+            if model.content.review.before != nil { ReviewLine(text: ReviewText.beforeTitle(model.content.review), size: small, color: .white.opacity(0.62), x: grid.margin + wide, y: head, trailing: true) }
             ForEach(Array(rows.enumerated()), id: \.offset) { i, row in
                 let y = grid.foot - CGFloat(rows.count - 1 - i) * height
                 Rectangle().fill(.white.opacity(0.14)).frame(width: wide, height: 1).offset(x: grid.margin, y: y - height + (height - 20) / 2)

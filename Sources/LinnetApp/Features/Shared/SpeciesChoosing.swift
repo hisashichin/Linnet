@@ -95,7 +95,7 @@ struct SpeciesSearchField: View {
             AtlasIcon(symbol: "magnifyingglass", size: 12).foregroundStyle(AtlasStyle.Palette.faint)
             TextField(L("搜索中文、英文或学名"), text: $text).textFieldStyle(.plain).font(AtlasStyle.Scale.body).onSubmit(submit)
             if !text.isEmpty {
-                AtlasCloseButton(title: L("清除"), size: 18) { text = "" }.padding(.trailing, -4)
+                AtlasCloseButton(title: L("清除", as: "search"), size: 18) { text = "" }.padding(.trailing, -4)
             }
         }
         .padding(.horizontal, 10).frame(height: 30).background(AtlasStyle.Palette.raised, in: .rect(cornerRadius: AtlasStyle.Radius.control))

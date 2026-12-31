@@ -50,7 +50,7 @@ struct SetupView: View {
             }
         case .members: SetupPage(title: L("名字和照片文件夹"), subtitle: L("资料仅保存在此 Mac 上，无需注册账号")) { SetupMembersPage(setup: setup) }
         case .display: SetupPage(title: L("外观和物种名称"), subtitle: L("以后可在设置中更改")) { SetupDisplayPage() }
-        case .ebird: SetupPage(title: L("导入 eBird 清单"), subtitle: L("出行和图鉴以 eBird 观鸟记录为基础")) { SetupEBirdPage(setup: setup) }
+        case .ebird: SetupPage(title: L("导入 eBird 清单"), subtitle: L("每份清单是一次出行；不用 eBird 时可跳过，以后用照片创建出行")) { SetupEBirdPage(setup: setup) }
         }
     }
 }
@@ -114,10 +114,7 @@ private struct SetupFooter: View {
     @EnvironmentObject private var model: AppModel
     var body: some View {
         ZStack {
-            if setup.failure != nil {
-                Text(setup.failure ?? "").font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.red)
-                    .lineLimit(2).truncationMode(.middle).textSelection(.enabled).frame(maxWidth: 420).accessibilityIdentifier("setup.failure")
-            } else if setup.step != .welcome {
+            if setup.step != .welcome, setup.failure != nil { failure.frame(maxWidth: 420) } else if setup.step != .welcome {
                 HStack(spacing: 6) {
                     ForEach(1..<SetupModel.Step.allCases.count, id: \.self) { index in
                         Circle().fill(index == setup.step.rawValue ? AtlasStyle.Palette.blue : AtlasStyle.Palette.ink.opacity(0.18)).frame(width: 6, height: 6)
@@ -129,15 +126,20 @@ private struct SetupFooter: View {
                 // Once the members are written the earlier pages have nothing more to change.
                 if setup.step == .welcome { SetupLanguageMenu() }
                 else if !setup.membersSaved { button(L("上一步"), primary: false) { setup.back() }.accessibilityIdentifier("setup.back") }
-                Spacer(minLength: 0)
+                // The first page's two buttons leave no room for it in the middle of the window.
+                if setup.step == .welcome, setup.failure != nil { failure.frame(maxWidth: .infinity) } else { Spacer(minLength: 0) }
                 trailing
             }
         }
     }
+    private var failure: some View {
+        Text(setup.failure ?? "").font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.red)
+            .lineLimit(2).truncationMode(.middle).textSelection(.enabled).accessibilityIdentifier("setup.failure")
+    }
     @ViewBuilder private var trailing: some View {
         switch setup.step {
         case .welcome:
-            Button { Task { await model.chooseExistingLibrary() } } label: {
+            Button { Task { await openLibrary() } } label: {
                 Text(L("打开已有资料库…")).font(AtlasStyle.Scale.body.weight(.medium)).foregroundStyle(AtlasStyle.Palette.soft).frame(height: 20)
             }
             .buttonStyle(AtlasButtonStyle(kind: .row, horizontalInset: 10)).disabled(!model.canChooseLibrary).accessibilityIdentifier("setup.open")
@@ -154,6 +156,11 @@ private struct SetupFooter: View {
                 button(setup.working ? L("正在完成…") : L("稍后导入"), primary: false) { Task { await setup.finish(model, importing: false) } }.accessibilityIdentifier("setup.later")
             }
         }
+    }
+    /// The library in use says beside its pages why another could not be opened; here it is said in the footer.
+    private func openLibrary() async {
+        setup.failure = nil; await model.chooseExistingLibrary()
+        setup.failure = model.errorMessage; model.dismissWorkspaceError()
     }
     private var importing: String { setup.progress.map { L("正在导入 \($0.completed.grouped) / \($0.total.grouped)") } ?? L("正在导入…") }
     private func button(_ title: String, primary: Bool = true, action: @escaping () -> Void) -> some View {
@@ -340,7 +347,7 @@ private struct SetupMembersPage: View {
     private func choose(_ kind: MemberFolders.Kind, _ member: SetupModel.Member) async {
         let panel = NSOpenPanel()
         panel.title = L("选择\(kind.title)文件夹")
-        panel.message = kind == .originals ? L("原片按拍摄时间和 GPS 归入出行。") : L("其中的照片将列入“待鉴定成片”。")
+        panel.message = kind == .originals ? L("原片按拍摄时间和 GPS 归入出行。") : L("其中的照片按拍摄时间和 GPS 归入出行。")
         panel.prompt = L("使用此文件夹")
         panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = false; panel.canCreateDirectories = true
         guard await panel.begin() == .OK, let url = panel.url else { return }

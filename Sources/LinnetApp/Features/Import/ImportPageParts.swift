@@ -1,33 +1,15 @@
 import LinnetCore
 import SwiftUI
 
-/// The parts the two kinds of import share on 整理's right side: three steps — choose a file, check it, done — the first
-/// a large drop zone, the check (and a finished import) two columns.
 enum ImportPageMetrics {
-    /// The first step's drop zone, centred in the right side.
-    static let startWidth: CGFloat = 640
-    static let startHeight: CGFloat = 300
-    /// The check's and a finished import's left column: what was read, the choices, the action at its foot.
-    static let sideWidth: CGFloat = 300
-    static let stepSize: CGFloat = 18
+    /// Above a page's title, as on every other page of 添加.
+    static let top: CGFloat = 32
 }
 
-/// The steps across the top of the right side, a hairline under them: the same place on every step.
-struct ImportStepsBar: View {
-    let current: Int
-    var titles = ImportSteps.checklist
-    var body: some View {
-        ImportSteps(current: current, titles: titles).frame(maxWidth: .infinity).frame(height: 44)
-            .overlay(alignment: .bottom) { Rectangle().fill(AtlasStyle.Palette.ink.opacity(0.08)).frame(height: 1) }
-    }
-}
-
-/// The check and a finished import, written as 出行 writes an outing: a title row with its action, a row of cards (the
-/// choices open the app's own menus), any notes, then the file's own content. The steps sit on top; the title row stays
-/// under them while the rest scrolls, so what is being done and its button are in sight however long the list is.
+/// A page behind 添加 (photos of no outing, works not found), written as 出行 writes an outing: a title row with its action, a row of cards (the choices
+/// open the app's own menus), any notes, then its own content. The title row stays while the rest scrolls, so what is being
+/// done and its button are in sight however long the list is.
 struct ImportPage<Header: View, Content: View>: View {
-    var step: Int? = 2
-    var titles = ImportSteps.checklist
     @ViewBuilder var header: Header
     @ViewBuilder var content: Content
     @State private var scrolled = false
@@ -35,8 +17,7 @@ struct ImportPage<Header: View, Content: View>: View {
     @Environment(\.atlasPageInset) private var pageInset
     var body: some View {
         VStack(spacing: 0) {
-            if let step { ImportStepsBar(current: step, titles: titles) }
-            header.padding(.horizontal, pageInset).padding(.top, 20).frame(maxWidth: .infinity, alignment: .leading)
+            header.padding(.horizontal, pageInset).padding(.top, ImportPageMetrics.top).frame(maxWidth: .infinity, alignment: .leading)
                 .overlay(alignment: .bottom) { Rectangle().fill(AtlasStyle.Palette.ink.opacity(0.08)).frame(height: 1).opacity(scrolled ? 1 : 0) }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) { content }
@@ -47,8 +28,8 @@ struct ImportPage<Header: View, Content: View>: View {
     }
 }
 
-/// The page's title (one line, shortened in the middle), what it is under it, and its action on the right: every page on
-/// 整理's right side starts with it (20 above it, 16 after it), so they all read alike.
+/// The page's title (one line, shortened in the middle), what it is under it, and its action on the right, in the sizes of
+/// every page of 添加.
 struct ImportTitleRow<Trailing: View>: View {
     let title: String
     let subtitle: String
@@ -56,9 +37,9 @@ struct ImportTitleRow<Trailing: View>: View {
     var body: some View {
         HStack(alignment: .center, spacing: AtlasStyle.Spacing.medium) {
             VStack(alignment: .leading, spacing: 6) {
-                Text(title).font(AtlasStyle.Scale.section).foregroundStyle(AtlasStyle.Palette.ink).lineLimit(1).truncationMode(.middle).help(title)
+                Text(title).font(AtlasStyle.Scale.pageTitle).foregroundStyle(AtlasStyle.Palette.ink).lineLimit(1).truncationMode(.middle).help(title)
                     .accessibilityAddTraits(.isHeader)
-                if !subtitle.isEmpty { Text(subtitle).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).lineLimit(1) }
+                if !subtitle.isEmpty { Text(subtitle).font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.soft).lineLimit(1) }
             }
             Spacer(minLength: 8)
             HStack(spacing: AtlasStyle.Spacing.small) { trailing }.font(AtlasStyle.Scale.body)
@@ -90,9 +71,9 @@ struct ImportCard<Menu: View>: View {
                     if interactive { AtlasIcon(symbol: "chevron.down", size: 10).foregroundStyle(AtlasStyle.Palette.faint) }
                 }
                 Text(value).font(AtlasStyle.Scale.cardTitle.weight(.medium)).monospacedDigit().foregroundStyle(valueColor).lineLimit(1).truncationMode(.middle)
-                Text(detail ?? " ").font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).monospacedDigit().lineLimit(1)
+                Text(detail ?? " ").font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).monospacedDigit().lineLimit(2).multilineTextAlignment(.leading)
             }
-            .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(AtlasStyle.Palette.card, in: .rect(cornerRadius: AtlasStyle.Radius.card))
             .atlasHover(radius: AtlasStyle.Radius.card, enabled: interactive)
             .contentShape(.rect(cornerRadius: AtlasStyle.Radius.card))
@@ -106,36 +87,11 @@ struct ImportCard<Menu: View>: View {
     }
 }
 
-/// The row of cards under the title, equal widths, a gap of the cards' own.
+/// The row of cards under the title, one to a column of the page, all as high as the highest.
 struct ImportCardRow<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
-        HStack(alignment: .top, spacing: AtlasStyle.cardGap) { content }.padding(.bottom, AtlasStyle.Spacing.medium)
-    }
-}
-
-/// A question of two answers on a card of the page: what it is about, what the answer now means, and the app's switch. An
-/// answer that cannot be changed here is shown dimmed, with the reason beside it.
-struct ImportChoiceRow<Value: Hashable>: View {
-    let title: String
-    let detail: String
-    let items: [(value: Value, title: String)]
-    @Binding var selection: Value
-    var enabled = true
-    var identifier: (Value) -> String = { "\($0)" }
-    var body: some View {
-        HStack(spacing: AtlasStyle.Spacing.small) {
-            Text(title).font(AtlasStyle.Scale.body).fixedSize()
-            Text(detail).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).lineLimit(2)
-            Spacer(minLength: 8)
-            AtlasSegmentedControl(items: items, selection: $selection, identifier: identifier).fixedSize()
-                .disabled(!enabled)
-        }
-        .padding(.horizontal, 12).padding(.vertical, 10)
-        .background(AtlasStyle.Palette.card, in: .rect(cornerRadius: AtlasStyle.Radius.card))
-        // As a note's: the cards above it have their own room below.
-        .padding(.bottom, AtlasStyle.Spacing.small)
-        .accessibilityElement(children: .contain)
+        HStack(alignment: .top, spacing: AddMetrics.gutter) { content }.fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -152,7 +108,7 @@ struct ImportNote<Trailing: View>: View {
             Spacer(minLength: 8)
             trailing
         }
-        .padding(.horizontal, 14).padding(.vertical, 11)
+        .padding(.horizontal, AddMetrics.inset).padding(.vertical, 12)
         .background(tint == AtlasStyle.Palette.amber ? AtlasStyle.Palette.amber.opacity(0.10) : AtlasStyle.Palette.card, in: .rect(cornerRadius: AtlasStyle.Radius.card))
         .padding(.bottom, AtlasStyle.Spacing.small)
     }
@@ -205,84 +161,6 @@ enum ImportRowState: Equatable {
         switch self {
         case .new, .existing, .waiting: .neutral
         case .changed, .problem: .attention
-        }
-    }
-}
-
-
-/// 选择文件 — 核对 — 完成: done steps are blue with a check, the current one blue with its number, later ones grey.
-struct ImportSteps: View {
-    let current: Int
-    var titles = ImportSteps.checklist
-    /// An eBird checklist's steps, and photos' (which are copied or moved, not imported).
-    static var checklist: [String] { [L("选择文件"), L("核对内容"), L("导入完成")] }
-    static func photos(moving: Bool = false) -> [String] { [L("选择文件"), L("核对内容"), moving ? L("移动完成") : L("复制完成")] }
-    var body: some View {
-        HStack(spacing: AtlasStyle.Spacing.xs) {
-            ForEach(titles.indices, id: \.self) { index in
-                let step = index + 1, reached = step <= current
-                if index > 0 { Rectangle().fill(AtlasStyle.Palette.ink.opacity(0.18)).frame(width: 24, height: 1) }
-                HStack(spacing: 6) {
-                    Group {
-                        if step < current || (step == current && step == titles.count) { AtlasIcon(symbol: "checkmark", size: 10) }
-                        else { Text("\(step)").font(AtlasStyle.Scale.label) }
-                    }
-                    .foregroundStyle(reached ? Color.white : AtlasStyle.Palette.soft)
-                    .frame(width: ImportPageMetrics.stepSize, height: ImportPageMetrics.stepSize)
-                    .background(reached ? AtlasStyle.Palette.blue : AtlasStyle.Palette.raised, in: .circle)
-                    Text(titles[index]).font(AtlasStyle.Scale.body).foregroundStyle(step == current ? AtlasStyle.Palette.ink : AtlasStyle.Palette.soft)
-                }
-            }
-        }
-        .accessibilityElement(children: .ignore).accessibilityLabel(L("第 \(current) 步，共 \(titles.count) 步：\(titles[max(0, min(titles.count - 1, current - 1))])"))
-    }
-}
-
-/// The first of the three steps, for one kind of import: a large place to drop the file (or click to choose it),
-/// what may go in it and any option (the imports so far are in the left column).
-struct ImportStartPanel<Options: View>: View {
-    let icon: String
-    let title: String
-    let message: String
-    let choose: String
-    let identifier: String
-    let perform: () -> Void
-    var titles = ImportSteps.checklist
-    @ViewBuilder var options: Options
-    @EnvironmentObject private var model: AppModel
-    @Environment(\.atlasPageInset) private var pageInset
-
-    var body: some View {
-        VStack(spacing: 0) {
-            ImportStepsBar(current: 1, titles: titles)
-            ScrollView {
-            VStack(alignment: .leading, spacing: AtlasStyle.Spacing.medium) {
-                Button(action: perform) {
-                    VStack(spacing: AtlasStyle.Spacing.small) {
-                        AtlasIcon(symbol: icon, size: 22).foregroundStyle(AtlasStyle.Palette.blue)
-                            .frame(width: 48, height: 48).background(AtlasStyle.Palette.blue.opacity(0.14), in: .rect(cornerRadius: AtlasStyle.Radius.card))
-                        Text(title).font(AtlasStyle.Scale.cardTitle).foregroundStyle(AtlasStyle.Palette.ink)
-                        Text(message).font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.soft).multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
-                        // The app's pill (`AtlasTintedButtonStyle`), drawn: the whole panel is the button.
-                        Text(choose).font(AtlasStyle.Scale.supporting.weight(.semibold)).foregroundStyle(AtlasStyle.Palette.text(on: AtlasStyle.Palette.blue))
-                            .padding(.horizontal, 10).padding(.vertical, 4).background(AtlasStyle.Palette.blue.opacity(0.14), in: .capsule).padding(.top, 6)
-                    }
-                    .padding(.vertical, 36).padding(.horizontal, 24).frame(maxWidth: .infinity, minHeight: ImportPageMetrics.startHeight)
-                    .atlasHover(radius: AtlasStyle.Radius.card)
-                    .overlay {
-                        RoundedRectangle(cornerRadius: AtlasStyle.Radius.card, style: .continuous)
-                            .strokeBorder(AtlasStyle.Palette.ink.opacity(0.18), style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
-                    }
-                    .contentShape(.rect(cornerRadius: AtlasStyle.Radius.card))
-                }
-                .buttonStyle(.plain).disabled(model.isBusy)
-                .accessibilityLabel(title + L("，") + choose).accessibilityIdentifier(identifier)
-                options
-            }
-            .padding(.vertical, 40).padding(.horizontal, pageInset)
-            .frame(maxWidth: ImportPageMetrics.startWidth).frame(maxWidth: .infinity)
-            }
         }
     }
 }

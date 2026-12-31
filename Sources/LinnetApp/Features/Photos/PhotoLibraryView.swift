@@ -7,11 +7,9 @@ struct PhotoLibraryView: View {
     @Environment(\.atlasPageInset) private var pageInset
     @Environment(\.atlasContentMaxWidth) private var contentLimit
     @Environment(\.undoManager) private var undoManager
-    @State private var showsAssociation = false
     /// The member's outings, followed here: the outings list is its own object, and the wall did not redraw when it was
     /// read again, so the days stayed without their outings until something else changed.
     @State private var outings: [Outing] = []
-    @State private var showsObservationAssociation = false
     @State private var gridFocusRequest = UUID()
     /// Not observed here: a name arriving redraws its square (`NamedPhotoCell`), not the whole wall.
     @State private var names = PhotoNameCache()
@@ -20,8 +18,7 @@ struct PhotoLibraryView: View {
     /// Where each day's header sits in the wall, to tell which days are on screen; a reference, so the headers moving
     /// on every frame of a scroll redraw only the index beside the wall, and only when the days on screen change.
     @State private var wallDays = WallDays()
-    /// Where each built square sits on the wall, kept out of view state (a class) so scrolling redraws nothing; read only on
-    /// leaving the page, to remember the photo at its top-left.
+    /// The wall as it is laid out now, for what asks where a photo is.
     @State private var squarePlaces = SquarePlaces()
     /// Hides the wall while it finds its way back to where it was left, so the steps are not seen.
     @State private var veil = WallVeil()
@@ -34,8 +31,15 @@ struct PhotoLibraryView: View {
     @State private var wallWidth: CGFloat = 1000
     /// Whether the wall has had its real size yet (until then it is laid out at the stand-in size above).
     @State private var wallMeasured = false
-    /// How far the wall has stepped aside, so that a photo at its right is not under the inspector.
-    @State private var aside = WallAside()
+    /// Laid out beside the inspector; and on its way there or back.
+    @State private var isBeside = false
+    @State private var turn = WallTurn()
+    @State private var contents = WallContents()
+    /// Where the wall was before it made room and where that put it: not scrolled since, it goes back to the very same place.
+    @State private var cameFrom: (offset: CGFloat, put: CGFloat, plan: PhotoWallPlan)?
+    /// The photo chosen last, which the wall goes by when it is let go.
+    @State private var lastChosen: UUID?
+    @State private var window = WallWindow()
     @State private var follow = WallFollow()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The photo to return to once the wall is measured.
@@ -45,22 +49,14 @@ struct PhotoLibraryView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // The works wall carries its own numbers and its inspector holds what a photo needs, so no bar is inserted
-            // over it on selection (the page would jump); the bar stays for the inbox and an import batch.
+            // The works wall carries its own numbers, and what is shown alone beside them; its inspector holds what a photo needs, so no
+            // bar is inserted over it on selection (the page would jump).
             if isInbox {
                 inboxTitle
                 // Where these works come from: the member's works folder, and when it was last looked through.
                 WorksFolderBar().padding(.horizontal, pageInset).padding(.bottom, 12)
-            } else if model.photoImportPaths != nil { photoToolbar }
-            if let error = (isInbox ? nil : model.photoBrowseError) ?? model.photoError { Text(error).font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.red).padding(.horizontal, pageInset) }
-            if let feedback = model.photoFeedback {
-                HStack {
-                    Label(feedback, atlasIcon: "checkmark.circle").font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
-                    if model.photoAssociationCanUndo { Button(L("撤销")) { undoManager?.undo() }.buttonStyle(AtlasTintedButtonStyle(symbol: "arrow.uturn.backward")) }
-                    Spacer()
-                    AtlasCloseButton(title: L("关闭提示")) { model.photoFeedback = nil }
-                }.padding(.horizontal, pageInset).padding(.top, isInbox || model.photoImportPaths != nil ? 0 : 12).padding(.bottom, 10)
             }
+            notes
             if model.activePhotos.isEmpty && (isInbox ? model.isBrowsingInbox : model.isBrowsingPhotos) {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if model.activePhotos.isEmpty { emptyState }
@@ -70,15 +66,33 @@ struct PhotoLibraryView: View {
         .accessibilityIdentifier("page.photos")
         .onAppear {
             // The works wall has no filter panel any more; filters left from before would hide photos with no way back.
-            if !isInbox, model.hasPhotoFilters { model.clearPhotoFilters() }
+            if !isInbox, model.photoFilter.hasFilters { model.photoFilter.clearFilters() }
             // Several are chosen only to be dragged out; back on the works wall it is the one looked at last.
             if !isInbox, model.activeSelectedPhotoIDs.count > 1, let id = model.activeSelectedPhotoID { model.selectPhoto(id, extending: false, range: false) }
         }
-
-        .onChange(of: showsAssociation) { _, shown in if !shown { gridFocusRequest = UUID() } }
-        .onChange(of: showsObservationAssociation) { _, shown in if !shown { gridFocusRequest = UUID() } }
         // On 整理 the page itself takes drops (a CSV or works), so the grid does not claim them.
         .modifier(PhotoWallDrop(enabled: !isInbox))
+    }
+
+    /// What went wrong and what was just done, over the photos and between their own edges, clear of the inspector.
+    @ViewBuilder private var notes: some View {
+        let error = (isInbox ? nil : model.photoBrowseError) ?? model.photoError, feedback = model.photoFeedback
+        if error != nil || feedback != nil {
+            VStack(alignment: .leading, spacing: 8) {
+                if let error { Text(error).font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.red) }
+                if let feedback {
+                    HStack {
+                        Label(feedback, atlasIcon: "checkmark.circle").font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
+                        if model.photoAssociationCanUndo { Button(L("撤销")) { undoManager?.undo() }.buttonStyle(AtlasTintedButtonStyle(symbol: "arrow.uturn.backward")) }
+                        Spacer()
+                        AtlasCloseButton(title: L("关闭提示")) { model.photoFeedback = nil }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .modifier(WallEdges(turn: turn, inset: pageInset, width: wallWidth, plans: isInbox || model.activePhotos.isEmpty ? nil : contents.plans(wallPage, drawer: PhotoInspectorDrawer.width)))
+            .padding(.top, isInbox ? 0 : 12).padding(.bottom, 10)
+        }
     }
 
     /// 整理's works under the title row its other pages use: the title, a line of what it holds and what to do, the scope
@@ -96,59 +110,12 @@ struct PhotoLibraryView: View {
                 Button(L("查看全部")) { model.inboxPhotoScope = nil; Task { await model.reloadInbox() } }.buttonStyle(AtlasButtonStyle(kind: .secondary))
             }
         }
-        .padding(.horizontal, pageInset).padding(.top, 20)
+        .padding(.horizontal, pageInset).padding(.top, ImportPageMetrics.top)
         .modifier(LetsGoOfPhotos(action: letGoOfPhotos))
     }
     /// A click on the blank of 整理's photo column lets go of the choice, as one between the squares does (the grid
     /// itself sees those); the title above and the strip under the grid are SwiftUI's, so they say it themselves.
     private func letGoOfPhotos() { model.clearPhotoSelection(); gridFocusRequest = UUID() }
-
-    private var photoToolbar: some View {
-        HStack(spacing: 12) {
-            photoScopeTitle
-            Spacer(minLength: 8)
-            // On 整理 the species bar under the grid does the identifying; the size is the toolbar's, as on the works wall.
-            if !isInbox {
-                HStack(spacing: 2) { selectionTools }.labelStyle(.iconOnly)
-                    .disabled(model.activePhotoSelectionIsUpdating || model.activeSelectedPhotoIDs.count > 500)
-            }
-        }
-        .buttonStyle(AtlasButtonStyle(kind: .toolbar)).controlSize(.small)
-        .atlasContentHeader()
-    }
-    @ViewBuilder private var photoScopeTitle: some View {
-        Text(model.activeSelectedPhotoIDs.isEmpty ? L("\(model.activePhotoTotal) 张照片") : L("已选 \(model.activeSelectedPhotoIDs.count) / \(model.activePhotoTotal) 张")).font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.soft).monospacedDigit()
-        if (isInbox ? model.isBrowsingInbox : model.isBrowsingPhotos) { ProgressView().controlSize(.small) }
-        if !isInbox, model.photoImportPaths != nil { Text(model.photoPathsTitle ?? L("导入批次")).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft) }
-        if !isInbox, model.hasPhotoFilters {
-            Button(L("清除筛选")) { model.clearPhotoFilters() }.buttonStyle(AtlasTintedButtonStyle())
-        }
-    }
-    @ViewBuilder private var selectionTools: some View {
-        if !model.activeSelectedPhotoIDs.isEmpty {
-            AtlasButton(L("指定物种"), atlasIcon: "leaf") { showsAssociation.toggle() }
-                .atlasFloatingMenu(isPresented: $showsAssociation, width: 390) {
-                    PhotoAssociationPicker(onClose: { showsAssociation = false }, inheritedUndoManager: undoManager).environmentObject(model)
-                }
-                .keyboardShortcut("l", modifiers: [.command, .shift]).atlasTooltipText(L("指定物种 · ⇧⌘L")).accessibilityLabel(L("指定物种")).accessibilityIdentifier("photos.associate")
-            AtlasButton(L("关联观察记录"), atlasIcon: "binoculars") { showsObservationAssociation.toggle() }
-                .atlasFloatingMenu(isPresented: $showsObservationAssociation, width: 440) {
-                    PhotoObservationPicker(onClose: { showsObservationAssociation = false }, inheritedUndoManager: undoManager).environmentObject(model)
-                }
-                .disabled(selectionIncludesReference).atlasTooltipText(selectionIncludesReference ? L("外部参考图片不能关联观察记录") : L("关联观察记录"))
-                .accessibilityLabel(L("关联观察记录")).accessibilityIdentifier("photos.associateObservation")
-            Menu {
-                Button(L("编辑所选…")) { Task { await model.editSelectedPhotos() } }
-                Button(L("切换精选")) { applyQuickCommand(.toggleFeatured) }
-                Menu(L("星级")) {
-                    Button(L("清除星级 · 0")) { applyQuickCommand(.rating(nil)) }
-                    ForEach(1...5, id: \.self) { stars in Button(L("\(stars) 星 · \(stars)")) { applyQuickCommand(.rating(Int64(stars))) } }
-                }
-                Button(L("取消选择")) { model.clearPhotoSelection() }
-            } label: { Label(L("更多操作"), atlasIcon: "ellipsis.circle").atlasMenuLabel() }
-                .atlasMenuControl(L("更多照片操作")).fixedSize()
-        }
-    }
 
     @ViewBuilder private var gallery: some View {
         if isInbox { inboxGrid } else { timeline }
@@ -170,238 +137,182 @@ struct PhotoLibraryView: View {
     }
     // MARK: The works wall
 
-    /// Newest first: a light title per month, then one section per day headed by its outing (pinned while its photos
-    /// scroll by), and the photos in a dense square grid. An index of days on the left once there are a few.
+    /// Newest first: a section for each day, its date and place at the left and its photos in a dense square grid; an index of days at the page's
+    /// edge once there are a few. With a photo chosen the inspector comes, and the wall makes room for it (`PhotoWallPlan`).
     private var timeline: some View {
-        var months = PhotoTimeline.months(model.activePhotos, outings: outings, oldestFirst: !isInbox && model.photoWallOldestFirst)
-#if DEBUG
-        if PhotoTimeline.demoEnabled { months = PhotoTimeline.demo(from: model.activePhotos) }
-#endif
-        // The wall's own width: the page, held to the content limit, less its sides.
-        let sideGap = max(0, (wallWidth - AtlasPageMetrics.contentWidth(wallWidth, limit: contentLimit)) / 2)
-        let order = months.flatMap { $0.days.map(\.id) }
-        let firstDays = Set(months.compactMap { $0.days.first?.id })
-        let _ = wallDays.layout(order: order, height: wallHeight)
-        let indexDays = indexDays(months), indexed = indexDays.count >= PhotoTimeline.indexDays
-        // The index takes the first 36 points from the panel's edge; on a narrow window the
-        // wall steps in that far so the lines never sit on the photos (on a wide one the centring already leaves the room).
-        let leading = indexed ? max(pageInset, 36 - sideGap) : pageInset
-        let columns = PhotoTimeline.columns(size: wallSize, width: AtlasPageMetrics.contentWidth(wallWidth, limit: contentLimit) - leading - pageInset)
-        let _ = squarePlaces.side = (AtlasPageMetrics.contentWidth(wallWidth, limit: contentLimit) - leading - pageInset - 4 * CGFloat(columns - 1)) / CGFloat(max(1, columns))
-        return ScrollViewReader { proxy in
-            ZStack(alignment: .leading) {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
-                        // Spacing carries the levels, no rules: the page's numbers stand apart (40), a month title sits close to its
-                        // first day (12), days are 30 apart and months further (44).
-                        timelineNumbers(months).padding(.bottom, 40)
-                        // One flat list of month titles and day sections, so the year scale can scroll to a day that
-                        // has not been built yet (a lazy stack only finds rows by the identity of its own ForEach).
-                        ForEach(PhotoWallItem.items(months)) { item in
-                            switch item {
-                            case let .month(month):
-                                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                                    Text(PhotoTimeline.monthTitle(month.id)).font(AtlasStyle.Scale.date)
-                                    Text(L("\(month.count) 张") + (month.outingCount > 0 ? L(" · \(month.outingCount) 次出行") : "")).font(AtlasStyle.Scale.body).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft)
-                                }
-                                .padding(.top, month.id == months.first?.id ? 0 : 44).padding(.bottom, 4)
-                            case let .day(day):
-                                Section {
-                                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: columns), spacing: 4) {
-                                        ForEach(day.photos) { photo in
-                                            timelineCell(photo).id(photo.id)
-                                                .onGeometryChange(for: CGPoint.self) { $0.frame(in: .named("photos.wall")).origin } action: { squarePlaces.points[SquarePlaces.Key(day: day.id, photo: photo.id)] = $0 }
-                                                .onDisappear { squarePlaces.points[SquarePlaces.Key(day: day.id, photo: photo.id)] = nil }
-                                        }
-                                    }
-                                } header: {
-                                    timelineHeader(day, first: firstDays.contains(day.id))
-                                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("photos.wall")).minY } action: { wallDays.place(day.id, $0) }
-                                        // A header the lazy wall lets go of is no longer on screen; keeping its last place
-                                        // would leave that day lit in the index after a jump.
-                                        .onDisappear { wallDays.place(day.id, nil) }
-                                }
-                            }
-                        }
-                        if model.hasMorePhotos {
-                            ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(20)
-                                .onAppear { Task { await model.reloadPhotoLibrary(loadMore: true) } }
-                        }
-                    }
-                    .padding(.leading, leading).padding(.trailing, pageInset).padding(.vertical, 24)
-                    .background(WallScrollerProbe(scroller: scroller))
-                    .background { if !isInbox { WallDragOut(model: model, places: squarePlaces, scroller: scroller) } }
-                    // Held to the same width as other pages and centred; the blank either side still belongs to the wall.
-                    .frame(maxWidth: contentLimit ?? .infinity)
-                    // A click on the blank between and below the photos lets go of the selection.
-                    .frame(maxWidth: .infinity, minHeight: wallHeight, alignment: .top)
-                    // All of it that is not a photo or a button, words and the rows they stand in too: behind everything, those rows (which
-                    // cover the photos that pass under them) kept the clicks to themselves.
-                    .contentShape(.rect)
-                    .onTapGesture {
-                        // The second click of a double-click, the wall having stepped aside under it.
-                        if !isInbox, (NSApp.currentEvent?.clickCount ?? 1) >= 2, let chosen = model.activeSelectedPhotoID { model.openPhotoBrowser(chosen); return }
-                        model.clearPhotoSelection(); timelineFocused = true
-                    }
+        let page = wallPage, months = contents.months, days = contents.days, entries = contents.entries, indexDays = contents.index
+        let (plain, open) = contents.plans(page, drawer: PhotoInspectorDrawer.width)
+        let plan = isBeside ? open : plain
+        squarePlaces.take(plan, contents.ids, scroller)
+        return ZStack(alignment: .leading) {
+            ScrollView {
+                WallLayout {
+                    Color.clear
+                    timelineNumbers(months).frame(height: PhotoWallPlan.numbers)
+                        .modifier(WallPlace(turn: turn, plain: CGRect(x: plain.head, y: PhotoWallPlan.top, width: 1, height: 1), open: CGRect(x: open.head, y: PhotoWallPlan.top, width: 1, height: 1), isOpen: isBeside))
+                    WallRows(window: window, turn: turn, plain: plain, open: open, isOpen: isBeside, height: wallHeight, days: days, chosen: model.activeSelectedPhotoIDs, isBusy: model.isBusy, rests: model.holdsPageActions) { timelineCell($0) } beside: { beside($0) } above: { above($0) }
+                    if model.hasMorePhotos { ProgressView().controlSize(.small).position(x: plan.left + plan.width / 2, y: plan.height - 8) }
                 }
-                .coordinateSpace(name: "photos.wall")
-                .modifier(WallVeilHiding(veil: veil))
-                .onGeometryChange(for: CGSize.self) { $0.size } action: {
-                    wallHeight = $0.height; wallWidth = $0.width
-                    if !wallMeasured { wallMeasured = true; DispatchQueue.main.async { settle() } }
-                }
-                .modifier(WallStepsAside(aside: aside))
-                .background { if !isInbox, model.photoDrawerIsOut { WallSideways(aside: aside, scroller: scroller, still: reduceMotion, most: { mostAside }) } }
-                // The index sits at the page's left edge (the wall keeps the same edge as every other page), clear of
-                // the scroll bar on the right.
-                if indexed {
-                    WallDayTicks(days: wallDays, index: indexDays) { entry in Task { await show(entry, first: entry.days[0] == indexDays.first, proxy) } }
-                        // A fixed step in from the panel's left edge (next to the sidebar), whatever the
-                        // window's width; on a wide window the centred wall moves away from it.
-                        .frame(width: 30).padding(.leading, 10).padding(.vertical, 24).modifier(WallStepsAside(aside: aside, hides: true))
+                .frame(height: max(wallHeight, plan.height + (model.hasMorePhotos ? 24 : 0)), alignment: .topLeading)
+                // No wider than the page, whatever it holds: measured by rows still as wide as before, a window made narrower stayed wide.
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .topLeading)
+                .background(WallScrollerProbe(scroller: scroller))
+                .background(WallDragOut(model: model, places: squarePlaces, scroller: scroller))
+                // All of it that is not a photo or a button lets go of the choice, words too.
+                .contentShape(.rect)
+                .onTapGesture {
+                    // The second click of a double-click, the wall having made room under it.
+                    if NSEvent.isDoubleClick, let chosen = model.activeSelectedPhotoID { model.openPhotoBrowser(chosen); return }
+                    model.clearPhotoSelection(); timelineFocused = true
                 }
             }
-            .focusable().focused($timelineFocused).focusEffectDisabled()
-            // The wall is first laid out at a stand-in size and gets its real one a moment later, which changes its
-            // columns and so where every photo sits: it returns to its place, and takes the keys, only once measured
-            // (done before, the place was found at the stand-in size and lost when the real one came).
-            .onAppear {
-                // 整理's wall keeps its place through its page's memory and takes the keys at once.
-                guard !isInbox else { takeKeys(); return }
-                veil.hidden = true
-                if let anchor = model.photoWallAnchor, months.flatMap(\.days).contains(where: { $0.id == anchor.day }) { pendingReturn = anchor }
-                if wallMeasured { settle() }
+            .modifier(WallVeilHiding(veil: veil))
+            .onGeometryChange(for: CGSize.self) { $0.size } action: {
+                wallHeight = $0.height; wallWidth = $0.width
+                if !wallMeasured { wallMeasured = true; DispatchQueue.main.async { settle() } }
             }
-            .onDisappear {
-                // The photo highest on screen (then leftmost) among those still at least partly in view, and how far its top
-                // was from the wall's top edge.
-                guard !isInbox else { return }
-                let side = max(40, squarePlaces.side)
-                let top = squarePlaces.points.filter { $0.value.y > -side + 1 }.min { ($0.value.y, $0.value.x) < ($1.value.y, $1.value.x) }
-                model.photoWallAnchor = top?.key
-                model.photoWallAnchorOffset = -(top?.value.y ?? 0)
-                model.photoWallScrolled = scroller.offset
+            .onScrollGeometryChange(for: WallSeen.self) { geometry in
+                let offset = geometry.contentOffset.y; return WallSeen(step: (offset / WallWindow.step).rounded(.down), days: plan.days(from: offset + 1, to: offset + geometry.containerSize.height))
+            } action: { _, seen in
+                window.show(seen.step * WallWindow.step); wallDays.show(days, seen.days); readMore(plan)
             }
-            .onKeyPress { press in
-                let handled = wallKey(press.key, characters: press.characters, modifiers: press.modifiers, months: months, columns: columns)
-                if handled, [.leftArrow, .rightArrow, .upArrow, .downArrow].contains(press.key) { keyboardMoved = true }
-                return handled ? .handled : .ignored
-            }
-            // In the other order the wall starts again from its top (the toolbar's sort, or 清除 on the page).
-            .onChange(of: model.photoWallOldestFirst) { _, _ in if !isInbox { scroller.scroll(to: 0) } }
-            .onChange(of: isInbox ? nil : model.photoDrawerIsOut ? model.selectedPhotoID : nil) { _, id in stepAside(for: id) }
-            .onChange(of: model.activeSelectedPhotoID) { old, id in
-                guard keyboardMoved, let id else { return }
-                keyboardMoved = false
-                if isInbox { proxy.scrollTo(id) } else { bring(id, after: old) }
-            }
-            // Back from the viewer: the last photo looked at is brought into view and the wall takes the keys again.
-            .onChange(of: model.photoRevealRequest) { _, id in
-                guard let id else { return }
-                model.photoRevealRequest = nil; proxy.scrollTo(id); timelineFocused = true
-            }
-            // The member's own outings: read again when another member was picked elsewhere (整理's member menu does not
-            // open 出行), or every day would say it had no outing.
-            .onReceive(model.outingsModel.$outings) { outings = $0 }
-            .task(id: "\(model.snapshot?.manifest.libraryID.uuidString ?? "")|\(model.selectedPersonID?.uuidString ?? "")") {
-                let outings = model.outingsModel
-                if outings.outings.isEmpty || outings.loadedPerson != model.selectedPersonID { await outings.load(model, detail: false) }
+            // The index sits at the page's left edge (the wall keeps the same edge as every other page), clear of the scroll bar on the right.
+            if page.isIndexed {
+                WallDayTicks(days: wallDays, index: indexDays) { entry in Task { await show(entry, first: entry.days[0] == indexDays.first) } }
+                    // A fixed step in from the panel's left edge (next to the sidebar), whatever the
+                    // window's width; on a wide window the centred wall moves away from it.
+                    .frame(width: 30).padding(.leading, 10).padding(.vertical, 24)
             }
         }
-    }
-    /// How far the wall can step aside: until its last column stands clear of the inspector.
-    private var mostAside: CGFloat {
-        let sides = max(0, (wallWidth - AtlasPageMetrics.contentWidth(wallWidth, limit: contentLimit)) / 2)
-        return max(0, PhotoInspectorDrawer.width + 16 - pageInset - sides)
-    }
-    /// Only as far as it takes, together with the inspector, and back when that goes.
-    private func stepAside(for id: UUID?) {
-        var step: CGFloat = 0
-        if let id {
-            guard let x = squarePlaces.points.first(where: { $0.key.photo == id })?.value.x else { return }
-            let room = wallWidth - PhotoInspectorDrawer.width - 16, side = squarePlaces.side
-            step = aside.aim
-            if x + side - step > room { step = x + side - room }
-            if x - step < 16 { step = max(0, x - 16) }
+        .focusable().focused($timelineFocused).focusEffectDisabled()
+        // The wall is first laid out at a stand-in size and gets its real one a moment later: it returns to its place, and takes the keys, only then.
+        .onAppear {
+            veil.hidden = true
+            isBeside = model.photoDrawerIsOut; turn.stand(open: isBeside)
+            if let anchor = model.photoWallAnchor, days.contains(where: { $0.id == anchor.day }) { pendingReturn = anchor }
+            if wallMeasured { settle() }
         }
-        guard abs(step - aside.aim) > 0.5 else { return }
-        aside.go(to: step, still: reduceMotion)
-    }
-    /// The photo an arrow key went to, brought wholly into view: under the day's title that stays at the top, above the foot. A lazy wall does
-    /// not know a photo it has not built (asked to scroll to one it did nothing, and the choice went on out of sight), so the wall sets off that
-    /// way and learns on the way where it is.
-    private func bring(_ id: UUID, after last: UUID?) {
-        let title: CGFloat = 66, foot: CGFloat = 16, order = model.activePhotos.map(\.id)
-        let isBelow = (order.firstIndex(of: id) ?? 0) > (last.flatMap(order.firstIndex) ?? 0)
-        follow.go(scroller, still: reduceMotion) {
-            guard model.activeSelectedPhotoID == id else { return nil }
-            let side = squarePlaces.side
-            guard let y = squarePlaces.points.first(where: { $0.key.photo == id })?.value.y else { return (side + 4) * (isBelow ? 2 : -2) }
-            if model.photoDrawerIsOut { stepAside(for: id) }
-            return y < title ? y - title : max(0, y + side - wallHeight + foot)
+        .onDisappear {
+            // The photo highest on screen (then leftmost) among those still at least partly in view, and how far its top
+            // was from the wall's top edge.
+            let top = squarePlaces.first
+            model.photoWallAnchor = top?.key; model.photoWallAnchorOffset = -(top?.y ?? 0); model.photoWallScrolled = scroller.offset
+        }
+        .onKeyPress { press in
+            let handled = wallKey(press.key, characters: press.characters, modifiers: press.modifiers, columns: plan.columns)
+            if handled, [.leftArrow, .rightArrow, .upArrow, .downArrow].contains(press.key) { keyboardMoved = true }
+            return handled ? .handled : .ignored
+        }
+        // In the other order the wall starts again from its top (the toolbar's sort, or 清除 on the page), and so does what a search finds.
+        .onChange(of: model.photoWallOldestFirst) { _, _ in scroller.scroll(to: 0) }
+        // The index is told what is on screen as the wall scrolls; at the top already, turned the other way round, it does not.
+        .onChange(of: [days.first?.id, days.last?.id]) { _, _ in wallDays.show(days, plan.days(from: scroller.offset + 1, to: scroller.offset + wallHeight)) }
+        .onChange(of: model.photoFilter.search) { _, _ in scroller.scroll(to: 0) }
+        .onChange(of: model.photoImportPaths) { _, _ in scroller.scroll(to: 0) }
+        .onChange(of: model.photoDrawerIsOut) { _, out in turnWall(open: out, plain: plain, beside: open) }
+        // Another size of photos, or another width of the window: what is at the top stays there.
+        .onChange(of: page) { old, new in
+            guard wallMeasured, pendingReturn == nil else { return }
+            let before = PhotoWallPlan(old, days: entries, isOpen: isBeside, drawer: PhotoInspectorDrawer.width), after = PhotoWallPlan(new, days: entries, isOpen: isBeside, drawer: PhotoInspectorDrawer.width), offset = scroller.offset
+            guard offset > PhotoWallPlan.first, let top = before.firstPhoto(from: offset), after.days.indices.contains(top.day) else { return }
+            scroller.settle(at: max(0, offset + after.rect(day: top.day, photo: top.index).minY - before.rect(day: top.day, photo: top.index).minY)); window.show(scroller.awaited ?? offset)
+        }
+        .onChange(of: model.activePhotos.count) { _, _ in readMore(squarePlaces.plan) }
+        // The viewer over the wall takes what the wall has just read, and the wall is read again as far as the viewer goes.
+        .onChange(of: model.isBrowsingPhotos || model.isLoading) { _, reading in if !reading { model.readViewerOn() } }
+        .onChange(of: model.activeSelectedPhotoID) { _, id in
+            guard let id else { return }
+            lastChosen = id
+            if keyboardMoved { keyboardMoved = false; bring(id) }
+        }
+        // Back from the viewer: the last photo looked at is brought into view and the wall takes the keys again.
+        .onChange(of: model.photoRevealRequest) { _, id in
+            guard let id else { return }
+            model.photoRevealRequest = nil; if let left = away(id) { scroller.scroll(by: left) }; timelineFocused = true
+        }
+        // The member's own outings: read again when another member was picked elsewhere (整理's member menu does not
+        // open 出行), or every day would say it had no outing.
+        .onReceive(model.outingsModel.$outings) { outings = $0 }
+        .task(id: "\(model.snapshot?.manifest.libraryID.uuidString ?? "")|\(model.selectedPersonID?.uuidString ?? "")") {
+            let outings = model.outingsModel
+            if outings.outings.isEmpty || outings.loadedPerson != model.selectedPersonID { await outings.load(model, detail: false) }
         }
     }
-    /// The days the index stands for: all that match, read or not; those on the wall while it shows a list of its own.
-    private func indexDays(_ months: [PhotoTimelineMonth]) -> [PhotoIndexDay] {
-#if DEBUG
-        if PhotoTimeline.demoEnabled { return PhotoIndexDay.read(months) }
-#endif
-        guard !isInbox, let counts = model.photoDays else { return PhotoIndexDay.read(months) }
-        return PhotoIndexDay.ordered(counts, outings: outings, oldestFirst: model.photoWallOldestFirst)
+    /// The page the wall is laid out on, once its days are worked out.
+    private var wallPage: PhotoWallPlan.Page {
+        contents.take(model.activePhotos, outings: outings, oldestFirst: model.photoWallOldestFirst, counts: model.photoDays)
+        return PhotoWallPlan.Page(width: wallWidth, limit: contentLimit, inset: pageInset, isIndexed: contents.index.count >= PhotoTimeline.indexDays, size: wallSize)
     }
-    /// To where a line of the index begins, read first when the wall does not reach it yet. A lazy wall only guesses how
-    /// long what it has not built is, so it is asked again once it is there.
-    private func show(_ entry: PhotoIndexEntry, first: Bool, _ proxy: ScrollViewProxy) async {
+    private struct WallSeen: Equatable { let step: CGFloat, days: Range<Int> }
+    /// The next photos are read well before the wall's end is seen.
+    private func readMore(_ plan: PhotoWallPlan) {
+        guard model.hasMorePhotos, !model.isBrowsingPhotos, scroller.offset + wallHeight + 1600 > plan.height else { return }
+        Task { await model.reloadPhotoLibrary(loadMore: true) }
+    }
+    /// Makes room for the inspector, or takes it back. The photo chosen, or the first one seen, stays at its height.
+    private func turnWall(open: Bool, plain: PhotoWallPlan, beside: PhotoWallPlan) {
+        guard open != isBeside else { return }
+        let from = open ? plain : beside, to = open ? beside : plain, offset = scroller.offset
+        var aim: CGFloat
+        if turn.isMoving { aim = open ? offset - turn.shift : offset + turn.shift } else if !open, let cameFrom, abs(cameFrom.put - offset) < 1, cameFrom.plan == plain { aim = cameFrom.offset } else {
+            let chosen = (model.activeSelectedPhotoID ?? lastChosen).flatMap { squarePlaces.index(of: $0) }.flatMap { at in let y = from.rect(day: at.day, photo: at.index); return y.maxY > offset && y.minY < offset + wallHeight ? at : nil }
+            let still = chosen ?? from.firstPhoto(from: offset)
+            aim = still.map { offset + to.rect(day: $0.day, photo: $0.index).minY - from.rect(day: $0.day, photo: $0.index).minY } ?? offset
+        }
+        aim = min(max(0, aim), max(0, to.height + (model.hasMorePhotos ? 24 : 0) - wallHeight))
+        cameFrom = open ? (offset, aim, plain) : nil
+        scroller.settle(at: aim); window.show(aim); isBeside = open
+        turn.go(open: open, shift: open ? offset - aim : aim - offset, still: reduceMotion || from == to)
+    }
+    /// How far the wall is to go for a photo to be wholly in view: under what stays at the top, above the foot. Nil when it is not on the wall.
+    private func away(_ id: UUID) -> CGFloat? {
+        guard let y = squarePlaces.rect(of: id) else { return nil }
+        let top = squarePlaces.plan.clear, foot: CGFloat = 16
+        return y.minY < top ? y.minY - top : max(0, y.maxY - wallHeight + foot)
+    }
+    /// The photo an arrow key went to, brought into view; sent on before it is there, the wall goes on without stopping.
+    private func bring(_ id: UUID) {
+        follow.go(scroller, still: reduceMotion) { model.activeSelectedPhotoID == id ? away(id) : nil }
+    }
+    /// To where a line of the index begins, read first when the wall does not reach it yet.
+    private func show(_ entry: PhotoIndexEntry, first: Bool) async {
         // The first line begins with the page's own numbers.
         guard !first else { scroller.scroll(to: 0); return }
         guard await model.readPhotoWall(to: entry.reach) else { return }
-        for pause in [0, 60, 120] {
-            if pause > 0 { try? await Task.sleep(for: .milliseconds(pause)) } else { await Task.yield() }
-            proxy.scrollTo(entry.target, anchor: .top)
+        for _ in 0..<20 {
+            if let day = squarePlaces.day(entry.target) { scroller.scroll(to: squarePlaces.plan.offset(ofDay: day)); return }
+            // What was read just now is on the wall in a moment.
+            try? await Task.sleep(for: .milliseconds(16))
         }
     }
-    /// Once the wall has its real size: the keys, then back to the photo that was at its top-left when the page was left,
-    /// hidden until it is there so neither the steps nor the settling show as a jump. Only the works wall of 照片: 整理's
-    /// wall is the same view and keeps its own place (its page remembers it).
+    /// Once the wall has its real size: the keys, then back to the photo that was at its top-left when the page was left, where it sat.
     private func settle() {
-        guard !isInbox else { return }
         takeKeys()
         guard let anchor = pendingReturn else { veil.hidden = false; return }
         pendingReturn = nil
-        DispatchQueue.main.async { goBack(to: anchor, attempt: 0) }
+        DispatchQueue.main.async {
+            if let y = squarePlaces.rect(of: anchor.photo)?.minY { let aim = max(0, y + scroller.offset + model.photoWallAnchorOffset); scroller.scroll(to: aim); window.show(aim) }
+            DispatchQueue.main.async { veil.hidden = false }
+        }
     }
     /// Takes the keyboard for the arrow keys, but never from someone typing a search: a search that went from no results
     /// to some brought the wall back mid-word and the next letters were lost.
     private func takeKeys() { if !(NSApp.keyWindow?.firstResponder is NSTextView) { timelineFocused = true } }
-    /// Back to where the wall was scrolled, then the anchor photo moved by what is left until it sits where it sat (the
-    /// columns differ when the window's width changed; a lazy wall's estimated length settles as it builds). The photo
-    /// goes back to where it sat, not to the top edge: above it when part of its row was scrolled past, below it when the
-    /// page's numbers or a title were above it.
-    private func goBack(to anchor: SquarePlaces.Key, attempt: Int) {
-        let top = -model.photoWallAnchorOffset
-        if let landed = squarePlaces.points[anchor]?.y {
-            let left = landed - top
-            if abs(left) <= 1 || attempt >= 12 { veil.hidden = false; return }
-            scroller.scroll(by: left)
-        } else if attempt >= 12 { veil.hidden = false; return }
-        else { scroller.scroll(to: model.photoWallScrolled) }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { goBack(to: anchor, attempt: attempt + 1) }
-    }
     /// The wall's own numbers: works, outings among them, and species with a finished photo (not those with an original only,
     /// which are on the atlas but not on this wall).
     private func timelineNumbers(_ months: [PhotoTimelineMonth]) -> some View {
         // Of every photo that matches, not only of the pages loaded so far.
         let outings = isInbox ? months.reduce(0) { $0 + $1.outingCount } : model.photoDays.map { days in self.outings.filter { days[$0.date] != nil }.listCount } ?? months.reduce(0) { $0 + $1.outingCount }
-        let browser = model.personalLifeDex, species = browser.worksCount(browser.cards)
+        let browser = model.personalLifeDex, species = browser.worksCount(browser.counted)
         return HStack(alignment: .firstTextBaseline, spacing: 22) {
             timelineMetric(model.activePhotoTotal, L("张成片", as: model.activePhotoTotal == 1 ? "one" : nil))
             if outings > 0 { timelineMetric(outings, L("次出行", as: outings == 1 ? "one" : nil)) }
             if !model.hasPhotoFilters && model.photoFilter.search.isEmpty && species > 0 { timelineMetric(species, L("种")) }
-            let words = PhotoSearch.split(model.photoFilter.search)
-            // The search (整理's wall has none); the order shows only on its toolbar button.
-            if !isInbox, !words.isEmpty {
-                AtlasRefineNote(words: words, only: model.photoOnlySpecies == nil ? nil : model.photoFilter.search.trimmingCharacters(in: .whitespacesAndNewlines)) {
-                    model.photoFilter.search = ""
+            let words = PhotoSearch.split(model.photoFilter.search), alone = model.photoPathsTitle
+            // The search (整理's wall has none), and whose photos these are where they are shown alone; the order shows only on its toolbar button.
+            if !isInbox, !words.isEmpty || alone != nil {
+                AtlasRefineNote(words: words, only: model.photoOnlySpecies == nil ? nil : model.photoFilter.search.trimmingCharacters(in: .whitespacesAndNewlines), filters: alone.map { [$0] } ?? []) {
+                    model.photoFilter.search = ""; model.clearPhotoFilters()
                 }
             }
             if model.isBrowsingPhotos { ProgressView().controlSize(.small) }
@@ -413,38 +324,26 @@ struct PhotoLibraryView: View {
             Text(unit).font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.soft)
         }
     }
-    /// "11月19日 · 周四 · 上野恩賜公園  31 张 … 打开出行 →"; a day with no outing says so. No species count: the outing's
+    /// At the left of a day's photos: the date, which leads to its outing, the place, its town and how many. No species count: the outing's
     /// checklist is not what the photos show, and next to their number it read as theirs.
-    private func timelineHeader(_ day: PhotoTimelineDay, first: Bool) -> some View {
-        let places = day.places
-        return HStack(alignment: .firstTextBaseline, spacing: 10) {
-            // "10月20日 · 周二 · 上野恩賜公園": date, weekday and place in one line, split by dots.
-            // The day in Chinese, each place in its own language (a Japanese place keeps its Japanese glyphs).
-            Text.run([Text(PhotoTimeline.dayTitle(day.id))] + places.map { AtlasTypesetting.text($0) }, separator: " · ")
-                .font(AtlasStyle.Scale.cardTitle.weight(.semibold)).lineLimit(1)
-            if places.isEmpty {
-                Text(L("没有出行记录 · \(day.photos.count) 张")).font(AtlasStyle.Scale.body).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft)
-            } else {
-                Text(L("\(day.photos.count) 张")).font(AtlasStyle.Scale.body).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft)
-            }
-            Spacer(minLength: 8)
-            if day.outings.count == 1, let outing = day.outings.first {
-                Button(L("打开出行")) { open(outing) }
-                    .buttonStyle(AtlasTintedButtonStyle(symbol: "arrow.right")).disabled(model.holdsPageActions)
-            } else if day.outings.count > 1 {
-                // Several outings that day: choose one, earliest first, rather than being sent to whichever is listed first.
-                Menu { outingChoices(OutingsModel.earliestFirst(day.outings)) } label: { Text(L("打开出行")).atlasMenuLabel() }
-                    .menuStyle(.button).menuIndicator(.hidden)
-                    .buttonStyle(AtlasTintedButtonStyle(symbol: "arrow.right")).fixedSize()
-                    .disabled(model.holdsPageActions).accessibilityLabel(L("打开出行"))
-            }
+    @ViewBuilder private func beside(_ day: PhotoTimelineDay) -> some View {
+        let words = WallDayWords(day)
+        WallDate(words: words, size: 15, outings: day.outings.count, open: { day.outings.first.map(open) }, choices: { outingChoices(OutingsModel.earliestFirst(day.outings)) }, after: { }).disabled(model.holdsPageActions).frame(height: PhotoWallPlan.line)
+        if words.places.isEmpty { Text(L("没有出行记录")).font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.soft).frame(height: PhotoWallPlan.line) }
+        ForEach(Array(words.places.enumerated()), id: \.offset) { index, place in
+            AtlasTypesetting.text(place).font(AtlasStyle.Scale.body).foregroundStyle(index > 0 && day.places.count == 1 ? AtlasStyle.Palette.soft : AtlasStyle.Palette.ink).lineLimit(1).help(place).frame(height: PhotoWallPlan.line)
         }
-        .foregroundStyle(AtlasStyle.Palette.ink)
-        // A little more room above each day than below it, so the header reads with its own photos; the first day of a
-        // month sits close under the month's title.
-        .padding(.top, first ? 12 : 30).padding(.bottom, 8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(AtlasStyle.Palette.content)
+        Text(words.count).font(AtlasStyle.Scale.body).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft).frame(height: PhotoWallPlan.line)
+    }
+    /// The same in one line over the photos, while the inspector is out.
+    private func above(_ day: PhotoTimelineDay) -> some View {
+        let words = WallDayWords(day), place = words.short.isEmpty ? L("没有出行记录") : words.short.joined(separator: L("、"))
+        return WallDate(words: words, size: 13, outings: day.outings.count, open: {
+            if NSEvent.isDoubleClick, let chosen = model.activeSelectedPhotoID { model.openPhotoBrowser(chosen) } else { day.outings.first.map(open) }
+        }, choices: { outingChoices(OutingsModel.earliestFirst(day.outings)) }, after: {
+            AtlasTypesetting.text(place).font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.soft).truncationMode(.tail)
+            Text(words.count).font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.soft).fixedSize()
+        }).disabled(model.holdsPageActions).padding(.trailing, 20)
     }
     private func timelineCell(_ photo: Photo) -> some View {
         NamedPhotoCell(names: names, photo: photo, selected: model.activeSelectedPhotoIDs.contains(photo.id),
@@ -454,7 +353,7 @@ struct PhotoLibraryView: View {
                               // have brought the inspector up and moved the photos, so the second can land on a neighbour.
                               // ⌘ and ⇧ add to the choice, to be dragged out together (`WallDragOut`); that is all several are for here.
                               let modifiers = NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags, adds = modifiers.contains(.command), spans = modifiers.contains(.shift)
-                              if !adds, !spans, (NSApp.currentEvent?.clickCount ?? 1) >= 2, let chosen = model.activeSelectedPhotoID { model.openPhotoBrowser(chosen); return }
+                              if !adds, !spans, NSEvent.isDoubleClick, let chosen = model.activeSelectedPhotoID { model.openPhotoBrowser(chosen); return }
                               model.selectPhoto(photo.id, extending: adds, range: spans); timelineFocused = true
                           },
                           open: { model.openPhotoBrowser(photo.id) }) { wallActions(photo) }
@@ -463,16 +362,15 @@ struct PhotoLibraryView: View {
     /// The works wall's keys. Each day is a grid of its own, so up and down go by where the squares sit
     /// (`PhotoTimeline.neighbor`), not a row's length through one long list (that slid sideways wherever a day ended in a
     /// short row). With nothing chosen, an arrow chooses the photo at the top left of what is on screen.
-    private func wallKey(_ key: KeyEquivalent, characters: String, modifiers: EventModifiers, months: [PhotoTimelineMonth], columns: Int) -> Bool {
+    private func wallKey(_ key: KeyEquivalent, characters: String, modifiers: EventModifiers, columns: Int) -> Bool {
         guard [.leftArrow, .rightArrow, .upArrow, .downArrow].contains(key) else { return galleryKey(key, characters: characters, modifiers: modifiers, columns: columns) }
-        let days = months.flatMap { $0.days.map { $0.photos.map(\.id) } }
+        let days = contents.ids.map(\.photos)
         guard let first = days.first(where: { !$0.isEmpty })?.first else { return false }
         let next: UUID
         if let current = model.activeSelectedPhotoID, days.contains(where: { $0.contains(current) }) {
             next = PhotoTimeline.neighbor(of: current, in: days, columns: columns, key: key)
         } else {
-            let side = max(40, squarePlaces.side)
-            next = squarePlaces.points.filter { $0.value.y > -side + 1 }.min { ($0.value.y, $0.value.x) < ($1.value.y, $1.value.x) }?.key.photo ?? first
+            next = squarePlaces.first?.key.photo ?? first
         }
         model.selectPhoto(next, extending: false, range: false); return true
     }
@@ -480,7 +378,8 @@ struct PhotoLibraryView: View {
     private func galleryKey(_ key: KeyEquivalent, characters: String, modifiers: EventModifiers, columns: Int) -> Bool {
         if isInbox, modifiers.contains(.command), characters.lowercased() == "a" { Task { await model.selectAllFilteredPhotos() }; return true }
         if key == .space || key == .return { if let id = model.activeSelectedPhotoID { model.openPhotoBrowser(id); return true }; return false }
-        if key == .escape { model.clearPhotoSelection(); return true }
+        // Of the works to identify, first lets go of those chosen, then leads back, as on the pages beside them.
+        if key == .escape { if isInbox, model.activeSelectedPhotoIDs.isEmpty { model.leaveOrganizePage() } else { model.clearPhotoSelection() }; return true }
         let offset: Int
         switch key { case .leftArrow: offset = -1; case .rightArrow: offset = 1; case .upArrow: offset = -columns; case .downArrow: offset = columns; default: return false }
         guard !model.activePhotos.isEmpty else { return false }
@@ -494,7 +393,7 @@ struct PhotoLibraryView: View {
     private func photoCell(_ photo: Photo, size: CGSize) -> some View {
         PhotoTimelineCell(photo: photo, selected: model.activeSelectedPhotoIDs.contains(photo.id), name: nil, hover: { _ in },
                           select: {
-                              if (NSApp.currentEvent?.clickCount ?? 1) >= 2, let chosen = model.activeSelectedPhotoID { model.openPhotoBrowser(chosen); return }
+                              if NSEvent.isDoubleClick, let chosen = model.activeSelectedPhotoID { model.openPhotoBrowser(chosen); return }
                               let modifiers = NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags
                               model.selectPhoto(photo.id, extending: modifiers.contains(.command), range: modifiers.contains(.shift)); gridFocusRequest = UUID()
                           },
@@ -536,12 +435,7 @@ struct PhotoLibraryView: View {
         Divider()
         Button(L("在 Finder 中显示")) { Task { await model.revealPhoto(photo.id) } }
     }
-    private var selectionIncludesReference: Bool { model.activePhotos.contains { model.activeSelectedPhotoIDs.contains($0.id) && $0.fields.mediaRole == .externalReference } }
     private func actionIDs(for photo: Photo) -> Set<UUID> { model.activeSelectedPhotoIDs.contains(photo.id) ? model.activeSelectedPhotoIDs : [photo.id] }
-    private func applyQuickCommand(_ command: PhotoQuickCommand, ids: Set<UUID>? = nil) {
-        let selected = ids ?? model.activeSelectedPhotoIDs
-        Task { await model.performPhotoQuickCommand(command, ids: selected) }
-    }
     @ViewBuilder private var morePhotos: some View {
         if isInbox ? model.inboxHasMore : model.hasMorePhotos {
             Button(L("载入更多 · 已显示 \(model.activePhotos.count) / \(model.activePhotoTotal)")) { Task { if isInbox { await model.reloadInbox(loadMore: true) } else { await model.reloadPhotoLibrary(loadMore: true) } } }.disabled((isInbox ? model.isBrowsingInbox : model.isBrowsingPhotos)).padding(16)
@@ -557,7 +451,7 @@ struct PhotoLibraryView: View {
             } else { BrowseEmptyState(title: L("成片均已鉴定"), symbol: "checkmark.circle", message: "") { } }
         } else if !model.photoFilter.search.isEmpty {
             // A search that found nothing: say what can be searched, not how to import.
-            NothingFound(title: L("没有匹配的照片"), message: L("可搜索鸟名（中文、日文、英文或学名）、地点或日期（如 2026年11月、11月19日），多个词以空格分隔。"),
+            NothingFound(title: L("没有匹配的照片"), message: L("可搜索鸟名（中文、日文、英文或学名）、地点或日期\n（如 2026年11月、11月19日），多个词以空格分隔。"),
                          clearSearch: { model.photoFilter.search = "" })
         } else { BrowseEmptyState(title: model.hasPhotoFilters ? L("没有匹配的照片") : L("尚无成片"), symbol: "photo.on.rectangle",
                                   message: model.currentPerspectivePerson.map { L("成片取自 \($0.displayName) 的成片文件夹。") } ?? L("成片取自成片文件夹。")) {
@@ -569,26 +463,29 @@ struct PhotoLibraryView: View {
 }
 
 
-/// Which days of the wall are on screen: a day is while its header is above the bottom and the next day's header below the
-/// top. Headers report their place on every frame of a scroll; only a change in the days on screen is published.
+extension NSEvent {
+    /// Whether what is happening is the second click of a double-click. `clickCount` is a mouse event's alone and throws for any other,
+    /// which is the one at hand when VoiceOver or the space bar presses a photo.
+    @MainActor static var isDoubleClick: Bool { NSApp.currentEvent.map(isDoubleClick) ?? false }
+    static func isDoubleClick(_ event: NSEvent) -> Bool { [.leftMouseDown, .leftMouseUp].contains(event.type) && event.clickCount >= 2 }
+}
+
+/// Keeps what is said over the wall between its edges, on the wall's way to and from the inspector too; with no wall (`plans` nil) between the page's.
+private struct WallEdges: ViewModifier {
+    @ObservedObject var turn: WallTurn
+    let inset, width: CGFloat
+    let plans: (plain: PhotoWallPlan, open: PhotoWallPlan)?
+    func body(content: Content) -> some View {
+        content.padding(.leading, plans.map { mix($0.head, $1.head) } ?? inset)
+            .padding(.trailing, plans.map { width - mix($0.left + $0.width, $1.left + $1.width) } ?? inset)
+    }
+    private func mix(_ plain: CGFloat, _ open: CGFloat) -> CGFloat { plain + (open - plain) * turn.place }
+}
+
+/// Which days of the wall are on screen; only a change in them is published.
 @MainActor final class WallDays: ObservableObject {
-    private var tops: [String: CGFloat] = [:]
-    private var order: [String] = []
-    private var height: CGFloat = 600
     @Published private(set) var visible: Set<String> = []
-    /// Called from the wall's body with the days in order and its height; publishes after the body, if at all.
-    func layout(order: [String], height: CGFloat) {
-        guard order != self.order || height != self.height else { return }
-        self.order = order; self.height = height
-        DispatchQueue.main.async { [weak self] in self?.refresh() }
-    }
-    func place(_ day: String, _ top: CGFloat?) { tops[day] = top; refresh() }
-    private func refresh() {
-        let value = Set(order.indices.filter { i in
-            (tops[order[i]] ?? .infinity) < height && (i + 1 < order.count ? (tops[order[i + 1]] ?? .infinity) : .infinity) > 0
-        }.map { order[$0] })
-        if value != visible { visible = value }
-    }
+    func show(_ days: [PhotoTimelineDay], _ seen: Range<Int>) { let value = Set(days[seen.clamped(to: days.indices)].map(\.id)); if value != visible { visible = value } }
 }
 
 /// The index beside the wall, the only part that follows the days on screen.
@@ -617,7 +514,7 @@ private struct NamedPhotoCell<Menu: View>: View {
 }
 
 /// The works wall's AppKit scroll view, found from inside its content.
-final class WallScroller {
+@MainActor final class WallScroller {
     weak var scrollView: NSScrollView?
     /// How far the wall is scrolled from its top.
     var offset: CGFloat {
@@ -633,6 +530,13 @@ final class WallScroller {
         scrollView.reflectScrolledClipView(clip)
     }
     func scroll(by amount: CGFloat) { scroll(to: offset + amount) }
+    /// Where the wall is to be as soon as it has its new length, before any of it is seen.
+    private(set) var awaited: CGFloat?
+    func settle(at offset: CGFloat) {
+        awaited = offset
+        DispatchQueue.main.async { [weak self] in self?.arrive() }
+    }
+    func arrive() { if let awaited { self.awaited = nil; scroll(to: awaited) } }
     /// Told when the reader takes the wall in hand, so that nothing else goes on moving it.
     var letsGo: (() -> Void)?
 }
@@ -649,7 +553,10 @@ private struct WallScrollerProbe: NSViewRepresentable {
             scroller?.scrollView = scroll
             NotificationCenter.default.removeObserver(self)
             NotificationCenter.default.addObserver(self, selector: #selector(taken), name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+            scroll.documentView?.postsFrameChangedNotifications = true
+            NotificationCenter.default.addObserver(self, selector: #selector(grown), name: NSView.frameDidChangeNotification, object: scroll.documentView)
         }
+        @objc private func grown() { scroller?.arrive() }
         @objc private func taken() { scroller?.letsGo?() }
     }
 }
@@ -664,16 +571,31 @@ private struct WallVeilHiding: ViewModifier {
     func body(content: Content) -> some View { content.opacity(veil.hidden ? 0 : 1) }
 }
 
-/// The wall's squares' places, written as they move and read once on leaving; a class, so writing it redraws nothing.
-/// Keyed by day as well as photo, as the wall's days are.
-final class SquarePlaces {
+/// Where the wall's photos are in what is seen of it, by the plan it is laid out in. Set by the wall as it is drawn; asking redraws nothing.
+@MainActor final class SquarePlaces {
     struct Key: Hashable { let day: String; let photo: UUID }
-    var points: [Key: CGPoint] = [:]
-    /// A square's side at the wall's current size, to tell a photo still partly in view.
-    var side: CGFloat = 0
-    func photo(at point: CGPoint) -> UUID? {
-        points.first { CGRect(origin: $0.value, size: CGSize(width: side, height: side)).contains(point) }?.key.photo
+    private(set) var plan = PhotoWallPlan(.init(width: 1000, limit: nil, inset: 28, isIndexed: false, size: 1), days: [], isOpen: false, drawer: 320)
+    private var days: [(id: String, photos: [UUID])] = []
+    private weak var scroller: WallScroller?
+    var side: CGFloat { plan.side }
+    private var offset: CGFloat { scroller?.offset ?? 0 }
+    func take(_ plan: PhotoWallPlan, _ days: [(id: String, photos: [UUID])], _ scroller: WallScroller?) { self.plan = plan; self.days = days; self.scroller = scroller }
+    func index(of photo: UUID) -> (day: Int, index: Int)? {
+        for (day, at) in days.enumerated() { if let index = at.photos.firstIndex(of: photo) { return (day, index) } }
+        return nil
     }
+    func rect(of photo: UUID) -> CGRect? { index(of: photo).map { plan.rect(day: $0.day, photo: $0.index).offsetBy(dx: 0, dy: -offset) } }
+    /// The photo at a point of the window, not one behind the strip held at its top.
+    func photo(at point: CGPoint) -> UUID? {
+        guard point.y > (plan.saysAbove ? PhotoWallPlan.strip : 0) else { return nil }
+        return plan.photo(at: CGPoint(x: point.x, y: point.y + offset)).map { days[$0.day].photos[$0.index] }
+    }
+    /// The one at the upper left of what is seen, and its height in the window.
+    var first: (key: Key, y: CGFloat)? {
+        plan.firstPhoto(from: offset).map { (Key(day: days[$0.day].id, photo: days[$0.day].photos[$0.index]), plan.rect(day: $0.day, photo: $0.index).minY - offset) }
+    }
+    /// The day a line of the index leads to, by a day's own name or its month's.
+    func day(_ target: String) -> Int? { days.firstIndex { target == "day-" + $0.id || target == PhotoIndexEntry.monthID(String($0.id.prefix(7))) } }
 }
 
 /// The blank of a strip lets go of the photos chosen; its buttons keep their own clicks.

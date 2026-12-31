@@ -26,6 +26,18 @@ final class PhotoTimelineTests: XCTestCase {
         XCTAssertEqual(AtlasMenuTitles.spaced("隐藏其他", app: app), "隐藏其他")
     }
 
+    /// Choosing a photo draws the wall again; its days are worked out only for other photos, outings or another order, and its places for another page.
+    @MainActor func testTheWallIsWorkedOutOnceForTheSamePhotos() {
+        let wall = WallContents(), photos = (1...40).map { photo(String(format: "2026-11-%02dT08:00:00", $0 % 9 + 1)) }
+        let page = PhotoWallPlan.Page(width: 1200, limit: 1600, inset: 28, isIndexed: true, size: 1)
+        for _ in 0..<3 { wall.take(photos, outings: [], oldestFirst: false, counts: nil) }
+        XCTAssertEqual(wall.made, 1); XCTAssertEqual(wall.days.count, 9); XCTAssertEqual(wall.ids.map(\.id), wall.days.map(\.id)); XCTAssertEqual(wall.ids.map(\.photos.count).reduce(0, +), 40); XCTAssertEqual(wall.index.count, 9)
+        let plans = wall.plans(page, drawer: 320); XCTAssertEqual(plans.plain, PhotoWallPlan(page, days: wall.entries, isOpen: false, drawer: 320)); XCTAssertEqual(plans.open, PhotoWallPlan(page, days: wall.entries, isOpen: true, drawer: 320))
+        var other = page; other.width = 900; XCTAssertNotEqual(wall.plans(other, drawer: 320).plain, plans.plain)
+        wall.take(photos, outings: [], oldestFirst: true, counts: nil); XCTAssertEqual(wall.made, 2); XCTAssertEqual(wall.days.first?.id, "2026-11-01"); XCTAssertNotEqual(wall.plans(page, drawer: 320).plain, plans.plain)
+        wall.take(photos + [photo("2026-12-01T08:00:00")], outings: [], oldestFirst: true, counts: nil); XCTAssertEqual(wall.made, 3); XCTAssertEqual(wall.days.last?.id, "2026-12-01")
+        wall.take(photos, outings: [], oldestFirst: true, counts: ["2026-11-01": 3, "2026-01-01": 5]); XCTAssertEqual(wall.index.map(\.id), ["2026-01-01", "2026-11-01"], "the days not read yet too")
+    }
     /// The index covers every photo, read or not: a line a day, and with more days than there is room for a month, a season, a year.
     @MainActor func testTheIndexCoversEveryPhotoWithAsFineLinesAsThereIsRoomFor() throws {
         let counts = ["2026-12-02": 3, "2026-10-05": 150, "2026-10-01": 50, "2025-05-21": 40, "2025-04-02": 7, "": 9]
@@ -97,11 +109,11 @@ final class PhotoTimelineTests: XCTestCase {
         XCTAssertEqual(AtlasListKeys.step(rows, from: "z", by: -1), "a")
         XCTAssertNil(AtlasListKeys.step([String](), from: nil, by: 1))
     }
-    func testSizesHoldNineSevenAndFivePerRowAndOnlyANarrowWindowHoldsFewer() {
-        XCTAssertEqual((0...2).map { PhotoTimeline.columns(size: $0, width: 1150) }, [9, 7, 5])
-        XCTAssertEqual((0...2).map { PhotoTimeline.columns(size: $0, width: 720) }, [9, 7, 5], "a typical wall beside the inspector")
-        XCTAssertEqual((0...2).map { PhotoTimeline.columns(size: $0, width: 560) }, [7, 5, 4], "narrow: fewer, still in order")
-        XCTAssertEqual(PhotoTimeline.columns(size: 2, width: 300), 4, "never under four")
+    func testSizesHoldEightSixAndFourPerRowAndOnlyANarrowWindowHoldsFewer() {
+        XCTAssertEqual((0...2).map { PhotoTimeline.columns(size: $0, width: 960) }, [8, 6, 4])
+        XCTAssertEqual((0...2).map { PhotoTimeline.columns(size: $0, width: 843) }, [8, 6, 4], "beside the inspector in a usual window")
+        XCTAssertEqual((0...2).map { PhotoTimeline.columns(size: $0, width: 540) }, [7, 5, 3], "narrow: fewer, still in order")
+        XCTAssertEqual(PhotoTimeline.columns(size: 2, width: 300), 3, "never under three")
     }
 
     @MainActor func testSearchReadsDatesAsPeopleTypeThem() {
@@ -121,6 +133,25 @@ final class PhotoTimelineTests: XCTestCase {
         XCTAssertEqual(PhotoSearch.split("上野  鸥"), ["上野", "鸥"])
         XCTAssertEqual(PhotoSearch.split("2026 年 11 月 鸥"), ["2026年11月", "鸥"], "spaces around 年 月 日 do not split a date")
     }
+    /// The English interface writes "Nov 30, 2026", and says that "Nov 2026" can be searched.
+    @MainActor func testSearchReadsDatesInEnglish() {
+        XCTAssertEqual(PhotoSearch.split("Nov 30, 2026 gull"), ["Nov 30, 2026", "gull"]); XCTAssertEqual(PhotoSearch.split("heron nov 2026"), ["heron", "nov 2026"])
+        XCTAssertEqual(PhotoSearch.split("Sept. 3 Ueno"), ["Sept. 3", "Ueno"]); XCTAssertEqual(PhotoSearch.split("Nov 45"), ["Nov", "45"]); XCTAssertEqual(PhotoSearch.split("Marsh 2026"), ["Marsh", "2026"])
+        for text in ["Nov 30, 2026", "nov 30 2026", "November 30, 2026", "Nov. 30, 2026"] { XCTAssertEqual(PhotoSearch.dayPatterns(text), ["2026-11-30%"], text) }
+        XCTAssertEqual(PhotoSearch.dayPatterns("Nov 2026"), ["2026-11-%"]); XCTAssertEqual(PhotoSearch.dayPatterns("May 2026"), ["2026-05-%"])
+        XCTAssertEqual(PhotoSearch.dayPatterns("Nov 3"), ["____-11-03%"]); XCTAssertEqual(PhotoSearch.dayPatterns("Nov 30,"), ["____-11-30%"], "on the way to its year")
+        XCTAssertEqual(PhotoSearch.dayPatterns("November"), ["____-11-%"]); XCTAssertEqual(PhotoSearch.dayPatterns("Marsh"), [])
+        XCTAssertEqual(PhotoSearch.dayPatterns("jun"), [], "军舰鸟 in pinyin, not June"); InterfaceLanguage.use(.english); defer { InterfaceLanguage.use(.chinese) }
+        XCTAssertEqual(PhotoSearch.dayPatterns("Nov"), ["____-11-%"])
+        XCTAssertTrue(OutingsModel.dateMatches("2026-11-30", "Nov 30, 2026")); XCTAssertTrue(OutingsModel.dateMatches("2026-11-30", "Nov 2026")); XCTAssertFalse(OutingsModel.dateMatches("2026-12-30", "Nov 2026"))
+    }
+
+    /// Pressed with the space bar or by VoiceOver, a photo is chosen: the event at hand is a key's, which has no click count to ask for.
+    func testOnlyAMousesSecondClickIsADoubleClick() throws {
+        func click(_ count: Int) throws -> NSEvent { try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseUp, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, clickCount: count, pressure: 0)) }
+        XCTAssertFalse(NSEvent.isDoubleClick(try click(1))); XCTAssertTrue(NSEvent.isDoubleClick(try click(2)))
+        XCTAssertFalse(NSEvent.isDoubleClick(try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49))))
+    }
 
     @MainActor func testViewerStripShowsTheDayAndArrowsCrossDays() {
         let photos = [photo("2026-11-19T16:00:00"), photo("2026-11-19T09:00:00"), photo("2026-11-18T10:00:00")]
@@ -137,6 +168,16 @@ final class PhotoTimelineTests: XCTestCase {
         app.closePhotoViewer()
         XCTAssertFalse(app.isViewingPhoto)
         XCTAssertNil(app.photoBrowserContext)
+    }
+
+    /// 显示 › 全屏看照片: with a photo open large, there and back; grey otherwise, and while something is open over it.
+    @MainActor func testTheMenuShowsTheOpenPhotoOverTheWholeScreen() {
+        let photos = [photo("2026-11-19T16:00:00")], app = AppModel()
+        XCTAssertFalse(app.canTogglePhotoFullScreen); app.togglePhotoFullScreen(); XCTAssertFalse(app.isPhotoImmersive, "no photo is open large")
+        app.openPhotoBrowser(photos[0].id, photos: photos)
+        app.isMaintenancePresented = true; XCTAssertFalse(app.canTogglePhotoFullScreen, "a window is open over it"); app.isMaintenancePresented = false
+        XCTAssertTrue(app.canTogglePhotoFullScreen); app.togglePhotoFullScreen(); XCTAssertTrue(app.isPhotoImmersive)
+        app.togglePhotoFullScreen(); XCTAssertFalse(app.isPhotoImmersive); XCTAssertTrue(app.isViewingPhoto, "back to the viewer")
     }
 
     @MainActor func testLeavingAPageKeepsItsViewerForComingBack() {

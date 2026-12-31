@@ -23,7 +23,7 @@ SwiftUI pages (Features/<page>)
 | `Repositories/`, `Models/` | Field mappings defined in source only (the interface cannot pass SQL); value types for records, filters and overviews |
 | `Imports/` | Reading CSV, adapters for eBird and iNaturalist, previews and comparison |
 | `Outings/` | Outings from eBird checklists; scanning originals and caching what was read; copying originals; stars, flags and times in .xmp |
-| `BirdID/` | Core ML identification with BirdTrace, ranking candidates by regional lists, the quality score behind automatic ratings, focus points of Nikon files |
+| `BirdID/` | Core ML identification with BirdTrace, ranking candidates by regional lists, the quality score behind automatic ratings, focus points of Nikon Z, Sony, Canon and Fujifilm files (raw, and JPEG straight from the camera) |
 | `Taxonomy/` | Snapshots of the eBird taxonomy with fixed checksums, parsing its API, the IUCN Red List |
 | `LifeDex/` | The evidence behind the life list |
 | `Photos/` | Checking JPEGs, names, safe writing of managed files |
@@ -32,11 +32,11 @@ SwiftUI pages (Features/<page>)
 ## Structure of the app
 
 - `App/`: `LinnetApp` (entry), `AppModel` and its extensions, `AtlasCommands` (menus and shortcuts), `EBirdKeychain` (the eBird key is kept in the keychain only), `IUCNSync`, `RedListUpdates`, `EBirdReleaseWatch`, `L10n`, `LibraryPreferences`.
-- `Features/<page>/`: Opening (animation, drawn with Metal), Setup, Dashboard, Outings (with the identification desk and the maps), Species (life list and species pages), Photos (wall, viewer, inspector), Statistics, Review (the year in review and its pictures), Organize, Import (eBird import and name mapping), Settings, Update (only `SparkleUpdates.swift` touches Sparkle), Navigation (sidebar and root view), Shared (the design system `AtlasStyle` and common controls).
+- `Features/<page>/`: Opening (animation, drawn with Metal), Setup, Dashboard, Outings (with the identification desk and the maps), Species (life list and species pages), Photos (wall, viewer, inspector), Statistics, Review (the year in review and its pictures), Add (adding photos and checklists, and what is asked about them) with Organize (the pages behind it), Import (reading eBird files and name mapping), Settings, Update (only `SparkleUpdates.swift` touches Sparkle), Navigation (sidebar and root view), Shared (the design system `AtlasStyle` and common controls).
 - Pages only read originals and records. Everything written goes through AppModel to the core.
 - Preferences such as sorting and folders are in UserDefaults. They belong to the Mac and not to the library.
 
-Two names differ between the code and the interface: the Organize page is `Inbox` in types and navigation, and types of the life list are called `LifeDex`.
+Two names differ between the code and the interface: the Add page is `Inbox` in types and navigation, and types of the life list are called `LifeDex`.
 
 ## Keeping data safe
 

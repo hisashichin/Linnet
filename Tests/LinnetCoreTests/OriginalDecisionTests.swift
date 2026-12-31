@@ -106,18 +106,23 @@ final class OriginalDecisionTests: XCTestCase, @unchecked Sendable {
             let both = try await store.confirmedOriginals(personIDs: [a.id, b.id]); XCTAssertEqual(both.count, 3)
             let gadwal = Set(mine.map(\.taxonID)), theirs = try await store.confirmedOriginals(personIDs: [a.id, b.id], taxonIDs: gadwal), nobodys = try await store.confirmedOriginals(personIDs: [a.id], taxonIDs: [])
             XCTAssertEqual(theirs, mine, "only the species asked for"); XCTAssertTrue(nobodys.isEmpty)
+            // What a finished photo may have been made of: by a word of its name and its day, or all of a day.
+            let named = try await store.confirmedOriginals(personID: a.id, shots: [["dsc_1", "2026-11-19"], ["DSC_2", "2026-11-18"], ["DSC_3", "2026-11-19"], ["DSC_9", "2026-11-19"]])
+            XCTAssertEqual(named.map(\.path), ["A/DSC_1.NEF"], "whatever the case; not of another day, not a bird, not another member's")
+            let day = try await store.confirmedOriginals(personID: a.id, days: ["2026-11-19"]), none = try await store.confirmedOriginals(personID: a.id, days: ["2026-11-18"])
+            XCTAssertEqual(day, mine); XCTAssertTrue(none.isEmpty)
 
-            let none: (ConfirmedOriginal) -> Int? = { _ in nil }, all: (ConfirmedOriginal) -> Bool = { _ in true }
-            XCTAssertEqual(ConfirmedOriginal.cover(mine, rating: none, exists: all)?.path, "A/DSC_2.NEF", "no stars: the latest")
+            let unrated: (ConfirmedOriginal) -> Int? = { _ in nil }, all: (ConfirmedOriginal) -> Bool = { _ in true }
+            XCTAssertEqual(ConfirmedOriginal.cover(mine, rating: unrated, exists: all)?.path, "A/DSC_2.NEF", "no stars: the latest")
             XCTAssertEqual(ConfirmedOriginal.cover(mine, rating: { $0.path == "A/DSC_1.NEF" ? 4 : 2 }, exists: all)?.path, "A/DSC_1.NEF", "more stars win")
             XCTAssertEqual(ConfirmedOriginal.cover(mine, rating: { $0.path == "A/DSC_2.NEF" ? -1 : nil }, exists: all)?.path, "A/DSC_1.NEF", "a rejected one never")
-            XCTAssertEqual(ConfirmedOriginal.cover(mine, rating: none, exists: { $0.path != "A/DSC_2.NEF" })?.path, "A/DSC_1.NEF", "a missing file is passed over")
-            XCTAssertNil(ConfirmedOriginal.cover(mine, rating: none, exists: { _ in false }))
-            XCTAssertEqual(ConfirmedOriginal.cover(mine, rating: none, quality: { $0.path == "A/DSC_1.NEF" ? -2 : nil }, exists: all)?.path, "A/DSC_1.NEF", "a measured photo before an unmeasured one")
+            XCTAssertEqual(ConfirmedOriginal.cover(mine, rating: unrated, exists: { $0.path != "A/DSC_2.NEF" })?.path, "A/DSC_1.NEF", "a missing file is passed over")
+            XCTAssertNil(ConfirmedOriginal.cover(mine, rating: unrated, exists: { _ in false }))
+            XCTAssertEqual(ConfirmedOriginal.cover(mine, rating: unrated, quality: { $0.path == "A/DSC_1.NEF" ? -2 : nil }, exists: all)?.path, "A/DSC_1.NEF", "a measured photo before an unmeasured one")
             XCTAssertEqual(ConfirmedOriginal.cover(mine, rating: { $0.path == "A/DSC_2.NEF" ? 1 : nil }, quality: { $0.path == "A/DSC_1.NEF" ? 3 : 0 }, exists: all)?.path, "A/DSC_2.NEF", "stars before the score")
-            XCTAssertEqual(ConfirmedOriginal.cover(mine, rating: none, confidence: { $0.path == "A/DSC_1.NEF" ? 0.9 : 0.4 }, exists: all)?.path, "A/DSC_1.NEF", "the surer reading before the later one")
+            XCTAssertEqual(ConfirmedOriginal.cover(mine, rating: unrated, confidence: { $0.path == "A/DSC_1.NEF" ? 0.9 : 0.4 }, exists: all)?.path, "A/DSC_1.NEF", "the surer reading before the later one")
             XCTAssertEqual(ConfirmedOriginal.ranked(mine, rating: { $0.path == "A/DSC_1.NEF" ? 4 : 2 }, exists: all).map(\.path), ["A/DSC_1.NEF", "A/DSC_2.NEF"], "in the order the cover is chosen")
-            XCTAssertEqual(ConfirmedOriginal.ranked(mine, rating: none, exists: all).map(\.path), ["A/DSC_2.NEF", "A/DSC_1.NEF"], "no stars: the latest first")
+            XCTAssertEqual(ConfirmedOriginal.ranked(mine, rating: unrated, exists: all).map(\.path), ["A/DSC_2.NEF", "A/DSC_1.NEF"], "no stars: the latest first")
         }
     }
 
@@ -241,6 +246,9 @@ final class OriginalDecisionTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(review.pending, 0); XCTAssertEqual(review.decidedCount, 4)
         XCTAssertEqual(review.missingFromChecklist.first { $0.decidedTaxon?.scientificName == "Mareca strepera" }?.decidedCount, 2)
         XCTAssertEqual(review.rows(.both).map(\.decidedCount), [1]); XCTAssertEqual(review.notBirds.count, 1); XCTAssertTrue(review.undecided.isEmpty)
+        XCTAssertEqual(review.confirmedSpeciesCount, 3, "seen in photos, whatever else the checklist has")
+        let listedOnly = OutingSpecies(id: "s", taxonID: UUID(), taxon: nil, originalName: "stint", scientificName: "Calidris minuta", ebirdCode: "stint", count: 3, hasUncounted: false)
+        XCTAssertEqual(OutingReview.build(species: [listed, listedOnly], photos: photos, readings: [:], labels: labels, decisions: [OriginalIdentity(photos[0])!: [decision(egret, "Avis egret", "egret")]]).confirmedSpeciesCount, 1)
         XCTAssertEqual(Set(review.missingFromChecklist.compactMap { $0.decidedTaxon?.scientificName }), ["Mareca strepera", "Avis ignota"])
         XCTAssertTrue(review.rows.allSatisfy { $0.openGroups.isEmpty })
     }
@@ -343,6 +351,75 @@ final class OriginalDecisionTests: XCTestCase, @unchecked Sendable {
             _ = try await store.decideOriginals([shot], personID: a.id, choice: .notBird)
             count = try await numbers(); XCTAssertEqual(count, [])
         }
+    }
+
+    /// An original that shows no bird says so of its finished photos too, as it hands on a species: before or after they come in,
+    /// and taken back when it is decided otherwise.
+    func testAWorkFollowsItsOriginalInShowingNoBird() async throws {
+        try await withStore { temp, store, a, b in
+            let early = try await importJPEG(store, temp, name: "DSC_1", person: a, sub: "78"), stranger = try await importJPEG(store, temp, name: "DSC_1", person: b, color: 90, sub: "78"), shot = original("DSC_1")
+            func isNonBird(_ id: UUID) async throws -> Bool { try await store.photoDetail(id: id).isNonBird }
+            let first = try await store.decideOriginals([shot], personID: a.id, choice: .notBird); XCTAssertEqual(first.worksUpdated, 1)
+            let late = try await importJPEG(store, temp, name: "DSC_1-2", person: a, color: 60, sub: "78")
+            for work in [early, late] { let said = try await isNonBird(work); XCTAssertTrue(said) }
+            var said = try await isNonBird(stranger); XCTAssertFalse(said, "another photographer's file of the same name")
+            let again = try await store.decideOriginals([shot], personID: a.id, choice: .notBird); XCTAssertEqual(again.worksUpdated, 0)
+            let second = try await store.decideOriginals([shot], personID: a.id, choice: .label(label("gadwal", "Mareca strepera"))); XCTAssertEqual(second.worksUpdated, 2)
+            var names = try await species(store, early); said = try await isNonBird(early); XCTAssertEqual(names, ["Mareca strepera:confirmed"]); XCTAssertFalse(said)
+            _ = try await store.undoOriginalDecision(batchID: second.batchID)
+            names = try await species(store, early); said = try await isNonBird(early); XCTAssertEqual(names, []); XCTAssertTrue(said)
+            _ = try await store.undoOriginalDecision(batchID: again.batchID); _ = try await store.undoOriginalDecision(batchID: first.batchID)
+            for work in [early, late] { said = try await isNonBird(work); XCTAssertFalse(said) }
+        }
+    }
+
+    /// What the person says of the work itself stays, whatever is decided on its original.
+    func testAPersonsWordOnANonBirdWorkStays() async throws {
+        try await withStore { temp, store, a, _ in
+            let shot = original("DSC_1", sub: nil), work = try await importJPEG(store, temp, name: "DSC_1", person: a)
+            func mark(_ id: UUID, _ value: Bool) async throws {
+                var edit = PhotoEdit(); edit.nonBird = .set(value)
+                let token = try await store.photoDetail(id: id).editToken; _ = try await store.editPhotos([token], edit: edit)
+            }
+            func state(_ id: UUID) async throws -> [String] { let detail = try await store.photoDetail(id: id); return detail.isNonBird ? ["-"] : detail.taxa.map(\.taxon.fields.scientificName) }
+            // Taken back by hand, it is not made again by the same decision; a species still comes over.
+            _ = try await store.decideOriginals([shot], personID: a.id, choice: .notBird); try await mark(work, false)
+            var now = try await state(work); XCTAssertEqual(now, [])
+            _ = try await store.decideOriginals([shot], personID: a.id, choice: .notBird); now = try await state(work); XCTAssertEqual(now, [])
+            _ = try await store.decideOriginals([shot], personID: a.id, choice: .label(label("gadwal", "Mareca strepera"))); now = try await state(work); XCTAssertEqual(now, ["Mareca strepera"])
+            // Their own mark, on a work whose original shows no bird either: taken back, it stays off as well.
+            let mine = try await importJPEG(store, temp, name: "DSC_2", person: a, date: "2026:11:19 14:00:00", color: 60), other = original("DSC_2", "2026-11-19T14:00:00", sub: nil)
+            try await mark(mine, true); _ = try await store.decideOriginals([other], personID: a.id, choice: .notBird)
+            try await mark(mine, false); now = try await state(mine); XCTAssertEqual(now, [])
+            // And one that is theirs is not taken away with the original's.
+            try await mark(mine, true); _ = try await store.decideOriginals([other], personID: a.id, choice: .label(label("gadwal", "Mareca strepera"))); now = try await state(mine); XCTAssertEqual(now, ["-"])
+            // A species given and taken back again: it goes on following its original.
+            let third = try await importJPEG(store, temp, name: "DSC_3", person: a, date: "2026:11:19 15:00:00", color: 120), last = original("DSC_3", "2026-11-19T15:00:00", sub: nil)
+            _ = try await store.decideOriginals([last], personID: a.id, choice: .notBird)
+            let gadwall = try await store.photoDetail(id: work).taxa[0].taxon.id, done = try await store.identifyPhotos([store.photoDetail(id: third).editToken], as: gadwall, keepingOthers: false)
+            now = try await state(third); XCTAssertEqual(now, ["Mareca strepera"])
+            try await store.undoIdentification(done); now = try await state(third); XCTAssertEqual(now, ["-"])
+            _ = try await store.decideOriginals([last], personID: a.id, choice: .label(label("comkin1", "Alcedo atthis"))); now = try await state(third); XCTAssertEqual(now, ["Alcedo atthis"])
+        }
+    }
+
+    /// Originals that were found to show no bird before works were told so: gone through once, and never over what a person said since.
+    func testEarlierDecisionsThatShowNoBirdAreHandedOnOnce() async throws {
+        let temp = try TemporaryDirectory(); defer { temp.remove() }
+        let root = temp.url.appendingPathComponent("Library"), shot = original("DSC_1", sub: nil)
+        var store = try await LibraryStore.openWithFamily(root: root); let a = try await store.snapshot().people[0]
+        let work = try await importJPEG(store, temp, name: "DSC_1", person: a), plain = try await importJPEG(store, temp, name: "DSC_2", person: a, date: "2026:11:19 14:00:00", color: 60)
+        _ = try await store.decideOriginals([shot], personID: a.id, choice: .notBird); try await store.close()
+        // As a library of an earlier version is.
+        let db = try SQLiteConnection(url: root.appendingPathComponent("atlas.sqlite"), readOnly: false)
+        try db.execute("DELETE FROM photo_non_birds"); try db.execute("DELETE FROM library_metadata WHERE key LIKE 'original.inherited.nonbird.%'"); try db.close()
+        store = try await LibraryStore.openWithFamily(root: root)
+        var said = try await store.photoDetail(id: work).isNonBird; XCTAssertFalse(said)
+        var count = try await store.followNonBirdOriginals(); XCTAssertEqual(count, 1)
+        said = try await store.photoDetail(id: work).isNonBird; XCTAssertTrue(said); said = try await store.photoDetail(id: plain).isNonBird; XCTAssertFalse(said)
+        var edit = PhotoEdit(); edit.nonBird = .set(false); _ = try await store.editPhotos([store.photoDetail(id: work).editToken], edit: edit)
+        count = try await store.followNonBirdOriginals(); XCTAssertEqual(count, 0)
+        said = try await store.photoDetail(id: work).isNonBird; XCTAssertFalse(said); try await store.close()
     }
 
     /// A species left on a work that is marked as not a bird (by an earlier version) is no evidence for a number; other

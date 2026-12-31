@@ -8,8 +8,14 @@ final class AppModel: ObservableObject {
     @Published var selection: AtlasDestination? = .dashboard {
         didSet {
             isInspectorPresented = supportsInspector && inspectorPreference
+            guard oldValue != selection else { return }
             // What was just done is said where it was done; on the next page it would be about nothing there (⌘Z still undoes it).
-            if oldValue != selection { photoFeedback = nil }
+            photoFeedback = nil; photoError = nil
+            if oldValue?.page == .species { speciesReturn = nil }
+            // The way back to a species is that page's alone.
+            speciesLeft = nil
+            // An outing's finished photos are looked at for this once: the page left, the wall is itself again.
+            if oldValue == .photos, photoImportPaths != nil { clearPhotoFilters(); selectedPhotoIDs = []; selectedPhotoID = nil }
         }
     }
     @Published var selectedPersonID: UUID? {
@@ -18,11 +24,17 @@ final class AppModel: ObservableObject {
                 // The viewer, open or put aside on another page, and the wall's place belong to the previous member: kept, they
                 // would bring back that member's photo, film strip and actions (cover, species) under the new member's name.
                 photoBrowserID = nil; photoBrowserContext = nil; isPhotoImmersive = false
+                // So does what was just done, whose 撤销 would change a photo that is no longer shown.
+                photoFeedback = nil; photoError = nil
                 parkedViewers = [:]; photoWallAnchor = nil
-                // Photos being checked for the previous member go to that member's folders: let go of them (a copy
+                // Nor does a species opened next lead back to the page this one's was opened from.
+                speciesReturn = nil; speciesLeft = nil
+                // A year chosen on 统计 may be one the next member has nothing of, which read as no records at all.
+                statisticsYear = nil
+                // Photos being read or checked for the previous member go to that member's folders: let go of them (a copy
                 // already running finishes for its member and shows in the background list).
                 let copy = PhotoCopyStatus.shared
-                if copy.run == nil || copy.run?.finished == true { copy.pending = nil; copy.run = nil }
+                if copy.run == nil || copy.run?.finished == true { copy.cancelReading(); copy.pending = nil; copy.run = nil }
                 // 整理 lists the new member's imports, and a file being checked becomes theirs.
                 if snapshot != nil { Task { await reloadMemberImports() } }
                 // An outing being processed in the background is the previous member's: it stops.
@@ -74,10 +86,28 @@ final class AppModel: ObservableObject {
     var photoWallAnchorOffset: CGFloat = 0
     /// How far the wall itself was scrolled, the first step back before the anchor photo is put where it sat.
     var photoWallScrolled: CGFloat = 0
-    /// Viewers put aside per page while another page is shown.
+    /// Viewers put aside per page while another page is shown. Whatever brings something new to a page lets go of that page's, or the photo
+    /// would lie over it: `navigate(to:showing:)`, `outingRequest` and `openOrganize`.
     var parkedViewers: [AtlasDestination: ParkedViewer] = [:]
     /// The page the species' page was opened from, when that is not 图鉴: its back button leads there. Gone once 图鉴 is left.
     @Published var speciesReturn: AtlasDestination?
+    /// The species whose page led to 照片 or 出行: while that page is open, its title is the way back to it.
+    @Published private(set) var speciesLeft: SpeciesLeft?
+    struct SpeciesLeft: Equatable {
+        let id: UUID
+        /// Where that page itself leads back to (`speciesReturn`).
+        let origin: AtlasDestination?
+    }
+    /// Follows a link to another page; from a species' own page, with the way back to it.
+    func leavingSpecies(_ go: () -> Void) {
+        let left = selection == .species ? personalLifeDex.state.path.last.map { SpeciesLeft(id: $0, origin: speciesReturn) } : nil, person = selectedPersonID
+        go()
+        if let left, selection != .species, selectedPersonID == person { speciesLeft = left }
+    }
+    /// The photo a species' page was opened from: it opens on that day.
+    var speciesPhoto: UUID?
+    /// The species' page in the window.
+    let speciesPage = SpeciesPageModel()
     /// The viewer's inspector, open unless closed by hand; remembered.
     @Published var viewerInspectorShown = UserDefaults.standard.object(forKey: "viewer.inspector") as? Bool ?? true {
         didSet { UserDefaults.standard.set(viewerInspectorShown, forKey: "viewer.inspector") }
@@ -86,6 +116,7 @@ final class AppModel: ObservableObject {
     let personalLifeDex = LifeDexBrowserModel()
     /// One outings model for the outings page and the home page, so both show the same outing and its progress.
     let outingsModel = OutingsModel()
+    private(set) lazy var outingMenus = OutingMenus(outingsModel)
     @Published var isSyncingTaxonomy = false
     @Published var taxonomySyncMessage: String?
     /// The taxonomy filled in by itself after an import, shown with the other background work in the left rail.
@@ -101,6 +132,9 @@ final class AppModel: ObservableObject {
         // the map it was left on (继续鉴定 flashed the world map before the desk).
         didSet {
             guard let request = outingRequest else { return }
+            parkedViewers[.outings] = nil
+            // The outings of one species are a shorter list: sought in it, how far the whole one was scrolled kept the page blank for over a second.
+            if case .species = request { ScrollMemory.saved["outings"] = nil }
             if request.opensList, outingsModel.browsing == .map { outingsModel.browsing = .list }
             // The outing opens now, not once the page has read its list again: the last one opened stood there until then.
             if let key = request.outing, key.personID == outingsModel.loadedPerson { outingsModel.select(key) }
@@ -151,6 +185,8 @@ final class AppModel: ObservableObject {
         didSet {
             // Any change to the words is an ordinary search again (see `photoOnlySpecies`).
             if oldValue.search != photoFilter.search, photoOnlySpecies != nil { photoOnlySpecies = nil }
+            // Nor does the wall of another search go back to where the last one was left.
+            if oldValue.search != photoFilter.search { photoWallAnchor = nil }
             // A cleared search lets go of the photo chosen among its results: the whole wall comes back from its top,
             // where that photo would seldom be (the wall builds as it scrolls, so it cannot be brought there cheaply).
             if !oldValue.search.isEmpty, photoFilter.search.isEmpty, selection == .photos { clearPhotoSelection() }
@@ -235,10 +271,16 @@ final class AppModel: ObservableObject {
     @Published var inboxCategory = InboxCategory.unassociatedPhotos
     /// What 整理's right side shows, picked in its left column; nil until picked, when the most pressing item shows.
     @Published var organizeSection: OrganizeSection?
+    /// What was shown on 添加 before the open page, for its way back, and the page of the app it was opened from, or the batch on its
+    /// way in was begun on.
+    @Published var organizeTrail: [OrganizeSection] = []
+    @Published var organizeOrigin: AtlasDestination?
+    /// The outings each checklist import brought (`LibraryStore.importedChecklists`), for the member shown.
+    @Published var importedChecklists: [UUID: [ImportedChecklist]] = [:]
     /// With every work identified, 整理 shows the latest imported works with their species: the names by photo.
     @Published var organizeSpeciesNames: [UUID: String] = [:]
     /// The batch an import just made: its detail opens with the steps done.
-    @Published var justImportedBatchID: UUID?
+    @Published var justImported: ImportedChecklists?
     @Published var inboxIncludesReferences = false
     @Published var inboxCounts: [InboxCount] = []
     @Published var inboxEntries: [InboxEntry] = []
@@ -445,6 +487,8 @@ final class AppModel: ObservableObject {
         defer { isLoading = false; isActivatingLibrary = false; isRestoringBrowsePreferences = false }
         do {
             let selected = try await workspace.activate(root: url, mode: mode)
+            // A photo open large is the last library's.
+            speciesPage.flight.stop(); photoBrowserID = nil; photoBrowserContext = nil; isPhotoImmersive = false; parkedViewers = [:]; speciesReturn = nil; speciesLeft = nil
             snapshot = selected; health = nil; errorMessage = nil; declinedFormalLibrary = false
             clearMaintenanceResults()
             setup = nil; beginSetupIfNeeded()
@@ -456,7 +500,7 @@ final class AppModel: ObservableObject {
             selectedPhotoID = nil
             selectedPhotoIDs = []; photoFilter = PhotoBrowseFilter(); photoEditorSelection = nil
             selectedSpeciesID = nil; speciesPhotoScope = .all; speciesClassificationSearch = ""; speciesSort = .name
-            photoBrowserID = nil; isPhotoImmersive = false; photoBrowserContext = nil; parkedViewers = [:]; photoWallAnchor = nil; photoSelectionAnchorID = nil; photoScrollAnchorID = nil; speciesNavigation = []; photoFeedback = nil; photoAssociationCanUndo = false; photoImportPaths = nil
+            photoWallAnchor = nil; photoSelectionAnchorID = nil; photoScrollAnchorID = nil; speciesNavigation = []; photoFeedback = nil; photoAssociationCanUndo = false; photoImportPaths = nil
             species = []; speciesFilter = SpeciesFilter(); speciesRequestID = UUID(); speciesError = nil
             photoMessage = nil; photoError = nil; photoBrowseError = nil; selectedImportBatchID = nil
             clearCSVPreview(); csvMessage = nil; selectedCSVBatchID = nil
@@ -488,6 +532,7 @@ final class AppModel: ObservableObject {
 
     func savePerson(_ input: PersonInput, existing: Person?) async throws {
         guard !isBusy else { throw AtlasDataError.operationInProgress }
+        if let existing, !input.isActive, isOnlyActive(existing) { throw AtlasDataError.invalidField("lastMember") }
         isSaving = true
         defer { isSaving = false }
         let store = try await workspace.library()
@@ -534,10 +579,10 @@ final class AppModel: ObservableObject {
         }
         if let libraryError = error as? LibraryError {
             switch libraryError {
-            case .missingManifest: return L10n.text("error.notLibrary")
+            case .missingManifest, .unsafeLibraryDirectory: return L10n.text("error.notLibrary")
             case .missingDatabase: return L10n.text("error.missingDatabase")
             case .libraryAlreadyExists: return L10n.text("error.nonemptyLibrary")
-            case .integrityCheckFailed: return L10n.text("error.integrity")
+            case .integrityCheckFailed, .inconsistentMigrationHistory, .libraryIdentityMismatch: return L10n.text("error.integrity")
             case .unsupportedManifestVersion, .unsupportedSchemaVersion: return L10n.text("error.newerLibrary")
             default: break
             }

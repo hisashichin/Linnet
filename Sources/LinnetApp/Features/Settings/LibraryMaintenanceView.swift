@@ -61,10 +61,14 @@ struct MaintenanceMessages: View {
     @EnvironmentObject private var model: AppModel
     let check: Bool
     var body: some View {
-        if model.maintenanceIsCheck == check, let error = model.maintenanceError { SettingsError(text: error) }
-        if model.maintenanceIsCheck == check, let message = model.maintenanceMessage {
-            Text(message).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).textSelection(.enabled)
+        // As near the card it is about as a group's own note.
+        Group {
+            if model.maintenanceIsCheck == check, let error = model.maintenanceError { SettingsError(text: error) }
+            if model.maintenanceIsCheck == check, let message = model.maintenanceMessage {
+                Text(message).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).textSelection(.enabled).padding(.horizontal, 2)
+            }
         }
+        .padding(.top, 8 - SettingsMetrics.groupGap)
     }
 }
 
@@ -82,7 +86,7 @@ struct LibraryBackupGroup: View {
     var body: some View {
         SettingsGroup(title: L("备份")) {
             SettingsRow(title: L("创建完整备份"), detail: L("不含原片和成片文件夹，需另行备份")) {
-                Button(L("创建备份…")) { Task { await model.chooseBackupDestination() } }.buttonStyle(SettingsButtonStyle()).disabled(model.isBusy)
+                Button(L("创建备份…")) { Task { await model.chooseBackupDestination() } }.buttonStyle(SettingsButtonStyle()).disabled(model.snapshot == nil || model.isBusy)
                     .accessibilityIdentifier("settings.library.backup")
             }
             if let backup = model.createdBackup {
@@ -118,7 +122,8 @@ struct LibraryBackupGroup: View {
                             if model.snapshot?.root.standardizedFileURL == restored.root.standardizedFileURL { opened() }
                         }
                     }
-                    .buttonStyle(SettingsButtonStyle()).disabled(model.isBusy)
+                    // A checklist being compared belongs to the library it is compared with.
+                    .buttonStyle(SettingsButtonStyle()).disabled(model.isBusy || model.isPlanningCSV)
                 }
             }
         }
@@ -133,7 +138,7 @@ struct LibraryFullCheckRows: View {
         SettingsRow(title: L("完整检查"), detail: model.verification.map(summary) ?? L("另逐张核对成片文件 · 照片较多时需数分钟"),
                     detailColor: model.verification?.isHealthy == false ? AtlasStyle.Palette.red : AtlasStyle.Palette.soft) {
             if model.verification?.isHealthy == true { SettingsStatus(text: L("通过")) }
-            Button(L("开始检查")) { model.runVerification() }.buttonStyle(SettingsButtonStyle()).disabled(model.isBusy)
+            Button(L("开始检查")) { model.runVerification() }.buttonStyle(SettingsButtonStyle()).disabled(model.snapshot == nil || model.isBusy)
                 .accessibilityIdentifier("settings.library.fullCheck")
         }
         if let report = model.verification, report.databaseMessages != ["ok"] || !report.issues.isEmpty {

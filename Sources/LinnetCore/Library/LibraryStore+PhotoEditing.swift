@@ -16,7 +16,15 @@ extension LibraryStore {
     }
 
     func isMarkedNonBird(_ photoID: UUID, database db: SQLiteConnection) throws -> Bool {
-        try !db.query("SELECT 1 FROM photo_non_birds WHERE photo_id=?", [.text(photoID.uuidString)]).isEmpty
+        try nonBirdMark(photoID, database: db) != nil
+    }
+    /// When it was marked as not a bird; nil where it is not.
+    func nonBirdMark(_ photoID: UUID, database db: SQLiteConnection) throws -> String? {
+        try db.query("SELECT marked_at FROM photo_non_birds WHERE photo_id=?", [.text(photoID.uuidString)]).first?.string("marked_at")
+    }
+    func setNonBirdMark(_ photoID: UUID, at time: String?, database db: SQLiteConnection) throws {
+        if let time { try db.execute("INSERT OR IGNORE INTO photo_non_birds (photo_id, marked_at) VALUES (?, ?)", [.text(photoID.uuidString), .text(time)]) }
+        else { try db.execute("DELETE FROM photo_non_birds WHERE photo_id=?", [.text(photoID.uuidString)]) }
     }
 
     /// All selected photos commit together. Neither JPEG bytes nor source observations are edited.
@@ -98,9 +106,10 @@ extension LibraryStore {
                     // A species given to it means it is a bird after all.
                     let identified = edit.taxa.contains { if case .identify = $0 { true } else { false } }
                     if identified || edit.nonBird == .set(false) {
-                        try db.execute("DELETE FROM photo_non_birds WHERE photo_id=?", [.text(photo.id.uuidString)])
+                        if !identified { try declineNonBirdMark(of: photo.id, database: db) }
+                        try setNonBirdMark(photo.id, at: nil, database: db)
                     } else if edit.nonBird == .set(true) {
-                        try db.execute("INSERT OR IGNORE INTO photo_non_birds (photo_id, marked_at) VALUES (?, ?)", [.text(photo.id.uuidString), .text(RecordTimestamp.encode(Date()))])
+                        try setNonBirdMark(photo.id, at: RecordTimestamp.encode(Date()), database: db)
                     }
                     fields.isPersonalRepresentative = edit.personalRepresentative.applying(to: fields.isPersonalRepresentative)
                     fields.title = edit.title.applying(to: fields.title)
@@ -126,11 +135,49 @@ extension LibraryStore {
     public func identifyPhotos(_ targets: [PhotoEditToken], as taxonID: UUID, status: AssociationStatus = .confirmed, keepingOthers: Bool) throws -> PhotoIdentification {
         let db = try connection()
         var before: [UUID: PhotoIdentification.Before] = [:]
-        for target in targets { before[target.photoID] = try .init(links: photoLinks(target.photoID, database: db), isNonBird: isMarkedNonBird(target.photoID, database: db)) }
+        for target in targets { before[target.photoID] = try .init(links: photoLinks(target.photoID, database: db), nonBirdAt: nonBirdMark(target.photoID, database: db)) }
         var edit = PhotoEdit(); edit.taxa = [.identify(taxonID, status)]; edit.replacesTaxa = !keepingOthers
         try editPhotos(targets, edit: edit)
         let tokens = try targets.map { try photoEditToken(ArchiveRepository.record(PhotoFields.self, id: $0.photoID, in: db), database: db) }
         return PhotoIdentification(tokens: tokens, before: before)
+    }
+
+    /// Names finished photos as the desk names originals: a species, or no bird, in place of what they have, or with `adding` beside
+    /// it. All of them, or none; one that is said to be this already is left out. Taken back with `undoIdentification`.
+    public func decideWorks(_ ids: [UUID], choice: OriginalChoice, adding: Bool = false) throws -> (done: PhotoIdentification, taxonID: UUID?) {
+        let taxonID: UUID?
+        switch choice {
+        case .notBird: taxonID = nil
+        case .taxon(let id):
+            let taxon = try ArchiveRepository.record(TaxonFields.self, id: id, in: connection())
+            guard taxon.fields.rank == .species, taxon.fields.status == .accepted else { throw OriginalDecisionError.ambiguousSpecies(taxon.fields.scientificName) }
+            taxonID = id
+        case .label(let label): taxonID = try birdTaxon(for: label)
+        }
+        let db = try connection()
+        var targets: [PhotoEditToken] = [], before: [UUID: PhotoIdentification.Before] = [:]
+        for id in ids where before[id] == nil {
+            let links = try photoLinks(id, database: db), marked = try nonBirdMark(id, database: db)
+            if let taxonID {
+                let has = links.contains { $0.fields.taxonID == taxonID && $0.fields.status == .confirmed }
+                if has, adding || links.count == 1 { continue }
+            } else if marked != nil, links.isEmpty { continue }
+            before[id] = .init(links: links, nonBirdAt: marked)
+            targets.append(try photoEditToken(ArchiveRepository.record(PhotoFields.self, id: id, in: db), database: db))
+        }
+        var edit = PhotoEdit(); edit.replacesTaxa = !adding
+        if let taxonID { edit.taxa = [.identify(taxonID, .confirmed)] } else { edit.nonBird = .set(true) }
+        func identification(_ part: ArraySlice<PhotoEditToken>) throws -> PhotoIdentification {
+            PhotoIdentification(tokens: try part.map { try photoEditToken(ArchiveRepository.record(PhotoFields.self, id: $0.photoID, in: db), database: db) }, before: before)
+        }
+        var written = 0
+        do {
+            while written < targets.count { let next = min(written + 500, targets.count); try editPhotos(Array(targets[written..<next]), edit: edit); written = next }
+        } catch {
+            if written > 0 { try? undoIdentification(identification(targets[..<written])) }
+            throw error
+        }
+        return (try identification(targets[...]), taxonID)
     }
 
     /// Puts the species, the covers and the "not a bird" marks back as they were; all of it, or none when a photo changed since.
@@ -152,7 +199,8 @@ extension LibraryStore {
                         let back = try revivePhotoLink(fields, keys: ["photo_id", "taxon_id"], database: db)
                         try keepInheritance(link: link.id, was: link.metadata.revision, now: back.metadata.revision, database: db)
                     }
-                    if before.isNonBird { try db.execute("INSERT OR IGNORE INTO photo_non_birds (photo_id, marked_at) VALUES (?, ?)", [.text(photo.id.uuidString), .text(RecordTimestamp.encode(Date()))]) }
+                    // With the time it had: one the work took from its original goes on following it.
+                    try setNonBirdMark(photo.id, at: before.nonBirdAt, database: db)
                     var fields = photo.fields
                     fields.identificationStatus = try photoIdentificationStatus(photoID: photo.id, database: db)
                     _ = try updateImportedFields(fields, id: photo.id, revision: photo.metadata.revision, database: db)

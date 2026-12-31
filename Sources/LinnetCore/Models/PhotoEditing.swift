@@ -46,11 +46,12 @@ public struct PhotoEditToken: Equatable, Sendable {
 
 /// Photos given a species in one go, with what each was before, so it can be taken back whole.
 public struct PhotoIdentification: Sendable {
-    struct Before: Sendable { let links: [PhotoTaxon]; let isNonBird: Bool }
+    struct Before: Sendable { let links: [PhotoTaxon]; let nonBirdAt: String? }
     /// As the photos stood right after: a later change to any of them refuses the undo.
     let tokens: [PhotoEditToken]
     let before: [UUID: Before]
     public var count: Int { tokens.count }
+    public var photoIDs: [UUID] { tokens.map(\.photoID) }
 }
 
 public struct IdentifiedPhotoTaxon: Identifiable, Equatable, Sendable {

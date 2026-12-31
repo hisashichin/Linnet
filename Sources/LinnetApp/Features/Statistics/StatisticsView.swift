@@ -39,7 +39,7 @@ private struct StatisticsPage: View {
     private var year: String? { model.statisticsYear.map(String.init) }
     /// What the charts are drawn in: a year's own colour, the App's blue for all of them. Buttons and words keep theirs, whose colours mean something.
     private var tint: Color { model.statisticsYear.map { ReviewPalette.of(year: $0).chart } ?? AtlasStyle.Palette.blue }
-    private var cards: [LifeDexCardRecord] { browser.cards }
+    private var cards: [LifeDexCardRecord] { browser.counted }
     private func firstYear(_ card: LifeDexCardRecord) -> String? { card.firstDate.map { String($0.prefix(4)) } }
     /// Seen in the year: on an outing that year, or first seen that year.
     private func seen(_ card: LifeDexCardRecord, in year: String) -> Bool {
@@ -68,6 +68,10 @@ private struct StatisticsPage: View {
         Group {
             if browser.loading && cards.isEmpty {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if cards.isEmpty, let error = browser.error {
+                BrowseEmptyState(title: L("图鉴暂时无法载入"), symbol: "exclamationmark.triangle", message: error) {
+                    Button(L("重试")) { Task { await reload() } }.atlasOperationAction()
+                }
             } else if cards.isEmpty, model.isEnrichingAfterImport {
                 NamesArrivingView()
             } else if cards.isEmpty {
@@ -119,17 +123,7 @@ private struct StatisticsPage: View {
         .onChange(of: model.statisticsYear) { _, _ in allRegions = false; allFamilies = false; openCountries = [] }
     }
 
-    /// What the window leaves for the chart and for each list's rows once the fixed parts (padding, pills, numbers,
-    /// titles, spacing) are taken: the chart about 40 % (200–360), the lists the rest, at least four rows. The growth
-    /// curve has the line that chooses its stretch under it, so the two together take a little more.
-    private var layout: (chart: CGFloat, rows: Int) {
-        let fixed: CGFloat = 48 + (26 + 24) + (30 + 24) + (16 * 2 + 22 + 9) + (year == nil ? 20 : 12 + 16) + 24 + (22 + 12 + 12)
-        let rest = max(0, pageHeight - fixed)
-        let chart = year == nil ? min(400, max(230, (rest * 0.46).rounded(.down))) : min(360, max(200, (rest * 0.4).rounded(.down)))
-        let rows = max(4, Int((rest - chart) / StatisticsBarRow.height))
-        // What is too little for another row goes to the chart, so the page ends as far from its foot as the others.
-        return (chart + max(0, rest - chart - CGFloat(rows) * StatisticsBarRow.height).rounded(.down), rows)
-    }
+    private var layout: (chart: CGFloat, rows: Int) { StatisticsLayout.fit(page: pageHeight, allYears: year == nil) }
 
     // MARK: Top
 
@@ -194,7 +188,7 @@ private struct StatisticsPage: View {
             if let year { metric(cards.filter { firstYear($0) == year }.count, L("种新增")).accessibilityIdentifier("statistics.new") }
             metric(outings.outings, L("次出行", as: outings.outings == 1 ? "one" : nil))
             metric(outings.complete, L("份完整清单", as: outings.complete == 1 ? "one" : nil))
-            metric(scoped.filter(browser.hasPicture).count, L("种有照片"))
+            metric(scoped.filter(browser.hasPicture).count, L("种已拍摄"))
                 .help(browser.worksCount(scoped) < scoped.filter(browser.hasPicture).count ? L("其中 \(browser.worksCount(scoped)) 种有成片，其余仅有原片") : "")
         }
     }
@@ -330,11 +324,11 @@ private struct StatisticsPage: View {
                 Text(title).font(AtlasStyle.Scale.section)
                 Spacer(minLength: 8)
                 if total > folded.count || expanded.wrappedValue {
-                    Button(expanded.wrappedValue ? L("收起") : L("全部 \(total) 项")) {
+                    Button(expanded.wrappedValue ? L("收起", as: "less") : L("全部 \(total) 项")) {
                         if !expanded.wrappedValue { onExpand() }
                         // In the same height, the same rows first: faded into each other they dimmed for a moment.
                         expanded.wrappedValue.toggle()
-                    }.buttonStyle(AtlasTintedButtonStyle(symbol: expanded.wrappedValue ? "chevron.up" : "chevron.down"))
+                    }.buttonStyle(AtlasTintedButtonStyle(symbol: expanded.wrappedValue ? "chevron.up" : "chevron.down")).accessibilityIdentifier(identifier + ".toggle")
                 }
             }
             // As tall with the button as without, so the two cards begin on one line.
@@ -363,12 +357,10 @@ private struct StatisticsPage: View {
     private func open(region: String) { openAtlas { $0.region = region } }
     private func open(family: String) { openAtlas { $0.family = family } }
     private func openAtlas(_ filter: (inout LifeDexBrowsingState) -> Void) {
-        browser.update(resetPage: true) { value in
-            value.region = nil; value.order = nil; value.family = nil; value.search = ""; value.path = []
-            value.year = year
-            filter(&value)
+        model.navigate(to: .species) {
+            browser.showAll()
+            browser.update(resetPage: true) { $0.year = year; filter(&$0) }
         }
-        model.selection = .species
     }
     private func reload() async {
         guard let snapshot = model.snapshot else { return }
@@ -505,6 +497,23 @@ private struct StatisticsRow: Identifiable {
 /// the arrow's room so the names line up.
 enum StatisticsDisclosure { case none, empty, closed, open }
 
+/// What the window leaves for the chart and for each list's rows once the fixed parts (padding, pills, numbers, titles, spacing) are taken: the
+/// chart about 40 % (200–360), the lists the rest, at least four rows. The growth curve has the line that chooses its stretch under it, so the
+/// two together take a little more (230–400). In a window too low for that and four rows the chart gives way, so that the page is still one
+/// screen: in the smallest its last row had been cut by the window's foot.
+enum StatisticsLayout {
+    static let row: CGFloat = 34, fewest = 4, lowest: CGFloat = 170
+    static func fixed(allYears: Bool) -> CGFloat { 48 + (26 + 24) + (30 + 24) + (16 * 2 + 22 + 9) + (allYears ? 20 : 12 + 16) + 24 + (22 + 12 + 12) }
+    static func fit(page: CGFloat, allYears: Bool) -> (chart: CGFloat, rows: Int) {
+        let rest = max(0, page - fixed(allYears: allYears))
+        let wanted = allYears ? min(400, max(230, (rest * 0.46).rounded(.down))) : min(360, max(200, (rest * 0.4).rounded(.down)))
+        let chart = max(lowest, min(wanted, (rest - CGFloat(fewest) * row).rounded(.down)))
+        let rows = max(fewest, Int((rest - chart) / row))
+        // What is too little for another row goes to the chart, so the page ends as far from its foot as the others.
+        return (chart + max(0, rest - chart - CGFloat(rows) * row).rounded(.down), rows)
+    }
+}
+
 /// A place or family with a bar for its species, shaded like the outings map (deeper blue for more species); the most
 /// species fill the line. Under the pointer the row lights up, its number turns blue and takes an arrow.
 private extension EnvironmentValues { @Entry var statisticsTint: Color = AtlasStyle.Palette.blue }
@@ -516,7 +525,7 @@ private struct StatisticsBarRow: View {
     /// English families have long names ("Ducks, Geese, and Waterfowl"), and "57 species" is wider than "57 种".
     private static var titleWidth: CGFloat { InterfaceLanguage.current == .english ? 186 : 118 }
     private static var countWidth: CGFloat { InterfaceLanguage.current == .english ? 80 : 58 }
-    static let height: CGFloat = 34  // AtlasScrollingList counts its rows with the same height
+    static let height = StatisticsLayout.row  // AtlasScrollingList counts its rows with the same height
     @State private var hovered = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.statisticsTint) private var tint
@@ -533,7 +542,7 @@ private struct StatisticsBarRow: View {
                         .frame(width: 22, height: 22).atlasHover(radius: AtlasStyle.Radius.thumbnail).frame(height: Self.height).contentShape(.rect)
                 }
                 .buttonStyle(.plain).opacity(disclosure == .empty ? 0 : 1).disabled(disclosure == .empty)
-                .accessibilityLabel(disclosure == .open ? L("收起\(row.title)的省份") : L("展开\(row.title)的省份"))
+                .accessibilityLabel(disclosure == .open ? L("收起\(row.title)的省份") : L("展开\(row.title)的省份")).accessibilityIdentifier("statistics.disclosure." + row.id)
             }
             Button(action: row.open) {
                 HStack(spacing: 12) {
@@ -558,7 +567,7 @@ private struct StatisticsBarRow: View {
             .buttonStyle(.plain)
             .atlasHover(radius: AtlasStyle.Radius.thumbnail)
             .onHover { hovered = $0 }
-            .accessibilityLabel(row.title + L("，\(row.count) 种")).accessibilityHint(L("前往图鉴"))
+            .accessibilityLabel(row.title + L("，\(row.count) 种")).accessibilityHint(L("前往图鉴")).accessibilityIdentifier("statistics.row." + row.id)
         }
         .animation(AtlasStyle.Motion.curve(AtlasStyle.Motion.highlight, reduceMotion: reduceMotion), value: hovered)
     }

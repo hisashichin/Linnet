@@ -50,18 +50,18 @@ public enum CameraIdentity {
     }
     /// A name and file-name code for a camera first seen in a photo's EXIF: the brand's first word ("NIKON CORPORATION" →
     /// Nikon) before the model with the brand taken off ("NIKON Z f" → "Nikon Z f", code ZF); Apple's models stand alone
-    /// ("iPhone 18 Pro", code IPHONE18PRO). A code already taken gets a number. Nil without a model.
+    /// ("iPhone 18 Pro", code IPHONE18PRO), as does one that has the brand within its own name ("OM-1", code OM1). A code
+    /// already taken gets a number. Nil without a model.
     public static func suggestion(make: String, model: String, takenCodes: Set<String>) -> (displayName: String, code: String)? {
         let rawModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
         let brandWord = make.trimmingCharacters(in: .whitespacesAndNewlines).split(whereSeparator: \.isWhitespace).first.map(String.init) ?? ""
-        var stripped = rawModel
-        if !brandWord.isEmpty, stripped.lowercased().hasPrefix(brandWord.lowercased()) {
-            stripped = String(stripped.dropFirst(brandWord.count)).trimmingCharacters(in: .whitespacesAndNewlines)
-        }
+        let after = !brandWord.isEmpty && rawModel.lowercased().hasPrefix(brandWord.lowercased()) ? rawModel.dropFirst(brandWord.count) : nil
+        let isWithin = after?.first.map { !$0.isWhitespace } ?? false
+        let stripped = isWithin ? rawModel : after.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) } ?? rawModel
         let base = normalize(stripped).uppercased()
         guard !base.isEmpty else { return nil }
         let brand = brandWord.prefix(1).uppercased() + brandWord.dropFirst().lowercased()
-        let display = brand.isEmpty || normalize(brandWord) == "apple" ? stripped : brand + " " + stripped
+        let display = brand.isEmpty || isWithin || normalize(brandWord) == "apple" ? stripped : brand + " " + stripped
         let taken = Set(takenCodes.map { $0.uppercased() })
         var code = String(base.prefix(12)), suffix = 2
         while taken.contains(code) {

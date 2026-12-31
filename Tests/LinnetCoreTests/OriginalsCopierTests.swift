@@ -180,6 +180,48 @@ final class OriginalsCopierTests: XCTestCase {
         XCTAssertEqual(read(day.appendingPathComponent("DSC_0001.xmp")), "five stars")
     }
 
+    /// Folders of the person's own count like the app's: what lies in them, under any name, is not added a second time.
+    func testAPhotoInAnyFolderOfTheOriginalsIsThereAlready() throws {
+        let temp = try TemporaryDirectory(); defer { temp.remove() }
+        let manager = FileManager.default, card = temp.url.appendingPathComponent("card"), root = temp.url.appendingPathComponent("RAW")
+        func shoot(_ name: String, _ kinds: [String], minute: Int) throws { for kind in kinds { try picture(card.appendingPathComponent(name + "." + kind), make: "NIKON", software: "Zf " + name + kind, date: String(format: "2026:12:07 08:%02d:00", minute)) } }
+        func keep(_ name: String, as path: String) throws {
+            let target = root.appendingPathComponent(path); try manager.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try manager.copyItem(at: card.appendingPathComponent(name), to: target)
+        }
+        for (minute, name) in ["DSC_0001", "DSC_0002", "DSC_0003", "DSC_0004", "DSC_0005", "DSC_0006"].enumerated() { try shoot(name, ["NEF", "JPG"], minute: minute) }
+        try text("four stars", card.appendingPathComponent("DSC_0002.xmp"))
+        try keep("DSC_0001.NEF", as: "20261207 公园/DSC_0001.NEF"); try keep("DSC_0001.JPG", as: "20261207 公园/DSC_0001.JPG")
+        try keep("DSC_0002.NEF", as: "2026/鹭/heron.NEF")
+        try keep("DSC_0003.NEF", as: "DSC_0003.NEF")
+        // Not among the originals as the app reads them.
+        try keep("DSC_0004.NEF", as: ".old/DSC_0004.NEF"); try keep("DSC_0004.NEF", as: "照片图库.photoslibrary/originals/DSC_0004.NEF")
+        // As large and of the same name, and another photo.
+        var other = try Data(contentsOf: card.appendingPathComponent("DSC_0005.NEF")); other[other.count - 1] ^= 1
+        try manager.createDirectory(at: root.appendingPathComponent("20251207 公园"), withIntermediateDirectories: true); try other.write(to: root.appendingPathComponent("20251207 公园/DSC_0005.NEF"))
+
+        let sorted = DroppedPhotos.sort([card]), files = sorted.originals + sorted.cameraPictures, before = try manager.subpathsOfDirectory(atPath: root.path)
+        let plan = OriginalsCopier.plan(files, into: root)
+        XCTAssertEqual(Set(plan.items.map { $0.folder + "/" + $0.name }), Set(["DSC_0004", "DSC_0005", "DSC_0006"].flatMap { ["2026-12-07/\($0).NEF", "2026-12-07/\($0).JPG"] }))
+        XCTAssertEqual(Set(plan.present.map { $0.folder + "/" + $0.name }), ["20261207 公园/DSC_0001.NEF", "20261207 公园/DSC_0001.JPG", "2026/鹭/heron.NEF", "/DSC_0003.NEF"])
+        XCTAssertEqual(plan.withoutRaw.map(\.lastPathComponent).sorted(), ["DSC_0002.JPG", "DSC_0003.JPG"], "nothing is put beside a RAW the person placed, and it is said")
+        XCTAssertEqual(plan.sidecars.map { $0.folder + "/" + $0.name }, ["2026/鹭/heron.xmp"], "but its stars are")
+        // Planned again (a clock put right), what was compared is not read again.
+        for name in ["DSC_0001.NEF", "DSC_0002.NEF"] { try manager.setAttributes([.posixPermissions: 0], ofItemAtPath: card.appendingPathComponent(name).path) }
+        XCTAssertEqual(OriginalsCopier.plan(files, into: root, known: plan.facts, found: plan.found), plan)
+        for name in ["DSC_0001.NEF", "DSC_0002.NEF"] { try manager.setAttributes([.posixPermissions: 0o644], ofItemAtPath: card.appendingPathComponent(name).path) }
+
+        let result = OriginalsCopier.copy(plan, into: root)
+        XCTAssertEqual(result.copied, 6); XCTAssertEqual(result.failed, []); XCTAssertEqual(read(root.appendingPathComponent("2026/鹭/heron.xmp")), "four stars")
+        XCTAssertEqual(Set(try manager.subpathsOfDirectory(atPath: root.path)).subtracting(before).filter { !$0.hasPrefix("2026-12-07") }, ["2026/鹭/heron.xmp"])
+        XCTAssertTrue(OriginalsCopier.plan(files, into: root).isEmpty, "added again: all there")
+        // Taken from its own place in the folder, a photo is there already, and stays.
+        let inside = [root.appendingPathComponent("20261207 公园/DSC_0001.NEF")], own = OriginalsCopier.plan(inside, into: root)
+        XCTAssertTrue(own.isEmpty); XCTAssertEqual(own.alreadyIn, 1)
+        XCTAssertEqual(OriginalsCopier.copy(own, into: root, moving: SourcePlaces(destination: root), trash: { _ in XCTFail("thrown away") }).presentGone, [])
+        XCTAssertTrue(manager.fileExists(atPath: inside[0].path))
+    }
+
     func testANumberedGroupGetsItsMissingPartsUnderItsNumber() throws {
         let temp = try TemporaryDirectory(); defer { temp.remove() }
         let card = temp.url.appendingPathComponent("card"), root = temp.url.appendingPathComponent("RAW"), day = root.appendingPathComponent("2026-12-07")
@@ -207,6 +249,16 @@ final class OriginalsCopierTests: XCTestCase {
         try FileManager.default.createDirectory(at: backup.deletingLastPathComponent(), withIntermediateDirectories: true); try FileManager.default.copyItem(at: card, to: backup)
         let plan = OriginalsCopier.plan([card, other, backup], into: temp.url.appendingPathComponent("RAW"))
         XCTAssertEqual(plan.items.map(\.name), ["DSC_0001.NEF", "DSC_0001 2.NEF"]); XCTAssertEqual(plan.alreadyIn, 1)
+    }
+
+    /// Given up while the files are read, it ends there: a full card would go on being read for minutes.
+    func testReadingACardCanBeGivenUp() throws {
+        let temp = try TemporaryDirectory(); defer { temp.remove() }
+        let card = temp.url.appendingPathComponent("card"), root = temp.url.appendingPathComponent("RAW"), file = card.appendingPathComponent("DSC_0001.NEF")
+        try picture(file, make: "NIKON", software: "Zf"); _ = OriginalsCopier.copy(OriginalsCopier.plan([file], into: root), into: root)
+        XCTAssertEqual(DroppedPhotos.sort([card]).raws.count, 1); XCTAssertEqual(DroppedPhotos.sort([card], isCancelled: { true }).raws, [])
+        XCTAssertEqual(OriginalsCopier.plan([file], into: root).alreadyIn, 1); let left = OriginalsCopier.plan([file], into: root, isCancelled: { true })
+        XCTAssertEqual(left.alreadyIn, 0); XCTAssertTrue(left.isEmpty)
     }
 
     /// A photo protected in the camera is a locked file on the Mac: it is copied all the same, and its copy is locked too.

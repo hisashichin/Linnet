@@ -35,7 +35,7 @@ final class OutingWorkTests: XCTestCase {
         let found = UnplacedPhotos([sorted], works: WorksSorter(outings: []).sort(works, originals: []).unplaced, outings: [], today: "2026-12-24")
         XCTAssertEqual(found.groups.map { $0.works.map(\.stem) + $0.originals.map(\.stem) }, [["w2"], ["w1", "o1"], ["w4"]]); XCTAssertEqual(found.groups.map(\.makesOuting), [true, true, false])
         XCTAssertEqual(found.groups[1].start, "06:50"); XCTAssertEqual(found.groups[1].end, "07:00"); XCTAssertEqual(found.groups[1].latitude, 35.7)
-        XCTAssertEqual(found.count, 4); XCTAssertEqual(found.originalCount, 1); XCTAssertEqual(found.count(near: "2026-12-22"), 1, "only originals are missed on an outing's page")
+        XCTAssertEqual(found.count, 4); XCTAssertEqual(found.waitingCount, 4, "none of them has a name yet"); XCTAssertEqual(found.count(near: "2026-12-22"), 1, "only originals are missed on an outing's page")
     }
 
     /// Without originals the species named on finished photos count as photographed; what nobody named waits.
@@ -49,12 +49,35 @@ final class OutingWorkTests: XCTestCase {
         var review = OutingReview.build(species: [listed("egret", egret), listed("robin"), listed("heron")], photos: [], readings: [:], labels: labels, works: works)
         XCTAssertEqual(review.rows(.both).map(\.species?.id), ["robin", "egret"], "most photos first"); XCTAssertEqual(review.rows(.both)[0].loneWorkIDs, [works[1].photoID, works[2].photoID]); XCTAssertTrue(review.rows(.both)[0].hasOnlyWorks)
         XCTAssertEqual(review.rows(.listOnly).map(\.species?.id), ["heron"]); XCTAssertEqual(Set(review.missingFromChecklist.compactMap { $0.decidedTaxon?.scientificName }), ["Avis kingfisher", "Avis unknown"])
-        XCTAssertEqual(review.workCount, 6); XCTAssertEqual(review.unnamedWorkIDs, [works[4].photoID]); XCTAssertEqual(review.decidedCount, 5, "one that shows no bird is settled too")
+        XCTAssertEqual(review.workCount, 6); XCTAssertEqual(review.unnamedWorkIDs, [works[4].photoID]); XCTAssertEqual(review.decidedCount, 5, "one that shows no bird is settled too"); XCTAssertEqual(review.notBirdCount, 1)
         // One original left: its work goes with it, and the others stand by themselves behind it.
         review = OutingReview.build(species: [listed("egret", egret), listed("robin"), listed("heron")], photos: [shot("1", "2026-12-20T08:00:00")], readings: [:], labels: labels, works: works, decisions: [
             OriginalIdentity(shot("1", "2026-12-20T08:00:00"))!: [OriginalDecision(taxonID: egret, taxon: TaxonFields(scientificName: "Avis egret"), ebirdCode: "egret", batchID: UUID(), decidedAt: "")]])
         XCTAssertEqual(review.rows(.both).map(\.species?.id), ["egret", "robin"]); XCTAssertEqual(review.rows(.both)[0].workIDs, [works[0].photoID]); XCTAssertEqual(review.rows(.both)[0].loneWorkIDs, [])
         XCTAssertEqual(review.workCount, 6); XCTAssertEqual(review.loneWorks.count, 5); XCTAssertEqual(review.decidedCount, 5)
+    }
+
+    /// One nobody named is looked at like an original, in the same cards: with what the model saw of it, in bursts of its own.
+    func testAFinishedPhotoWithoutANameIsJudgedLikeAnOriginal() {
+        let labels = ["egret", "robin", "kingfisher"].enumerated().map { BirdSpeciesLabel(index: $0.offset, ebirdCode: $0.element, scientificName: "Avis " + $0.element, englishName: $0.element, category: "species") }
+        func listed(_ code: String) -> OutingSpecies { OutingSpecies(id: code, taxonID: nil, taxon: nil, originalName: code, scientificName: "Avis " + code, ebirdCode: code, count: 1, hasUncounted: false) }
+        func reading(_ index: Int, _ value: Float) -> BirdPhotoReading {
+            BirdPhotoReading(imageSize: CGSize(width: 100, height: 100), areas: [BirdAreaReading(region: CGRect(x: 0, y: 0, width: 50, height: 50),
+                evidence: BirdSubjectEvidence(birdConfidence: 0.9, otherAnimal: nil, otherConfidence: 0), scores: [BirdScore(index: index, value: value)])])
+        }
+        let named = work("w0", "2026-12-20T08:00:00", species: [.init(taxonID: UUID(), taxon: TaxonFields(scientificName: "Avis robin"), ebirdCode: "robin")])
+        let works = [named, work("w1", "2026-12-20T08:00:01"), work("w2", "2026-12-20T08:00:02"), work("w3", "2026-12-20T09:00:00"), work("w4", "2026-12-20T10:00:00"), work("o1", "2026-12-20T08:00:02")]
+        let photos = Dictionary(uniqueKeysWithValues: works.map { ($0.photoID, OriginalPhoto(work: $0, file: URL(fileURLWithPath: "/works/\($0.stem).jpg"))) }), shots = [shot("o1", "2026-12-20T08:00:02")]
+        func id(_ index: Int) -> String { photos[works[index].photoID]!.id }
+        XCTAssertEqual(photos[works[1].photoID]?.stem, "w1"); XCTAssertEqual(photos[works[1].photoID]?.workID, works[1].photoID)
+        let review = OutingReview.build(species: [listed("egret"), listed("robin")], photos: shots, readings: [shots[0].id: reading(0, 0.9), id(1): reading(1, 0.9), id(2): reading(1, 0.8), id(3): reading(2, 0.95)], labels: labels, works: works, workPhotos: photos)
+        let robin = review.rows.first { $0.id == "list:robin" }, egret = review.rows.first { $0.id == "list:egret" }
+        XCTAssertEqual(robin?.groups.map { $0.photos.map(\.stem) }, [["w1", "w2"]], "a burst of finished photos, and none of them with the original of that second"); XCTAssertEqual(robin?.openGroups.count, 1)
+        XCTAssertEqual(robin?.pictureCount, 3); XCTAssertEqual(robin?.namedCount, 1); XCTAssertEqual(robin?.hasOnlyWorks, false); XCTAssertEqual(robin?.originalGroups, [])
+        XCTAssertEqual(egret?.groups.map { $0.photos.map(\.stem) }, [["o1"]]); XCTAssertEqual(egret?.workIDs, [works[5].photoID], "one with its original here follows that")
+        XCTAssertEqual(review.rows(.photoOnly).map(\.id), ["photo:kingfisher"]); XCTAssertEqual(review.undecided.map { $0.photos.map(\.stem) }, [["w4"]], "not looked at yet"); XCTAssertEqual(review.pending, 0)
+        XCTAssertEqual(review.rows.map(\.id), ["list:egret", "list:robin", "photo:kingfisher"], "what originals show first, whatever the finished photos number")
+        XCTAssertEqual(OutingPlacer.bursts([shots[0], photos[works[2].photoID]!]).count, 2)
     }
 
     /// What the photos show and eBird lacks: a bird named on an original or a finished photo and on no list of that day at
@@ -79,6 +102,10 @@ final class OutingWorkTests: XCTestCase {
         let found = find()
         XCTAssertEqual(found.incomplete.map(\.outing.id), [morning.id]); XCTAssertEqual(found.incomplete.first?.missing.map(\.taxonID), [ids[2], ids[3]], "the tufted duck is on the other list of the pond")
         XCTAssertEqual(found.incomplete.first?.unnamed, 1); XCTAssertEqual(found.unlisted.map(\.outing.id), [old.id]); XCTAssertEqual(found.unlisted.first?.unnamed, 1); XCTAssertEqual(found.count, 2)
+        // Only the days with something to find are read photo by photo.
+        func days(_ decided: [String: Set<UUID>], works: [OutingKey: [OutingWork]] = [:]) -> Set<String> { EBirdGaps.days(outings: [old, other, noon, morning], originals: shots.map { ($0, morning.id) } + [(past, old.id)], works: works, decided: decided) }
+        XCTAssertEqual(days(["2026-12-02": [ids[0], ids[1]]]), ["2024-03-14"], "all on a list of the day; the one made from photos always"); XCTAssertEqual(days(["2026-12-02": [ids[0], ids[2]]]), ["2024-03-14", "2026-12-02"])
+        XCTAssertEqual(days([:], works: [morning.id: [finished]]), ["2024-03-14", "2026-12-02"], "a finished photo's bird is on none")
         // Entered on eBird and imported again, under a name of eBird's own: settled.
         let entered = made("pond", "2026-12-02", list: "S1", [listed(0), listed(2), OutingSpecies(id: "kite", taxonID: nil, taxon: nil, originalName: "Black Kite", scientificName: "Milvus lineatus", ebirdCode: "blakit1", count: 1, hasUncounted: false)])
         XCTAssertEqual(find(outings: [noon, entered]).count, 0)

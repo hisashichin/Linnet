@@ -19,7 +19,7 @@ enum LifeMilestones {
         /// "yyyy-MM-dd"; nil when the species has no dated evidence.
         var date: String? { card.firstDate.map { String($0.prefix(10)) } }
     }
-    /// Each milestone reached, with the species numbered at it for this member.
+    /// Each milestone reached, with the species numbered at it for this member. A species that does not count yet has no number and brings none nearer.
     static func reached(in cards: [LifeDexCardRecord], personID: UUID?) -> [Reached] {
         guard let personID else { return [] }
         let numbered = Dictionary(cards.compactMap { card in card.number(personID: personID).map { ($0, card) } }, uniquingKeysWith: { first, _ in first })

@@ -294,7 +294,7 @@ extension LibraryStore {
                             try update(record.id, "original_exif_datetime=?,capture_local=?,utc_offset_minutes=?,subsecond=?",
                                        [.optional(source.metadata.originalDateTime), .text(capture), .optional(source.metadata.utcOffsetMinutes), .optional(source.metadata.subsecond)])
                             try inheritOriginalDecision(photoID: record.id, database: db)
-                        }
+                        } else if record.state == "missing" { try inheritOriginalDecision(photoID: record.id, database: db) }
                     } }
                     // Only touched (same content): nothing to read again.
                     if same { if record.state == "missing" { scan.relinked += 1 } } else { removeThumbnail(record.id); makeThumbnail(photoID: record.id, url: source.url); scan.updatedIDs.append(record.id) }
@@ -302,7 +302,9 @@ extension LibraryStore {
             } else if file.problem != nil, record.stamp != stamp {
                 scan.skipped.append(file.path)
             } else if record.state == "missing" {
-                try update(record.id, "file_state='ready'", []); scan.relinked += 1
+                // What was decided on its original while its file was away.
+                try db.transaction { try update(record.id, "file_state='ready'", []); try inheritOriginalDecision(photoID: record.id, database: db) }
+                scan.relinked += 1
             }
         }
         // Files the library does not know at their place.
@@ -319,6 +321,7 @@ extension LibraryStore {
                 if let place, owner == personID, try gone.contains(place) || row.string("file_state") == "missing" {
                     // Moved or renamed in the folder.
                     try update(id, "folder_path=?,folder_modified_ms=?,original_filename=?,file_state='ready'", [.text(file.path), .integer(file.modifiedMs), .text((file.path as NSString).lastPathComponent)])
+                    if try row.string("file_state") == "missing" { try db.transaction { try inheritOriginalDecision(photoID: id, database: db) } }
                     // Its old place is settled only if it was the one known there: another's may have the same name, and go now.
                     if known[place]?.id == id { gone.remove(place) }
                     scan.relinked += 1
@@ -398,6 +401,8 @@ public struct LeftoverLibraryCopy: Sendable, Equatable, Identifiable {
 public struct WorksFolderCopy: Sendable, Equatable {
     /// Where the copies went, relative to the works folder.
     public var copied: [String] = []
+    /// Of those, the photos that name no shooting time.
+    public var undated: [String] = []
     /// Files whose content is already a work (in the folder or the library): not copied again.
     public var alreadyIn = 0
     /// Files left out: not a JPEG, or not readable.
@@ -482,17 +487,18 @@ extension LibraryStore {
     /// Where photos dropped on the app would go in the works folder: one folder per day they were taken (yyyy-MM-dd; a
     /// photo with no shooting time goes under today), and how many new photos each gets. Content already in the library is
     /// counted apart and not copied.
-    public func planWorksFolderCopy(_ sources: [URL], today: Date = Date()) throws -> WorksFolderCopyPlan {
+    public func planWorksFolderCopy(_ sources: [URL], today: Date = Date(), isCancelled: @Sendable () -> Bool = { false }) throws -> WorksFolderCopyPlan {
         let db = try connection()
         var plan = WorksFolderCopyPlan(), seen = Set<String>()
         for file in Self.droppedFiles(sources) {
+            if isCancelled() { break }
             guard WorksFolderScanner.extensions.contains(file.pathExtension.lowercased()), let digest = try? JPEGInspector.digest(file) else {
                 plan.skipped.append(file.lastPathComponent); continue
             }
             let known = try !db.query("SELECT 1 FROM photos WHERE sha256=? AND deleted_at IS NULL", [.text(digest.hash)]).isEmpty
             if !seen.insert(digest.hash).inserted || known { plan.present.append(.init(url: file, sha256: digest.hash, folder: "")); continue }
-            let day = JPEGInspector.captureDay(file) ?? Self.day(today)
-            plan.files.append(.init(url: file, sha256: digest.hash, folder: day))
+            let day = JPEGInspector.captureDay(file)
+            plan.files.append(.init(url: file, sha256: digest.hash, folder: day ?? Self.day(today), undated: day == nil))
         }
         return plan
     }
@@ -535,6 +541,7 @@ extension LibraryStore {
                 result.failures.append(.init(source: file.url, name: file.url.lastPathComponent, reason: .unreadable)); continue
             }
             result.copied.append(file.folder + "/" + name); kept[file.sha256] = destination
+            if file.undated { result.undated.append(file.folder + "/" + name) }
             if !gone, way?.canMove == true, SourceRemoval.discard(file.url, keptAs: destination, trash: trash) { gone = true; result.usedTrash = true }
             if gone { result.sourcesGone.append(file.url) }
         }
@@ -570,7 +577,13 @@ extension LibraryStore {
 
 /// What copying dropped photos into a works folder would do: the new photos and the day folder each goes to.
 public struct WorksFolderCopyPlan: Sendable, Equatable {
-    public struct File: Sendable, Equatable { public let url: URL; public let sha256: String; public let folder: String }
+    public struct File: Sendable, Equatable {
+        public let url: URL
+        public let sha256: String
+        public let folder: String
+        /// The photo names no shooting time, so its folder is not the day it was taken.
+        public var undated = false
+    }
     public var files: [File] = []
     /// Photos whose content the library has already, or that are twice among these.
     public var present: [File] = []
@@ -591,9 +604,23 @@ public struct WorksArrival: Sendable, Equatable, Identifiable {
     public let personID: UUID
     /// The local day they came in, yyyy-MM-dd.
     public let day: String
-    /// When the last of them came in (stored timestamp).
-    public let latest: String
-    public let photoIDs: [UUID]
+    public struct Work: Sendable, Equatable {
+        public let id: UUID
+        /// In the works folder, its accents composed.
+        public let path: String
+        /// When it came in (stored timestamp).
+        public let created: String
+    }
+    /// The last to come in first.
+    public let works: [Work]
+    public var latest: String { works.first?.created ?? "" }
+    public var photoIDs: [UUID] { works.map(\.id) }
+
+    /// Without those at these paths, which are told of elsewhere; nil when none is left.
+    public func without(_ paths: Set<String>) -> WorksArrival? {
+        let left = paths.isEmpty ? works : works.filter { !paths.contains($0.path) }
+        return left.isEmpty ? nil : WorksArrival(personID: personID, day: day, works: left)
+    }
 }
 
 /// What 整理 shows about one person's works folder.
@@ -611,24 +638,24 @@ extension LibraryStore {
         guard !personIDs.isEmpty else { return [] }
         let marks = personIDs.map { _ in "?" }.joined(separator: ",")
         let rows = try connection().query("""
-            SELECT p.id,p.photographer_person_id,p.created_at FROM photos p
+            SELECT p.id,p.photographer_person_id,p.created_at,p.folder_path FROM photos p
             WHERE p.folder_path IS NOT NULL AND p.deleted_at IS NULL AND p.photographer_person_id IN (\(marks))
               AND NOT EXISTS (SELECT 1 FROM photo_import_items i WHERE i.photo_id=p.id)
             ORDER BY p.created_at DESC,p.id
             """, personIDs.map { .text($0.uuidString) })
         var calendar = Calendar(identifier: .gregorian); calendar.timeZone = timeZone
         let parser = ISO8601DateFormatter(); parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        var order: [String] = [], groups: [String: (person: UUID, day: String, latest: String, ids: [UUID])] = [:]
+        var order: [String] = [], groups: [String: (person: UUID, day: String, works: [WorksArrival.Work])] = [:]
         for row in rows {
             let created = try row.string("created_at"), person = try row.uuid("photographer_person_id")
             guard let date = parser.date(from: created) ?? ISO8601DateFormatter().date(from: created) else { continue }
             let parts = calendar.dateComponents([.year, .month, .day], from: date)
             let day = String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
             let key = person.uuidString + "|" + day
-            if groups[key] == nil { order.append(key); groups[key] = (person, day, created, []) }
-            groups[key]!.ids.append(try row.uuid("id"))
+            if groups[key] == nil { order.append(key); groups[key] = (person, day, []) }
+            groups[key]!.works.append(try .init(id: row.uuid("id"), path: row.string("folder_path").precomposedStringWithCanonicalMapping, created: created))
         }
-        return order.compactMap { groups[$0] }.map { WorksArrival(personID: $0.person, day: $0.day, latest: $0.latest, photoIDs: $0.ids) }
+        return order.compactMap { groups[$0] }.map { WorksArrival(personID: $0.person, day: $0.day, works: $0.works) }
     }
 
     public func worksFolderSummaries(personIDs: [UUID]) throws -> [WorksFolderSummary] {
@@ -648,6 +675,13 @@ extension LibraryStore {
             SELECT p.folder_path FROM photos p WHERE p.folder_path IS NOT NULL AND p.deleted_at IS NULL AND p.file_state='ready' AND p.photographer_person_id=?
             AND NOT EXISTS(SELECT 1 FROM photo_non_birds nb WHERE nb.photo_id=p.id) AND NOT EXISTS(SELECT 1 FROM photo_taxa pt WHERE pt.photo_id=p.id AND pt.deleted_at IS NULL)
             """, [.text(personID.uuidString)]).filter { wanted.contains(try $0.string("folder_path").precomposedStringWithCanonicalMapping) }.count
+    }
+
+    /// The works these files of a person's works folder became.
+    public func workIDs(personID: UUID, paths: [String]) throws -> Set<UUID> {
+        let wanted = Set(paths.map(\.precomposedStringWithCanonicalMapping))
+        return Set(try connection().query("SELECT id,folder_path FROM photos WHERE folder_path IS NOT NULL AND deleted_at IS NULL AND photographer_person_id=?", [.text(personID.uuidString)])
+            .filter { wanted.contains(try $0.string("folder_path").precomposedStringWithCanonicalMapping) }.compactMap { UUID(uuidString: try $0.string("id")) })
     }
 
     /// Works whose file is not in the works folder any more, newest taken first.

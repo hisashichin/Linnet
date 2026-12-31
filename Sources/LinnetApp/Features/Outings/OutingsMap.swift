@@ -136,7 +136,8 @@ struct OutingsMapView: View {
                 switch level {
                 case .world:
                     OutingsRegionMap(kind: .world, outings: outings.shown, up: nil) { code in go(to: .country(code)) }
-                case .country(let code) where OutingRegions.hasProvinces(code, in: outings.shown):
+                // By all its outings, as `showOnMap` asks: a search that finds none here leaves the country's own map, grey.
+                case .country(let code) where OutingRegions.hasProvinces(code, in: outings.outings):
                     OutingsRegionMap(kind: .country(code), outings: outings.shown, up: goUp) { province in go(to: .province(province)) }
                 default:
                     OutingsPlaceMap(outings: outings, list: list, level: level, open: open)

@@ -35,6 +35,13 @@ final class SourceDisposalTests: XCTestCase {
         XCTAssertEqual(try manager.attributesOfItem(atPath: there.appendingPathComponent("DSC_2.NEF").path)[.immutable] as? Bool, true, "protected in the camera, and still")
     }
 
+    /// A card with its lock on is a card like any other: it is said when it can be taken out.
+    func testALockedCardIsStillACard() {
+        XCTAssertEqual(SourcePlaces.fixed(isCard: true, isReadOnly: true), .card); XCTAssertEqual(SourcePlaces.fixed(isCard: true, isReadOnly: false), .card)
+        XCTAssertEqual(SourcePlaces.fixed(isCard: false, isReadOnly: true), .readOnly); XCTAssertNil(SourcePlaces.fixed(isCard: false, isReadOnly: false))
+        XCTAssertFalse(SourceDisposal.card.canMove)
+    }
+
     func testFromAnotherDiskTheSourceGoesToTheTrashOnceItsCopyHoldsTheSame() throws {
         let temp = try TemporaryDirectory(); defer { temp.remove() }
         let from = temp.url.appendingPathComponent("disk"), root = temp.url.appendingPathComponent("原片"), trash = try bin(temp)
@@ -125,8 +132,12 @@ final class SourceDisposalTests: XCTestCase {
         let root = temp.url.appendingPathComponent("原片"), file = root.appendingPathComponent("old/DSC_1.NEF"), beside = temp.url.appendingPathComponent("原片 2/DSC_1.NEF"); try text("raw", file); try text("raw", beside)
         let places = SourcePlaces(destination: root, keeping: [root])
         XCTAssertEqual(places.disposal(of: file), .photoFolder); XCTAssertFalse(places.disposal(of: file).canMove); XCTAssertEqual(places.disposal(of: beside), .sameDisk, "a folder whose name only starts the same")
-        let result = OriginalsCopier.copy(OriginalsCopier.plan([file], into: root), into: root, moving: places, trash: { _ in XCTFail("thrown away") })
-        XCTAssertEqual(result.copied, 1); XCTAssertEqual(read(file), "raw")
+        // Added to its own folder, it is there already; from another member's, it is copied.
+        let itself = OriginalsCopier.plan([file], into: root); XCTAssertEqual(itself.items, []); XCTAssertEqual(itself.alreadyIn, 1)
+        XCTAssertEqual(OriginalsCopier.copy(itself, into: root, moving: places, trash: { _ in XCTFail("thrown away") }).presentGone, []); XCTAssertEqual(read(file), "raw")
+        let others = temp.url.appendingPathComponent("别人的原片"), theirs = others.appendingPathComponent("old/DSC_2.NEF"); try text("theirs", theirs)
+        let result = OriginalsCopier.copy(OriginalsCopier.plan([theirs], into: root), into: root, moving: SourcePlaces(destination: root, keeping: [root, others]), trash: { _ in XCTFail("thrown away") })
+        XCTAssertEqual(result.copied, 1); XCTAssertEqual(read(theirs), "theirs")
         // Nor is a file its own copy.
         XCTAssertFalse(SourceRemoval.discard(file, keptAs: file, trash: { _ in XCTFail("thrown away") }))
         // A name that was taken meanwhile is left alone, and so is the file that wanted it.

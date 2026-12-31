@@ -71,7 +71,7 @@ struct LifeDexCardIdentity: View {
     let record: LifeDexCardRecord
     static func label(entries: [PersonalLifeDexEntry]) -> String {
         entries.sorted(by: LifeDexMemberOrder.precedes)
-            .map { $0.owner.photographerCode + " " + $0.formattedNumber }.joined(separator: " · ")
+            .map { $0.owner.photographerCode + " " + ($0.counts ? $0.formattedNumber : L("未编号")) }.joined(separator: " · ")
     }
     var body: some View {
         Text(Self.label(entries: record.entries))

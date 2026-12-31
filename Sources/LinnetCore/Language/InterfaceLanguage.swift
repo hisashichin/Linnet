@@ -21,7 +21,7 @@ public enum InterfaceLanguage: String, CaseIterable, Sendable {
     public static func load(_ file: Data) throws {
         var table: [String: [String]] = [:]
         for rows in try JSONDecoder().decode([String: [[String]]].self, from: file).values {
-            for row in rows where row.count == 3 { table[row[0]] = [row[1], row[2]] }
+            for row in rows where row.count == 3 { table[row[0]] = [row[1], JapaneseLines.kept(row[2])] }
         }
         state.withLock { $0.table = table }
     }
@@ -34,6 +34,52 @@ public enum InterfaceLanguage: String, CaseIterable, Sendable {
             return row[state.language == .english ? 0 : 1]
         }
     }
+}
+
+/// Japanese has no spaces, so a line may end inside a word ("アップデートし／てください"). A sentence is given word joiners, which show
+/// nothing and take no room, wherever the next character belongs to what stands before it: a line then ends after the kana that close
+/// a word, after a particle, or at a mark. Short texts stand on one line and are left as they are.
+public enum JapaneseLines {
+    static let shortest = 18
+    public static func kept(_ text: String) -> String {
+        guard text.count >= shortest else { return text }
+        let characters = Array(text)
+        var result = ""
+        for (index, next) in characters.enumerated() {
+            if index > 0, isLetter(characters[index - 1]), isLetter(next), !endsWord(characters, at: index - 1) { result.append("\u{2060}") }
+            result.append(next)
+        }
+        return result
+    }
+    /// Whether a line may end after this kana, by what stands on both sides of it. There is no dictionary here: it knows the few cases
+    /// the interface's own sentences have.
+    private static func endsWord(_ text: [Character], at index: Int) -> Bool {
+        let kana = text[index], next = text[index + 1], before = index > 0 ? text[index - 1] : " "
+        guard isHiragana(kana) else { return false }
+        if isHiragana(next) {
+            // を is nothing but a particle; the others are one right after a kanji or katakana, unless they are the end of a verb (上がる, 確定できる).
+            if kana == "を" { return true }
+            guard isLetter(before), !isHiragana(before) else { return false }
+            switch kana {
+            case "は": return true
+            case "の": return !"みで".contains(next)
+            case "に": return !"はも".contains(next)
+            case "が": return !"るりっれら".contains(next)
+            case "で": return !"きすしはも".contains(next)
+            case "と": return !"すしはも".contains(next)
+            case "も": return !"るりっ".contains(next)
+            default: return false
+            }
+        }
+        // The kana inside a verb made of two (読み込む, 取り下げる, ダウンロードし直す), and この and その, stay with what follows.
+        if isLetter(before), !isHiragana(before) { return !"いきしちみりぎびえけせてねべめれげ".contains(kana) }
+        if "おご".contains(kana) { return false }
+        return !(kana == "の" && "こそ".contains(before))
+    }
+    private static func scalar(_ character: Character) -> UInt32 { character.unicodeScalars.first?.value ?? 0 }
+    private static func isHiragana(_ character: Character) -> Bool { (0x3041...0x309F).contains(scalar(character)) }
+    /// Kana, the long mark, 々 and kanji.
+    private static func isLetter(_ character: Character) -> Bool { let code = scalar(character); return (0x3041...0x30FA).contains(code) || (0x30FC...0x30FF).contains(code) || code == 0x3005 || (0x4E00...0x9FFF).contains(code) }
 }
 
 extension Int {

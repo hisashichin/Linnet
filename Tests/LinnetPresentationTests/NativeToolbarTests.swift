@@ -67,7 +67,7 @@ import XCTest
         XCTAssertFalse(outings.showsDesk); XCTAssertTrue(shown().isSuperset(of: list.map(\.identifier.rawValue)))
         outings.browsing = .list; XCTAssertTrue(outings.showsDesk)
         // A link from another page has to show what it leads to, not a desk left open.
-        model.outingRequest = .species(UUID()); XCTAssertNil(outings.desk); model.outingRequest = nil
+        model.outingRequest = .species(UUID(), name: "TEST"); XCTAssertNil(outings.desk); model.outingRequest = nil
         XCTAssertTrue(model.canSearchCurrentPage); XCTAssertTrue(shown().isSuperset(of: list.map(\.identifier.rawValue)))
         XCTAssertEqual(announced, [false, true, false, true, false])
         withExtendedLifetime(subscription) {}
@@ -87,6 +87,14 @@ import XCTest
         model.selection = .species
         await model.personalLifeDex.load(store: try await model.workspace.library(), root: try XCTUnwrap(model.snapshot?.root), people: model.perspectivePeople)
         XCTAssertTrue(model.personalLifeDex.isKnownEmpty); XCTAssertEqual(shown(), [])
+    }
+    /// A library that could not be opened leaves the bar with the page's name and the account, whatever page is asked for.
+    func testWithoutALibraryTheBarHasNoTools() {
+        let closed = AppModel()
+        for page in [AtlasDestination.photos, .species, .outings] {
+            closed.selection = page
+            XCTAssertEqual(AtlasToolbarSlot.items(for: closed), [AtlasToolbarSlot.title.identifier, .flexibleSpace, AtlasToolbarSlot.profile.identifier])
+        }
     }
     func testSettingsPresentationIsIdempotentAndPreservesWorkspaceContext() {
         model.selection = .photos
@@ -125,6 +133,17 @@ import XCTest
         presentation.showSettings(for: model)
         XCTAssertTrue(presentation.isSettingsPresented)
         XCTAssertFalse(AtlasToolbarPresentation().isSettingsPresented, "Settings presentation belongs to its window")
+    }
+    /// The button that stops a backup, a restore or a check is on 资料库: that page does not rest while one goes on.
+    func testTheLibraryPageCanStopWhatItBegan() {
+        for page in AtlasSettingsCategory.allCases { XCTAssertFalse(model.holdsSettings(page)) }
+        model.isMaintaining = true; defer { model.isMaintaining = false }
+        for page in AtlasSettingsCategory.allCases { XCTAssertEqual(model.holdsSettings(page), page != .library, page.rawValue) }
+        XCTAssertTrue(model.isBusy, "what would change something waits by this"); XCTAssertFalse(model.canChooseLibrary)
+        model.isMaintaining = false; model.isEditingArchive = true; XCTAssertTrue(model.holdsSettings(.library)); model.isEditingArchive = false
+        model.isSyncingTaxonomy = true; XCTAssertFalse(model.holdsSettings(.taxonomy), "a check only reads"); model.isSyncingTaxonomy = false
+        // With no library open one can still be opened, made or restored, and what is this Mac's own can be set.
+        let closed = AppModel(); for page in AtlasSettingsCategory.allCases { XCTAssertEqual(closed.holdsSettings(page), [.people, .taxonomy].contains(page), page.rawValue) }
     }
     /// 关于 in the app menu opens 设置 at that page, turns to it when 设置 is already open, and says when neither can happen.
     func testAboutOpensItsPageInSettings() {
@@ -293,6 +312,29 @@ import XCTest
         XCTAssertFalse(toolbar.items.contains { $0.itemIdentifier == AtlasToolbarSlot.search.identifier }, "a species page has nothing to search")
         XCTAssertEqual(toolbar.items.map(\.itemIdentifier), [AtlasToolbarSlot.speciesBack.identifier, .flexibleSpace, AtlasToolbarSlot.profile.identifier],
                        "a species page's way back takes the page title's place")
+        // Over its photos and its sightings it carries the bird's name: in a place too narrow for one, the button stood out at both sides, over the window's own.
+        let back = coordinator.cachedItems[AtlasToolbarSlot.speciesBack.identifier]?.view
+        XCTAssertTrue(back?.constraints.contains { $0.firstAttribute == .width && $0.relation == .equal && $0.constant >= 300 && $0.priority == .defaultHigh } ?? false)
+        XCTAssertLessThanOrEqual(NSHostingController(rootView: AtlasBackButton(title: String(repeating: "白骨顶", count: 30), shortens: true) { }).sizeThatFits(in: CGSize(width: 320, height: 38)).width, 320, "a long name is cut short")
+    }
+
+    /// A strip of the home page's cover opens large where it is, with the photos of its day; the page it leads back to is the home page.
+    func testAPhotoOfTheCoverIsLookedAtOverTheHomePage() async throws {
+        let works = TestFolder.url.appendingPathComponent("Atlas-CoverWorks-" + UUID().uuidString), person = model.perspectivePeople[0]
+        for (name, date) in [("DSC_3.jpg", "2026:11:18 16:20:00"), ("DSC_1.jpg", "2026:11:18 07:05:00"), ("DSC_2.jpg", "2026:11:18 09:00:00"), ("DSC_4.jpg", "2026:11:19 00:00:01")] { try writeTestPicture(works.appendingPathComponent(name), gray: 0.4, date: date) }
+        let key = AppModel.worksKey(library: model.snapshot?.manifest.libraryID, person: person.id); defer { UserDefaults.standard.removeObject(forKey: key) }
+        await model.setWorksFolder(works, for: person.id); await model.refresh()
+        let store = try await model.workspace.library(), day = try await store.browsePhotos(HomeStrips.sameDay("2026-11-18T09:00:00", person: person.id), limit: 500, offset: 0).photos, photos = HomeStrips.inTime(day)
+        XCTAssertEqual(photos.compactMap(HomeStrips.taken).map { String($0.dropFirst(11).prefix(5)) }, ["07:05", "09:00", "16:20"], "all of that day, none of the next")
+        model.selection = .dashboard; model.openPhotoBrowser(photos[1].id, photos: photos); coordinator.update(scheme: .light)
+        XCTAssertEqual(coordinator.toolbar.items.map(\.itemIdentifier), [AtlasToolbarSlot.viewerTitle.identifier, .flexibleSpace, AtlasToolbarSlot.inspector.identifier, AtlasToolbarSlot.profile.identifier])
+        XCTAssertTrue(model.docksInspector == model.viewerInspectorShown)
+        // Its date leads to the outing; back on the home page the photo is there again, and its own icon closes it.
+        model.openOuting(OutingKey(personID: person.id, date: "2026-11-18", place: "park", checklist: "S1")); XCTAssertEqual(model.selection, .outings); XCTAssertFalse(model.isViewingPhoto)
+        model.openPage(.dashboard); XCTAssertEqual(model.photoBrowserID, photos[1].id); model.openPage(.dashboard); XCTAssertEqual(model.selection, .dashboard); XCTAssertFalse(model.isViewingPhoto)
+        // The year in review grows from the cover, which no photo may lie over.
+        model.openPhotoBrowser(photos[0].id, photos: photos); model.navigate(to: .statistics); model.showReview()
+        XCTAssertEqual(model.selection, .dashboard); XCTAssertFalse(model.isViewingPhoto); XCTAssertTrue(model.wantsReview); model.wantsReview = false
     }
 
     func testPhotographyToolbarHasSearchSizeAndInspectorAndOrganizeWorksHaveSizeAndInspector() async throws {
@@ -320,14 +362,14 @@ import XCTest
         let profile = coordinator.cachedItems[AtlasToolbarSlot.profile.identifier]
         model.selection = .inbox; model.organizeSection = .csv; coordinator.update(scheme: .dark)
         XCTAssertEqual(toolbar.items.map(\.itemIdentifier), [AtlasToolbarSlot.title.identifier, .flexibleSpace, AtlasToolbarSlot.profile.identifier],
-                       "整理 on an import: only its title")
+                       "添加 with a file being checked: only its title")
         model.organizeSection = .mappings; coordinator.update(scheme: .dark)
-        XCTAssertEqual(toolbar.items.map(\.itemIdentifier), [AtlasToolbarSlot.title.identifier, .flexibleSpace, AtlasToolbarSlot.profile.identifier],
-                       "整理 on its names: only its title")
+        XCTAssertEqual(toolbar.items.map(\.itemIdentifier), [AtlasToolbarSlot.addBack.identifier, .flexibleSpace, AtlasToolbarSlot.profile.identifier],
+                       "a page behind 添加: the way back in place of the title")
         model.organizeSection = .unidentified; coordinator.update(scheme: .dark)
-        XCTAssertEqual(toolbar.items.map(\.itemIdentifier), [AtlasToolbarSlot.title.identifier, .flexibleSpace, AtlasToolbarSlot.photoSize.identifier,
+        XCTAssertEqual(toolbar.items.map(\.itemIdentifier), [AtlasToolbarSlot.addBack.identifier, .flexibleSpace, AtlasToolbarSlot.photoSize.identifier,
                                                            AtlasToolbarSlot.inspector.identifier, AtlasToolbarSlot.profile.identifier],
-                       "整理's works: as the works wall, the size switch and the inspector; no way back, no options")
+                       "the works to identify: the way back, then as the works wall the size switch and the inspector")
         XCTAssertTrue(coordinator.cachedItems[AtlasToolbarSlot.profile.identifier] === profile)
         XCTAssertEqual(toolbar.items.last?.itemIdentifier, AtlasToolbarSlot.profile.identifier)
     }

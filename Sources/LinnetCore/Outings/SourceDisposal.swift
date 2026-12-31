@@ -42,27 +42,23 @@ public struct SourcePlaces: Sendable {
         if kept.contains(where: { path.hasPrefix($0) }) { return .photoFolder }
         var disk = statfs()
         guard statfs(file.path, &disk) == 0 else { return .readOnly }
-        if disk.f_flags & UInt32(MNT_RDONLY) != 0 { return .readOnly }
-        let root = URL(fileURLWithPath: Self.text(disk.f_mntonname), isDirectory: true)
-        if Self.isCard(root) { return .card }
+        let isReadOnly = disk.f_flags & UInt32(MNT_RDONLY) != 0
+        if let fixed = Self.fixed(isCard: MemoryCard.isCard(URL(fileURLWithPath: Self.text(disk.f_mntonname), isDirectory: true)), isReadOnly: isReadOnly) { return fixed }
         if let device, Self.device(of: file) == device { return .sameDisk }
         if disk.f_flags & UInt32(MNT_LOCAL) == 0,
            (try? FileManager.default.url(for: .trashDirectory, in: .userDomainMask, appropriateFor: file, create: false)) == nil { return .noTrash }
         return .trash
     }
 
+    /// Where nothing can leave, whatever disk it goes to. A card with its lock on is a card all the same: the page still says when
+    /// it can be taken out.
+    static func fixed(isCard: Bool, isReadOnly: Bool) -> SourceDisposal? { isCard ? .card : isReadOnly ? .readOnly : nil }
+
     /// The ways of many files, asked once for each folder they are in.
     public func disposals(of files: [URL]) -> Set<SourceDisposal> {
         Set(Dictionary(files.map { ($0.deletingLastPathComponent().path, $0) }, uniquingKeysWith: { a, _ in a }).values.map(disposal))
     }
 
-    /// Media taken out of a reader, with the folder every camera makes at its top. A hard disk or SSD holding the copy of a
-    /// card is no removable medium, and is a disk like any other.
-    private static func isCard(_ root: URL) -> Bool {
-        guard root.path != "/", (try? root.resourceValues(forKeys: [.volumeIsRemovableKey]).volumeIsRemovable) == true else { return false }
-        var isDirectory: ObjCBool = false
-        return FileManager.default.fileExists(atPath: root.appendingPathComponent("DCIM").path, isDirectory: &isDirectory) && isDirectory.boolValue
-    }
     private static func text<T>(_ field: T) -> String {
         withUnsafeBytes(of: field) { bytes in String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self) }
     }

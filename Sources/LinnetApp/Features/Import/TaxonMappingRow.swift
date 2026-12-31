@@ -8,6 +8,10 @@ struct TaxonMappingRow: View {
     @AppStorage(SpeciesNamePreference.key) private var preference = SpeciesNamePreference.automatic
     let mapping: TaxonSourceMapping
     let check: NameCheck?
+    /// The same before 核对 was pressed, for the answers only.
+    let hint: NameCheck?
+    let names: OutingNames
+    let labels: [BirdSpeciesLabel]
     /// Whether the official table has been checked, so a name it did not mention can be told apart from one not yet checked.
     let checked: Bool
     @Binding var expanded: UUID?
@@ -24,10 +28,10 @@ struct TaxonMappingRow: View {
                 .padding(.horizontal, 4)
                 .accessibilityIdentifier("mapping.row." + mapping.id.uuidString)
             AtlasDrawer(open: isExpanded) {
-                TaxonMappingEditor(mapping: mapping, check: check) {
+                TaxonMappingEditor(mapping: mapping, check: check ?? hint, names: names, labels: labels) {
                     withAnimation(AtlasStyle.Motion.curve(AtlasStyle.Motion.unfold, reduceMotion: reduceMotion)) { expanded = nil }
                 } onConfirmed: { onConfirmed() }
-                .padding(.horizontal, 10).padding(.top, 4).padding(.bottom, 10)
+                .padding(.horizontal, 12).padding(.top, 4).padding(.bottom, 10)
             }
         }
     }
@@ -46,7 +50,7 @@ struct TaxonMappingRow: View {
             AtlasIcon(symbol: "chevron.right", size: 10).foregroundStyle(AtlasStyle.Palette.faint)
                 .rotationEffect(.degrees(isExpanded ? 90 : 0))
         }
-        .padding(.horizontal, 10).padding(.vertical, 8).contentShape(.rect)
+        .padding(.horizontal, 12).padding(.vertical, 8).contentShape(.rect)
     }
 
     /// Why a person has to decide: what the table said, or that it had nothing to check.
@@ -92,38 +96,40 @@ struct TaxonMappingRow: View {
 /// Which species a name is: a suggestion, a species found by name, or a new one; a confirmed name needs a reason to change.
 private struct TaxonMappingEditor: View {
     @EnvironmentObject private var model: AppModel
-    @AppStorage(SpeciesNamePreference.key) private var preference = SpeciesNamePreference.automatic
     let mapping: TaxonSourceMapping
     let check: NameCheck?
+    let names: OutingNames
+    let labels: [BirdSpeciesLabel]
     let close: () -> Void
     let onConfirmed: () -> Void
 
-    enum Choice: Hashable { case existing(UUID), create }
+    enum Choice: Equatable { case species(PhotoAssociationPicker.Choice), create }
     @State private var choice: Choice?
+    /// Chosen by the person: what the table says a moment later moves it no more.
+    @State private var chose = false
+    /// Species the table or the name itself points to, plus the one a confirmed name points to now. Looked for among all of
+    /// eBird's, so not again with every key typed below them.
+    @State private var suggestions: [AddAnswer.Suggestion] = []
     @State private var search = ""
     @State private var scientificName = ""
     @State private var rank = TaxonRank.species
     @State private var reason = ""
     @State private var usage = 0
     @State private var error: String?
+    /// A species the library has not got joins it first; pressed again meanwhile, the name would be confirmed twice.
+    @State private var working = false
     private var corrects: Bool { mapping.fields.status == .confirmed }
     private static let ranks: [TaxonRank] = [.species, .subspecies, .genus, .family, .order, .unknown]
 
-    /// Species the table or the name itself points to, plus the one a confirmed name points to now.
-    private var suggestions: [Taxon] {
-        let names = Set((check?.candidates ?? []) + [mapping.fields.originalScientificName]).map { $0.lowercased() }
-        let ids = Set([check?.existingTaxonID, mapping.fields.taxonID].compactMap { $0 })
-        return model.mappingTaxa.filter { ids.contains($0.id) || names.contains($0.fields.scientificName.lowercased()) }
-    }
-    private var results: [Taxon] {
-        let shown = Set(suggestions.map(\.id))
-        return TaxonSearch.matches(model.mappingTaxa, search).filter { !shown.contains($0.id) }
+    private var current: Taxon? { corrects ? model.mappingTaxa.first { $0.id == mapping.fields.taxonID } : nil }
+    private var results: [PhotoAssociationPicker.Choice] {
+        PhotoAssociationPicker.choices(model.mappingTaxa, labels: labels, names: names, search: search).filter { found in !suggestions.contains { $0.choice == found } }
     }
     private var trimmedName: String { scientificName.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var canConfirm: Bool {
-        guard !model.isBusy, let choice else { return false }
+        guard !model.isBusy, !working, let choice else { return false }
         if corrects, reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return false }
-        if case .existing(let id) = choice, corrects, id == mapping.fields.taxonID { return false }
+        if case .species(.taxon(let taxon)) = choice, corrects, taxon.id == mapping.fields.taxonID { return false }
         return choice != .create || !trimmedName.isEmpty
     }
 
@@ -138,8 +144,8 @@ private struct TaxonMappingEditor: View {
             .padding(.horizontal, 10).frame(height: 28)
             .background(AtlasStyle.Palette.card, in: .rect(cornerRadius: AtlasControlMetrics.cornerRadius))
             VStack(alignment: .leading, spacing: 2) {
-                ForEach(suggestions, id: \.id) { option(.existing($0.id), taxon: $0, note: note(for: $0)) }
-                ForEach(results, id: \.id) { option(.existing($0.id), taxon: $0, note: nil) }
+                ForEach(suggestions, id: \.choice.id) { option($0.choice, note: $0.why) }
+                ForEach(results) { option($0, note: nil) }
                 option(.create, title: newTitle, detail: nil, note: L("按学名新建"))
                 if choice == .create {
                     HStack(spacing: AtlasStyle.Spacing.xs) {
@@ -164,32 +170,29 @@ private struct TaxonMappingEditor: View {
             if let error { Text(error).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.red).textSelection(.enabled) }
             HStack(spacing: AtlasStyle.Spacing.xs) {
                 Spacer()
-                Button(L("取消")) { close() }.buttonStyle(AtlasButtonStyle(kind: .secondary)).keyboardShortcut(.cancelAction)
+                Button(L("取消")) { close() }.buttonStyle(.addPill()).keyboardShortcut(.cancelAction)
                 Button(corrects ? L("更正") : L("确认")) { confirm() }
-                    .buttonStyle(AtlasButtonStyle(kind: .primary)).keyboardShortcut(.defaultAction).disabled(!canConfirm)
+                    .buttonStyle(.addPill(.main)).keyboardShortcut(.defaultAction).disabled(!canConfirm)
                     .accessibilityIdentifier("mapping.confirm")
             }
         }
-        .padding(14)
+        .padding(AddMetrics.inset)
         .background(AtlasStyle.Palette.content, in: .rect(cornerRadius: AtlasStyle.Radius.card - 4))
-        .onAppear(perform: prepare)
+        .onAppear(perform: suggest)
+        .onChange(of: check) { suggest() }
+        .onChange(of: labels.count) { suggest() }
+        .onChange(of: model.mappingTaxa.count) { suggest() }
         .task { if corrects { usage = (try? await model.workspace.library().taxonMappingUsage(id: mapping.id)) ?? 0 } }
     }
 
     private var newTitle: String {
         TaxonRank.guess(mapping.fields.originalScientificName) == .subspecies ? L("按亚种新建") : L("新建物种")
     }
-    private func note(for taxon: Taxon) -> String {
-        if taxon.id == mapping.fields.taxonID { return L("当前对应") }
-        if check?.candidates.contains(where: { $0.caseInsensitiveCompare(taxon.fields.scientificName) == .orderedSame }) == true { return L("eBird 分类表的建议") }
-        return L("学名一致")
-    }
-
-    private func option(_ value: Choice, taxon: Taxon, note: String?) -> some View {
-        option(value, title: model.personalLifeDex.names(taxon, preference: preference).primary, detail: taxon.fields.scientificName, note: note)
+    private func option(_ species: PhotoAssociationPicker.Choice, note: String?) -> some View {
+        option(.species(species), title: PhotoAssociationPicker.name(species, names: names, labels: labels), detail: species.scientificName, note: note)
     }
     private func option(_ value: Choice, title: String, detail: String?, note: String?) -> some View {
-        Button { choice = value } label: {
+        Button { choice = value; chose = true } label: {
             HStack(spacing: AtlasStyle.Spacing.xs) {
                 RadioMark(on: choice == value)
                 Text(title).font(AtlasStyle.Scale.body)
@@ -205,25 +208,29 @@ private struct TaxonMappingEditor: View {
         .accessibilityAddTraits(choice == value ? .isSelected : [])
     }
 
-    private func prepare() {
-        let official = check?.candidates.first { candidate in
-            !model.mappingTaxa.contains { $0.fields.scientificName.caseInsensitiveCompare(candidate) == .orderedSame }
-        }
-        scientificName = official ?? mapping.fields.originalScientificName
+    private func suggest() {
+        var found = AddAnswer.suggestions(mapping, check: check, taxa: model.mappingTaxa, labels: labels)
+        if let current { found.removeAll { $0.choice == .taxon(current) }; found.insert(.init(choice: .taxon(current), why: L("当前对应")), at: 0) }
+        suggestions = found
+        guard !chose else { return }
+        // One the table offers that is not among them, as without the identifier's list of species: it can still be made by its name.
+        scientificName = check?.candidates.first { candidate in !found.contains { $0.choice.scientificName.caseInsensitiveCompare(candidate) == .orderedSame } } ?? mapping.fields.originalScientificName
         rank = TaxonRank.guess(scientificName)
-        if corrects, let current = mapping.fields.taxonID { choice = .existing(current) }
-        else if suggestions.count == 1, let only = suggestions.first { choice = .existing(only.id) }
-        else if model.mappingTaxa.isEmpty { choice = .create }
+        choice = current != nil || found.count == 1 ? .species(found[0].choice) : model.mappingTaxa.isEmpty && labels.isEmpty ? .create : nil
     }
 
     private func confirm() {
         guard canConfirm, let choice else { return }
-        error = nil
+        error = nil; working = true
         Task {
+            defer { working = false }
             do {
                 var existing: UUID?, created: TaxonFields?
                 switch choice {
-                case .existing(let id): existing = id
+                case .species(.taxon(let taxon)): existing = taxon.id
+                case .species(.label(let label)):
+                    let library = try await model.workspace.library()
+                    existing = try await model.withEBirdReference(fetching: {}) { try await library.birdTaxon(for: label) }
                 case .create:
                     var value = TaxonFields(scientificName: trimmedName); value.rank = rank; value.classificationSource = "manual CSV mapping"
                     created = value

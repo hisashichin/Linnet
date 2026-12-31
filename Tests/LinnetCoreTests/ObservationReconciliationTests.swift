@@ -50,6 +50,20 @@ final class ObservationReconciliationTests: XCTestCase, @unchecked Sendable {
         assertCSVEqual(try await f.store.withdrawnObservations().count, 0)
     }
 
+    /// A file that lacks years of checklists takes them all out at once, and every one of them can be brought back.
+    func testHoweverManyAreWithdrawnAllAreListedAndCounted() async throws {
+        let f = try await CSVImportFixture(); defer { f.temp.remove() }
+        let result = try await f.store.importObservations(f.plan(file((1...520).map { row("Alcedo atthis", count: "1", submission: "S\(3000 + $0)") })))
+        XCTAssertEqual(result.inserted, 520)
+        var ids: [UUID] = []
+        while true { let page = try await f.store.observations(limit: 500, offset: ids.count); ids += page.map(\.id); if page.count < 500 { break } }
+        XCTAssertEqual(ids.count, 520)
+        assertCSVEqual(try await f.store.withdrawnObservationCount(), 0)
+        try await f.store.withdrawObservations(ids, reason: "TEST")
+        assertCSVEqual(try await Set(f.store.withdrawnObservations().map(\.id)), Set(ids)); assertCSVEqual(try await f.store.withdrawnObservationCount(), 520)
+        try await f.store.restoreWithdrawnObservations([ids[0]]); assertCSVEqual(try await f.store.withdrawnObservationCount(), 519)
+    }
+
     func testAmbiguousRenameIsNeverGuessedAndAnUnlistedChecklistIsWithdrawn() async throws {
         let f = try await CSVImportFixture(); defer { f.temp.remove() }
         _ = try await f.store.importObservations(f.plan(file([

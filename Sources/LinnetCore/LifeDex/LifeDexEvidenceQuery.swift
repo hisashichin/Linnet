@@ -474,6 +474,19 @@ struct LifeDexEvidenceQuery {
         }
     }
 
+    /// See `PersonalLifeDexEntry.equalPhotos`.
+    func equalPhotos(personID: UUID, taxonID: UUID) -> [Photo] {
+        let key = LifeDexOwnerTaxon(personID: personID, taxonID: taxonID)
+        guard let top = states[key]?.representativePhotoID.flatMap({ photos[$0] }) else { return [] }
+        var equal: [Photo] = []
+        for record in behind[key] ?? [] {
+            for one in findings[record]?.covers ?? [] where one.species == key {
+                if one.isRepresentative { return [] }
+                if one.photo.fields.isFeatured == top.fields.isFeatured, (one.photo.fields.rating ?? 0) == (top.fields.rating ?? 0) { equal.append(one.photo) }
+            }
+        }
+        return equal.count > 1 ? equal : []
+    }
     func state(personID: UUID, taxonID: UUID) -> LifeDexState {
         states[LifeDexOwnerTaxon(personID: personID, taxonID: taxonID)] ?? LifeDexState(observed: false, photographed: false, discovery: nil, evidence: [], representativePhotoID: nil,
             reviewReasons: Array(Set(["no_current_verified_evidence"] + reviews.filter { $0.personID == personID && $0.taxonID == taxonID }.map(\.reason))).sorted())
@@ -519,7 +532,7 @@ struct LifeDexEvidenceQuery {
         var result: [UUID: String] = [:]
         // An original's is made where it is read (`readOriginals`): it is never assessed.
         guard kind != .original else { return result }
-        let orderedIDs = Array(Set(ids)).sorted { $0.uuidString < $1.uuidString }
+        let orderedIDs = Array(Set(ids)).sorted { $0.uuidString < $1.uuidString }, encoder = JSONEncoder()
         for start in stride(from: 0, to: orderedIDs.count, by: 400) {
             try Task.checkCancellation()
             let batch = Array(orderedIDs[start..<min(start + 400, orderedIDs.count)])
@@ -545,7 +558,7 @@ struct LifeDexEvidenceQuery {
             for row in rows {
                 let id = try row.uuid("record_id")
                 let parts = [try row.string("payload")] + (try (relations[id] ?? []).map { try $0.string("payload") }) + (checklistPayloads[id] ?? [])
-                result[id] = ImportCanonical.hash(try JSONEncoder().encode(parts))
+                result[id] = ImportCanonical.hash(try encoder.encode(parts))
             }
         }
         return result

@@ -14,7 +14,8 @@ enum ReviewText {
         // Before a figure there is a space; between two words of Chinese or Japanese there is none.
         beforeTitle(review) + (InterfaceLanguage.current == .english || value.first?.isNumber == true ? " " : "") + value
     }
-    static func beforeTitle(_ review: YearReview) -> String { review.through == nil ? L("\(review.year - 1)年", as: "year") : L("\(review.year - 1)年同期") }
+    static func beforeTitle(_ review: YearReview) -> String { review.through == nil ? year(review.year - 1) : L("\(review.year - 1)年同期") }
+    static func year(_ year: Int) -> String { L("\(year)年", as: "year") }
     static func outings(_ n: Int) -> String { L("\(n) 次出行") }
     static func weekday(_ day: String) -> String {
         guard let date = YearReview.date(day) else { return "" }

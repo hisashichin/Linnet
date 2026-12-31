@@ -70,7 +70,7 @@ public enum ObservationChangePolicy: String, CaseIterable, Codable, Sendable {
         case .reconcileChecklists: L("以文件为准（更名的沿用原记录，文件中没有的作废）")
         }
     }
-    var writesChanges: Bool { self != .keepExisting }
+    public var writesChanges: Bool { self != .keepExisting }
 }
 
 public enum ObservationImportDisposition: String, Codable, Sendable {
@@ -170,6 +170,8 @@ public struct ObservationImportPlan: Sendable {
     public var newCount: Int { rows.filter { $0.disposition == .new }.count }
     public var duplicateCount: Int { rows.filter { $0.disposition == .duplicate }.count }
     public var changedCount: Int { rows.filter { $0.disposition == .changed }.count }
+    /// Of those, the ones this import writes: none where what the library has is kept.
+    public var changesApplied: Int { policy.writesChanges ? changedCount : 0 }
     public var conflictCount: Int { rows.filter { $0.disposition == .conflict }.count }
     public var invalidCount: Int { rows.filter { $0.disposition == .invalid }.count }
     public var pendingMappingCount: Int { rows.filter { $0.taxonID == nil && $0.disposition != .invalid }.count }
@@ -204,6 +206,26 @@ public struct ObservationImportBatch: Identifiable, Sendable {
     public let message: String?
     /// The source account the file was imported with; nil in batches written before accounts were kept here.
     public var sourceAccountID: UUID? = nil
+    /// `ObservationChangePolicy`: what was to become of records that differ.
+    public var policy = ""
+    /// It took records out that the file no longer had: the one thing one that went through has something to say of.
+    public var withdrew: Bool { status == "completed" && message != nil }
+}
+
+/// What a line of a checklist file said, read back from the source fields kept with it (eBird's own column names); a field
+/// missing or blank is nil.
+public struct CSVSourceLine: Sendable, Equatable {
+    public let commonName: String?
+    public let scientificName: String?
+    public let count: String?
+    /// yyyy-MM-dd
+    public let observedOn: String?
+    public let location: String?
+    public init(_ raw: [String: String]) {
+        func field(_ names: String...) -> String? { names.lazy.compactMap { raw[$0]?.trimmingCharacters(in: .whitespacesAndNewlines) }.first { !$0.isEmpty } }
+        commonName = field("Common Name", "common_name"); scientificName = field("Scientific Name", "scientific_name")
+        count = field("Count"); observedOn = field("Date", "observed_on"); location = field("Location", "place_guess")
+    }
 }
 
 public struct ObservationImportLogItem: Identifiable, Sendable {
@@ -284,7 +306,14 @@ enum ImportCanonical {
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         return String(decoding: try encoder.encode(value), as: UTF8.self)
     }
-    static func hash(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
+    static func hash(_ data: Data) -> String { hex(SHA256.hash(data: data)) }
+    /// Opening a library takes a fingerprint of every record: with 16,000 of them, a format string for each byte was a third of it.
+    static func hex<Bytes: Sequence>(_ bytes: Bytes) -> String where Bytes.Element == UInt8 {
+        let digits = Array("0123456789abcdef".utf8)
+        var text: [UInt8] = []; text.reserveCapacity(64)
+        for byte in bytes { text.append(digits[Int(byte >> 4)]); text.append(digits[Int(byte & 15)]) }
+        return String(decoding: text, as: UTF8.self)
+    }
     static func hash(_ text: String) -> String { hash(Data(text.utf8)) }
 
     /// eBird renumbers its taxonomic order every year. That alone is not a change to what was observed.

@@ -14,13 +14,13 @@ extension AppModel {
         do {
             let count = try await workspace.library().recoverPhotoImports()
             photoMessage = L("检查完成，补全 \(count) 张照片。")
-        } catch { photoError = describe(error) }
+        } catch { PhotoCopyStatus.shared.show(describe(error)) }
         isImportingPhotos = false
         await refresh()
     }
 
     /// What the works wall shows, as the library is asked for it.
-    private func photoWallFilter() -> PhotoBrowseFilter {
+    func photoWallFilter() -> PhotoBrowseFilter {
         var filter = photoFilter; filter.personID = selectedPersonID
         // The works wall is a timeline grouped by day, so it always reads by capture date: newest first, or oldest first
         // when its order pill says so.
@@ -28,8 +28,8 @@ extension AppModel {
         // Each word may be a bird's name in any language the atlas knows it by (the library's own taxa often carry only
         // the scientific and English names), a place (the days of its outings), a date, or plain text.
         if let only = photoOnlySpecies {
-            // A species page's link: that one species, whatever else its name is contained in.
-            filter.taxonID = only
+            // A species page's link: that one species, whatever else its name is contained in. The library may not know it by the name shown.
+            filter.taxonID = only; filter.search = ""
         } else if !filter.search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             filter.searchWords = PhotoSearch.words(filter.search, birds: personalLifeDex.taxonIDs(matchingName:), outings: outingsModel.outings)
         }
@@ -43,16 +43,23 @@ extension AppModel {
         let libraryID = snapshot?.manifest.libraryID, filter = photoWallFilter()
         isBrowsingPhotos = true
         defer { if request == photoBrowseRequestID { isBrowsingPhotos = false } }
-        guard let store = try? await workspace.library() else { return false }
-        var more: [Photo] = []
-        while photoLibrary.count + more.count < count {
-            guard let page = try? await store.browsePhotos(filter, limit: 500, offset: photoLibrary.count + more.count),
-                  request == photoBrowseRequestID, libraryID == snapshot?.manifest.libraryID else { return false }
-            guard !page.photos.isEmpty else { break }
-            more += page.photos
+        do {
+            let store = try await workspace.library()
+            var more: [Photo] = [], total = photoTotal
+            while photoLibrary.count + more.count < count {
+                let read = photoLibrary.count + more.count, page = try await store.browsePhotos(filter, limit: min(10_000, max(500, count - read)), offset: read)
+                guard request == photoBrowseRequestID, libraryID == snapshot?.manifest.libraryID else { return false }
+                total = page.total
+                guard !page.photos.isEmpty else { break }
+                more += page.photos
+            }
+            // Fewer than there were when the wall was first read: that is the end, or the viewer over it would ask for the rest for ever.
+            photoLibrary += more; settle(\.photoTotal, total); hasMorePhotos = photoLibrary.count < total
+            return true
+        } catch {
+            if request == photoBrowseRequestID, libraryID == snapshot?.manifest.libraryID { photoBrowseError = describe(error) }
+            return false
         }
-        photoLibrary += more; hasMorePhotos = photoLibrary.count < photoTotal
-        return true
     }
 
     func reloadPhotoLibrary(loadMore: Bool = false) async {
@@ -66,20 +73,13 @@ extension AppModel {
         let filter = photoWallFilter()
         do {
             let store = try await workspace.library()
-            let offset = loadMore ? photoLibrary.count : 0
-            let page = try await store.browsePhotos(filter, limit: photoImportPaths == nil ? 200 : 500, offset: photoImportPaths == nil ? offset : 0)
-            var photos = page.photos
-            var total = page.total
+            let photos: [Photo], total: Int
             if let paths = photoImportPaths {
-                var scanned = photos.count
-                photos = photos.filter { paths.contains($0.fields.relativePath) }
-                while scanned < page.total {
-                    let next = try await store.browsePhotos(filter, limit: 500, offset: scanned)
-                    guard request == photoBrowseRequestID, !next.photos.isEmpty else { return }
-                    scanned += next.photos.count
-                    photos += next.photos.filter { paths.contains($0.fields.relativePath) }
-                }
-                total = photos.count
+                let place = Dictionary(uniqueKeysWithValues: try await store.photoIDs(matching: filter, relativePaths: paths).enumerated().map { ($1, $0) })
+                photos = try await store.photos(ids: Set(place.keys)).sorted { place[$0.id]! < place[$1.id]! }; total = photos.count
+            } else {
+                let page = try await store.browsePhotos(filter, limit: 200, offset: loadMore ? photoLibrary.count : 0)
+                photos = page.photos; total = page.total
             }
             let days = loadMore ? photoDays : photoImportPaths == nil ? try await store.photoCountsByCaptureDay(filter) : nil
             guard request == photoBrowseRequestID, libraryID == snapshot?.manifest.libraryID else { return }
@@ -112,11 +112,12 @@ extension AppModel {
         catch { photoError = describe(error) }
     }
 
+    /// Asked for on every page a photo is on, so a reason it cannot be is said at the window's foot, over the viewer too.
     func revealPhoto(_ id: UUID) async {
         do {
             let url = try await workspace.library().originalPhotoURL(id: id)
             NSWorkspace.shared.activateFileViewerSelecting([url])
-        } catch { photoError = describe(error) }
+        } catch { PhotoCopyStatus.shared.show(describe(error)) }
     }
 
     func imageData(for id: UUID, large: Bool = false, maxPixelSize: Int? = nil, expectedLibraryID: UUID? = nil) async throws -> Data {
@@ -156,7 +157,7 @@ extension AppModel {
             if toInbox {
                 await openInbox(photos: ids, scopeName: L("本批新增照片"))
             } else {
-                photoImportPaths = paths; photoPathsTitle = nil; photoFilter = PhotoBrowseFilter(); selection = .photos
+                navigate(to: .photos) { photoImportPaths = paths; photoPathsTitle = L("导入批次"); photoFilter = PhotoBrowseFilter() }
                 await reloadPhotoLibrary()
             }
         } catch { photoError = describe(error) }
@@ -164,21 +165,21 @@ extension AppModel {
 }
 
 extension AppModel {
-    /// Opens the photos page showing just these works, the way an import batch is shown.
     /// Looks at one of these finished photos large, over the page, with the others on either side of it in this order.
     func viewPhotos(_ ids: [UUID], at id: UUID) async {
         do {
             let place = Dictionary(ids.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
             let photos = try await workspace.library().photos(ids: Set(ids)).sorted { place[$0.id] ?? 0 < place[$1.id] ?? 0 }
             if photos.contains(where: { $0.id == id }) { openPhotoBrowser(id, photos: photos) }
-        } catch { photoError = describe(error) }
+        } catch { PhotoCopyStatus.shared.show(describe(error)) }
     }
-    func showPhotos(_ ids: Set<UUID>, title: String? = nil) async {
+    /// The photos page with these finished photos alone, under what they are ("2026年12月2日 · 上野恩賜公園"), until 清除 or until it is left.
+    func showPhotos(_ ids: Set<UUID>, title: String) async {
         guard !ids.isEmpty else { return }
         do {
             let paths = Set(try await workspace.library().photos(ids: ids).map(\.fields.relativePath))
-            photoImportPaths = paths; photoPathsTitle = title; photoFilter = PhotoBrowseFilter(); selection = .photos
+            navigate(to: .photos) { photoImportPaths = paths; photoPathsTitle = title; photoFilter = PhotoBrowseFilter() }
             await reloadPhotoLibrary()
-        } catch { photoError = describe(error) }
+        } catch { PhotoCopyStatus.shared.show(describe(error)) }
     }
 }

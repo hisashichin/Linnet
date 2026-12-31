@@ -21,17 +21,6 @@ struct PhotoTimelineMonth: Identifiable {
     var outingCount: Int { days.reduce(0) { $0 + ($1.outings.isEmpty ? $1.places.count : $1.outings.listCount) } }
 }
 
-/// A row of the wall's one flat list: a month's title or a day's section.
-enum PhotoWallItem: Identifiable {
-    case month(PhotoTimelineMonth)
-    case day(PhotoTimelineDay)
-    var id: String {
-        switch self { case let .month(month): Self.monthID(month.id); case let .day(day): "day-" + day.id }
-    }
-    static func monthID(_ key: String) -> String { "month-" + key }
-    static func items(_ months: [PhotoTimelineMonth]) -> [PhotoWallItem] { months.flatMap { [.month($0)] + $0.days.map { .day($0) } } }
-}
-
 enum PhotoTimeline {
     static func captured(_ photo: Photo) -> String? { photo.fields.correctedCaptureLocal ?? photo.fields.captureLocal }
 
@@ -85,12 +74,12 @@ enum PhotoTimeline {
     static var demoEnabled: Bool { ProcessInfo.processInfo.environment["LINNET_DEMO_TIMELINE"] == "1" }
 #endif
 
-    /// The toolbar's size (small, medium, large) is how many squares a row holds: nine, seven or five. Only on a narrow
+    /// The toolbar's size (small, medium, large) is how many squares a row holds beside its day's words: eight, six or four. Only on a narrow
     /// window, where that many would shrink below a usable size (72, 96 or 140 points), does a row hold fewer, and
-    /// never under four.
-    static let counts = [9, 7, 5]
+    /// never under three.
+    static let counts = [8, 6, 4]
     static let minimumSides: [CGFloat] = [72, 96, 140]
-    static let minimumColumns = 4
+    static let minimumColumns = 3
     static func columns(size: Int, width: CGFloat) -> Int {
         let index = min(counts.count - 1, max(0, size))
         let fitting = Int((width + 4) / (minimumSides[index] + 4))
@@ -310,7 +299,8 @@ struct PhotoTimelineTicks: View {
                 hovered = entries.indices.contains(index) ? index : nil
                 pointerY = hovered == nil ? nil : location.y
             }
-            .onTapGesture { if let hovered, entries.indices.contains(hovered) { go(entries[hovered]) } }
+            // By where it is clicked: the pointer may not have moved since the wall came under it.
+            .onTapGesture { at in let index = Int(((at.y - top) / row).rounded(.down)); if at.x <= 30, entries.indices.contains(index) { go(entries[index]) } }
         }
         .accessibilityElement().accessibilityLabel(L("出行索引")).accessibilityIdentifier("photos.index")
     }

@@ -78,7 +78,7 @@ final class ArchiveRepairTests: XCTestCase, @unchecked Sendable {
             do { try await f.store.removePhotos([before.editToken], reason: " "); XCTFail() } catch { }
             try await f.store.removePhotos([before.editToken], reason: "重复导出")
             assertCSVEqual(try await f.store.readyPhotos().map(\.id).contains(f.h.id), false)
-            assertCSVEqual(try await f.store.removedPhotos().map(\.id), [f.h.id])
+            assertCSVEqual(try await f.store.removedPhotos().map(\.id), [f.h.id]); assertCSVEqual(try await f.store.removedPhotoCount(), 1)
             XCTAssertTrue(FileManager.default.fileExists(atPath: f.root.appendingPathComponent(f.h.fields.relativePath).path))
             let healthy = try await f.store.verifyLibrary().isHealthy; XCTAssertTrue(healthy)
             // Choosing the same file again brings back the same record, links included.
@@ -87,7 +87,7 @@ final class ArchiveRepairTests: XCTestCase, @unchecked Sendable {
             let after = try await f.store.photoDetail(id: f.h.id)
             XCTAssertEqual(after.taxa.map(\.taxon.id), [f.a.id]); XCTAssertTrue(after.taxa[0].link.fields.isRepresentative)
             XCTAssertEqual(after.observations.map(\.observation.id), [f.observation.id])
-            assertCSVEqual(try await f.store.removedPhotos().count, 0)
+            assertCSVEqual(try await f.store.removedPhotos().count, 0); assertCSVEqual(try await f.store.removedPhotoCount(), 0)
         }
     }
 

@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import LinnetCore
 
@@ -29,6 +30,16 @@ import XCTest
         XCTAssertFalse(OutingsModel.dateMatches("2026-10-19", "2026年11月"))
         XCTAssertFalse(OutingsModel.dateMatches("2026-11-19", "鸥"))
         XCTAssertEqual(PhotoSearch.split("京都 2026 年 11 月"), ["京都", "2026年11月"])
+    }
+    /// A month's name may be a part of a place's: that place is still found by its whole name and the year.
+    @MainActor func testAPlaceNamedLikeAMonthIsFoundWithItsYear() throws {
+        let person = try XCTUnwrap(app.snapshot?.people.first)
+        func found(_ place: String, _ date: String, _ search: String) -> Bool {
+            let outing = Outing(id: OutingKey(personID: person.id, date: date, place: place), person: person, placeName: place, latitude: nil, longitude: nil, regionCode: nil, checklists: [], species: [])
+            return PhotoSearch.split(search).allSatisfy { app.outingsModel.matches(outing, $0) }
+        }
+        XCTAssertTrue(found("Port May Point", "2026-10-03", "Port May 2026")); XCTAssertFalse(found("Port May Point", "2025-10-03", "Port May 2026"))
+        XCTAssertTrue(found("Reed Lake", "2026-05-03", "May 2026")); XCTAssertFalse(found("Mayfield Marsh", "2026-10-03", "May 2026"), "a part of a word is no name"); XCTAssertFalse(found("Reed Lake", "2026-10-03", "Mar 2026"))
     }
 
     func testTextIsSetInTheLanguageItIsWrittenIn() {
@@ -78,6 +89,12 @@ import XCTest
         XCTAssertEqual(outing("Test Gull", .chinese, chinese), "试验鸥", "made from photos"); XCTAssertEqual(outing("试验海鸥", .japanese, japanese, library: "テストカモメ"), "テストカモメ", "the library's own first")
         XCTAssertEqual(outing("试验海鸥", .japanese, [:]), "试验海鸥", "better than none"); XCTAssertEqual(outing("试验海鸥", .japanese, japanese, code: nil), "试验海鸥")
         XCTAssertEqual(outing("试验海鸥", .english, [:]), "Test Gull")
+        // Just imported and not matched to a species yet: the same, by the code its scientific name has at eBird.
+        func unmatched(_ written: String, _ preference: SpeciesNamePreference, _ common: [String: String], code: String? = "tst1") -> String {
+            OutingNames(preference: preference, common: common).species(OutingSpecies(id: "name:Avis tentata", taxonID: nil, taxon: nil, originalName: written, scientificName: "Avis tentata", ebirdCode: code, count: 1, hasUncounted: false))
+        }
+        XCTAssertEqual(unmatched("试验海鸥", .english, ["tst1": "Test Gull"]), "Test Gull"); XCTAssertEqual(unmatched("试验海鸥", .japanese, japanese), "シケンカモメ"); XCTAssertEqual(unmatched("试验海鸥", .chinese, chinese), "试验海鸥", "as the person knows it")
+        XCTAssertEqual(unmatched("试验海鸥", .japanese, [:]), "试验海鸥", "better than none"); XCTAssertEqual(unmatched("试验海鸥属未定种", .japanese, japanese, code: nil), "试验海鸥属未定种")
     }
 
     func testTheYearsCompleteChecklistsAreCountedOneByOne() async throws {
@@ -101,18 +118,19 @@ import XCTest
         let observation = try await store.observations().first { $0.id == id }!
         let taxon = try XCTUnwrap(observation.fields.taxonID)
         _ = try await store.assessLifeDexEvidence([LifeDexEvidenceSelection(kind: .observation, recordID: id)], disposition: .verified, reason: "Isolated navigation test")
+        let preview = try await store.previewPersonalLifeDex(personIDs: [people[0].id]); _ = try await store.applyPersonalLifeDex(previewID: preview.id)
         app.selectedPersonID = people[0].id
+        await app.personalLifeDex.load(store: store, root: root, people: people)
+        // Both pages take the name the species' page shows.
+        let name = try XCTUnwrap(app.speciesName(taxon)); XCTAssertEqual(name, "Activity navigation species")
         app.showSpeciesOutings(taxon)
-        XCTAssertEqual(app.selection,.outings); XCTAssertEqual(app.outingRequest,.species(taxon)); XCTAssertEqual(app.selectedPersonID,people[0].id)
+        XCTAssertEqual(app.selection,.outings); XCTAssertEqual(app.outingRequest,.species(taxon, name: name)); XCTAssertEqual(app.selectedPersonID,people[0].id)
         await app.showSpeciesActivityPhotos(taxon)
-        // The species' name goes into the wall's search and only that species counts; with no card to name it, a plain
-        // species filter. No hidden filters are left behind for 清除 to miss.
+        // The species' name goes into the wall's search and only that species counts. No hidden filters are left behind for 清除 to miss.
         XCTAssertEqual(app.selection,.photos)
-        if app.photoOnlySpecies != nil {
-            XCTAssertEqual(app.photoOnlySpecies, taxon); XCTAssertFalse(app.photoFilter.search.isEmpty)
-            app.photoFilter.search = ""
-            XCTAssertNil(app.photoOnlySpecies, "clearing or changing the search is an ordinary search again")
-        } else { XCTAssertEqual(app.photoFilter.taxonID, taxon) }
+        XCTAssertEqual(app.photoOnlySpecies, taxon); XCTAssertEqual(app.photoFilter.search, name); XCTAssertFalse(app.hasPhotoFilters)
+        app.photoFilter.search = ""
+        XCTAssertNil(app.photoOnlySpecies, "clearing or changing the search is an ordinary search again")
         XCTAssertNil(app.photoFilter.lifeDexEvidenceOnly); XCTAssertNil(app.photoFilter.mediaRole)
         XCTAssertEqual(app.photoTotal,0); XCTAssertEqual(app.selectedPersonID,people[0].id)
     }
@@ -163,13 +181,79 @@ import XCTest
         XCTAssertNil(browser.openQuestions.first?.number)
         browser.personID = people[1].id; XCTAssertTrue(browser.openQuestions.isEmpty)
     }
+    /// 待核对: without a record that dates it a species has its card, in its place, and is in no number of species: not the atlas' nor its filters', not on the
+    /// way to a milestone. It shows no number either.
+    func testASpeciesThatWaitsForAnAnswerIsNotCounted() async throws {
+        let people = try XCTUnwrap(app.snapshot?.people), h = people[0], store = try await app.workspace.library()
+        var sightings: [UUID] = [], taxa: [UUID] = []
+        for index in 1...10 {
+            var fields = TaxonFields(scientificName: String(format: "Avis ficta %02d", index)); fields.status = .accepted; fields.lineage.className = "Aves"
+            fields.lineage.orderName = index == 3 ? "Ardeiformes ficti" : "Aviformes ficti"
+            let taxon = try await store.createTaxon(fields); taxa.append(taxon.id)
+            var seen = ObservationFields(observedOn: String(format: "2024-03-%02d", index)); seen.taxonID = taxon.id; seen.identificationStatus = .confirmed
+            sightings.append(try await store.createObservation(seen, observerIDs: [h.id]).id)
+        }
+        _ = try await store.autoAdmitLifeDex(personIDs: [h.id])
+        let before = LifeDexBrowserModel(); await before.load(store: store, root: root, people: people); before.personID = h.id
+        XCTAssertEqual(before.counted.count, 10); XCTAssertEqual(LifeMilestones.reached(in: before.cards, personID: h.id).map(\.count), [10])
+        let db = try SQLiteConnection(url: LibraryLayout(root: root).database)
+        try db.execute("UPDATE observations SET identification_status='candidate', revision=revision+1 WHERE id=?", [.text(sightings[2].uuidString)]); try db.close()
+        // Written behind the library's back, which only a new reading sees.
+        let browser = LifeDexBrowserModel(); await browser.load(store: store, root: root, people: people); browser.personID = h.id
+        browser.update(resetPage: true) { $0.sort = .number; $0.direction = .ascending }
+        XCTAssertEqual(browser.openQuestions.map(\.taxon.id), [taxa[2]]); XCTAssertNil(browser.openQuestions.first?.number)
+        XCTAssertEqual(browser.filtered.map(\.id), taxa, "its card stays where it was")
+        XCTAssertEqual(browser.counted.map(\.id).sorted { $0.uuidString < $1.uuidString }, (taxa[..<2] + taxa[3...]).sorted { $0.uuidString < $1.uuidString })
+        let waiting = browser.filtered[2], next = browser.filtered[3]
+        XCTAssertNil(waiting.number(personID: h.id)); XCTAssertEqual(next.number(personID: h.id), 4, "those after it keep theirs")
+        XCTAssertFalse(LifeDexCardIdentity.label(entries: waiting.entries).contains("0003"))
+        XCTAssertEqual(LifeMilestones.reached(in: browser.cards, personID: h.id).map(\.count), [], "nine, and one more to the tenth")
+        XCTAssertEqual(browser.taxonOptions.map(\.count), [9]); XCTAssertEqual(browser.pictureOptions.map(\.count), [0, 9])
+    }
+    /// The field in the toolbar follows 图鉴's search wherever it is changed: its ✕ never came, and 清除 on the page left the words standing in it.
+    func testTheSearchFieldFollowsTheAtlas() throws {
+        app.selection = .species; app.personalLifeDex.personID = app.snapshot?.people.first?.id
+        let window = NSWindow(contentRect: CGRect(x: -30_000, y: -30_000, width: 320, height: 60), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; window.contentView = NSHostingView(rootView: AtlasSearchField().environmentObject(app!)); window.orderBack(nil); defer { window.close() }
+        func words() -> String? {
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.2))
+            func field(_ view: NSView) -> NSTextField? { view as? NSTextField ?? view.subviews.lazy.compactMap(field).first }
+            return window.contentView.flatMap(field)?.stringValue
+        }
+        XCTAssertEqual(words(), "")
+        app.personalLifeDex.update(resetPage: true) { $0.search = "Anas" }; XCTAssertEqual(words(), "Anas")
+        app.personalLifeDex.update(resetPage: true) { $0.search = "" }; XCTAssertEqual(words(), "")
+    }
+    /// The reasons of 待核对 are read whole in every language: in a row of the list, beside what leads there, and on at most two lines of the page in the smallest window.
+    func testEveryReasonFitsWhereItStands() throws {
+        let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Sources/LinnetApp/Resources/Translations.json")
+        try InterfaceLanguage.load(Data(contentsOf: sources)); defer { InterfaceLanguage.use(.chinese) }
+        let taxon = Taxon(id: UUID(), fields: TaxonFields(scientificName: "Avis ficta"), metadata: RecordMetadata(createdAt: Date(), updatedAt: Date(), revision: 1, originDeviceID: UUID(), deletedAt: nil))
+        func letters(_ size: CGFloat, _ weight: NSFont.Weight = .regular, room: CGFloat = 0) -> [NSAttributedString.Key: Any] { [.font: NSFont.systemFont(ofSize: size, weight: weight), .kern: size * room] }
+        for language in [InterfaceLanguage.chinese, .japanese, .english] {
+            InterfaceLanguage.use(language)
+            for kind in [LifeDexQuestion.Kind.captureTimeMissing, .captureDateConflict, .photoMissing, .taxonomyChanged, .nameMismatch] {
+                let question = LifeDexQuestion(personID: UUID(), taxon: taxon, number: nil, kind: kind, photoID: nil)
+                // Beside the picture, the gaps and the arrow.
+                let answer = (question.answer as NSString).size(withAttributes: letters(11.5, .semibold)).width + 14, list = LifeDexQuestionsButton.width - 12 - 18 - 40 - 39 - answer
+                XCTAssertLessThan((question.shortReason as NSString).size(withAttributes: letters(11.5)).width, list, "\(language) \(kind)")
+                // One about the classification stands over the page, with all its width.
+                guard kind != .taxonomyChanged else { continue }
+                let size: CGFloat = language == .chinese ? 15 : 13, column = SpeciesPageGeometry(page: CGSize(width: 920, height: 634)).text, one = (question.reason as NSString).size(withAttributes: letters(size, room: 0.03))
+                let two = (SpeciesText.parted(question.reason) as NSString).boundingRect(with: CGSize(width: column, height: 1000), options: .usesLineFragmentOrigin, attributes: letters(size, room: 0.03))
+                XCTAssertTrue(one.width <= column || two.height < one.height * 2.5, "\(language) \(kind)")
+            }
+            // The column of photos in the list of sightings is as wide for three digits as for none, so that the counts beside it stay in line.
+            for wide in [true, false] { XCTAssertLessThanOrEqual((SpeciesSightingRow.works(888, wide: wide) as NSString).size(withAttributes: letters(13, room: 0.03)).width, SpeciesSightingRow.worksWidth(wide: wide), "\(language)") }
+        }
+    }
     /// Each question leads to the page where it is settled.
     func testAnsweringAQuestionGoesWhereItIsSettled() {
         var settings: [AtlasSettingsCategory] = []
         app.answer(.nameMismatch, photoID: nil) { settings.append($0) }
-        XCTAssertEqual(app.selection, .inbox); XCTAssertEqual(app.shownOrganizeSection, .mappings)
+        XCTAssertEqual(app.selection, .inbox); XCTAssertEqual(app.organizeSection, .mappings)
         app.answer(.photoMissing, photoID: UUID()) { settings.append($0) }
-        XCTAssertEqual(app.shownOrganizeSection, .missingWorks); XCTAssertEqual(settings, [])
+        XCTAssertEqual(app.organizeSection, .missingWorks); XCTAssertEqual(settings, [])
         app.answer(.taxonomyChanged, photoID: nil) { settings.append($0) }
         XCTAssertEqual(settings, [.taxonomy])
     }

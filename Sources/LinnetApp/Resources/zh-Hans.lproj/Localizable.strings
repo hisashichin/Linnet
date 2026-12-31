@@ -3,7 +3,7 @@
 "nav.species" = "图鉴";
 "nav.photos" = "照片";
 "nav.statistics" = "统计";
-"nav.inbox" = "整理";
+"nav.inbox" = "添加";
 "nav.settings" = "设置";
 "library.loading" = "正在打开资料库…";
 "library.openFailed" = "无法打开资料库";
@@ -29,11 +29,11 @@
 "error.missingDatabase" = "资料库缺少数据库文件，请从备份恢复。";
 "error.nonemptyLibrary" = "此文件夹不为空，请使用其他名称。";
 "error.newerLibrary" = "此资料库由较新版本的 Linnet 创建，请先更新 App。";
-"error.integrity" = "资料库已损坏，请从备份恢复。文件未作更改。";
+"error.integrity" = "资料库已损坏，请从备份恢复。";
 
-"experience.import" = "导入";
+"experience.import" = "添加";
 "experience.importCSV" = "导入 eBird 清单…";
-"experience.importJPEG" = "添加成片…";
+"experience.importPhotos" = "添加照片…";
 "experience.backup" = "备份与恢复…";
 "experience.find" = "搜索当前页面";
 "experience.go" = "前往";
@@ -50,3 +50,4 @@
 "validation.reason" = "请填写原因。";
 "validation.code" = "代码只能使用英文字母和数字。";
 "validation.alias" = "相机信息不能为空。";
+"validation.lastMember" = "至少保留一位启用的成员。";

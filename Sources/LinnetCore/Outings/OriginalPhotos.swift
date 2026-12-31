@@ -14,6 +14,9 @@ public struct OriginalPhoto: Codable, Hashable, Sendable, Identifiable {
     public let camera: String?
     /// Set once its time was corrected in the app (`corrected(to:)`): what the camera recorded. Never in the scan's own notes.
     public internal(set) var cameraClock: CameraClock?
+    /// Set on a finished photo without its original, which an outing identifies in the original's place (`init(work:…)`): what is
+    /// said of it is the photo's own, and there are no stars or .xmp. Never in the scan's notes.
+    public private(set) var workID: UUID?
     public var id: String { path }
     public var date: String? { capturedAt.map { String($0.prefix(10)) } }
     public var stem: String { ((path as NSString).lastPathComponent as NSString).deletingPathExtension }
@@ -24,6 +27,17 @@ public struct OriginalPhoto: Codable, Hashable, Sendable, Identifiable {
         self.path = path; self.fileSize = fileSize; self.modified = modified; self.capturedAt = capturedAt
         self.subsecond = subsecond; self.latitude = latitude; self.longitude = longitude; self.camera = camera
     }
+    public init(work: OutingWork, file: URL?) {
+        let values = try? file?.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+        self.init(path: Self.workFolder + "/" + work.photoID.uuidString + "/" + work.stem + "." + (file?.pathExtension ?? "jpg"), fileSize: Int64(values?.fileSize ?? 0),
+                  modified: values?.contentModificationDate?.timeIntervalSince1970 ?? 0, capturedAt: work.capturedAt, subsecond: work.subsecond,
+                  latitude: work.latitude, longitude: work.longitude, camera: work.camera)
+        workID = work.photoID
+    }
+    /// No folder of a disk: the first part of such a photo's path.
+    static let workFolder = "finished"
+    /// Shots are one burst only within one folder; finished photos lie in one here.
+    var burstFolder: String { workID == nil ? folder : Self.workFolder }
 }
 
 public enum OriginalScanner {
@@ -127,6 +141,18 @@ public enum OriginalScanner {
         return cameraWritten(properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any] ?? [:])
     }
 
+    /// Where a photo's GPS facts put it; nil when they say nothing, or nothing possible.
+    static func position(_ gps: [CFString: Any]) -> (latitude: Double, longitude: Double)? {
+        func coordinate(_ key: CFString, _ ref: CFString, negative: String) -> Double? {
+            guard let value = (gps[key] as? NSNumber)?.doubleValue, value.isFinite else { return nil }
+            return (gps[ref] as? String)?.uppercased() == negative ? -abs(value) : value
+        }
+        guard let lat = coordinate(kCGImagePropertyGPSLatitude, kCGImagePropertyGPSLatitudeRef, negative: "S"),
+              let lon = coordinate(kCGImagePropertyGPSLongitude, kCGImagePropertyGPSLongitudeRef, negative: "W"),
+              abs(lat) <= 90, abs(lon) <= 180, !(lat == 0 && lon == 0) else { return nil }
+        return (lat, lon)
+    }
+
     private static func read(_ url: URL, path: String, size: Int64, modified: Double, isRaw: Bool) -> OriginalPhoto? {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, [kCGImageSourceShouldCache: false] as CFDictionary) as? [CFString: Any] else { return nil }
@@ -142,15 +168,9 @@ public enum OriginalScanner {
                 captured = day + "T" + time
             }
         }
-        func coordinate(_ key: CFString, _ ref: CFString, negative: String) -> Double? {
-            guard let value = (gps[key] as? NSNumber)?.doubleValue, value.isFinite else { return nil }
-            return (gps[ref] as? String)?.uppercased() == negative ? -abs(value) : value
-        }
-        let lat = coordinate(kCGImagePropertyGPSLatitude, kCGImagePropertyGPSLatitudeRef, negative: "S")
-        let lon = coordinate(kCGImagePropertyGPSLongitude, kCGImagePropertyGPSLongitudeRef, negative: "W")
-        let valid = lat.map { abs($0) <= 90 } == true && lon.map { abs($0) <= 180 } == true && !(lat == 0 && lon == 0)
+        let place = position(gps)
         return OriginalPhoto(path: path, fileSize: size, modified: modified, capturedAt: captured,
-            subsecond: exif[kCGImagePropertyExifSubsecTimeOriginal] as? String, latitude: valid ? lat : nil, longitude: valid ? lon : nil,
+            subsecond: exif[kCGImagePropertyExifSubsecTimeOriginal] as? String, latitude: place?.latitude, longitude: place?.longitude,
             camera: tiff[kCGImagePropertyTIFFModel] as? String)
     }
 }
@@ -229,7 +249,7 @@ public enum OutingPlacer {
     public static func bursts(_ photos: [OriginalPhoto]) -> [[OriginalPhoto]] {
         var groups: [[OriginalPhoto]] = []
         for photo in photos {
-            if let last = groups.last?.last, last.date == photo.date, last.folder == photo.folder, let a = last.seconds, let b = photo.seconds, (0...2).contains(b - a) { groups[groups.count - 1].append(photo) }
+            if let last = groups.last?.last, last.date == photo.date, last.burstFolder == photo.burstFolder, let a = last.seconds, let b = photo.seconds, (0...2).contains(b - a) { groups[groups.count - 1].append(photo) }
             else { groups.append([photo]) }
         }
         return groups

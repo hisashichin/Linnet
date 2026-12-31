@@ -291,7 +291,7 @@ struct ReviewStampsPage: View {
                     ZStack(alignment: .topLeading) {
                         Color.clear
                         Rectangle().fill(.white.opacity(0.14)).frame(height: 1)
-                        ReviewLine(text: model.source.title(kind), size: grid.pick(13, 15, 19), weight: .medium, color: .white.opacity(on ? 1 : hot || !quiet ? 0.9 : 0.5), x: 0, y: row / 2 + grid.pick(4.6, 5.4, 6.8), limit: wide - 60)
+                        ReviewLine(text: model.source.title(kind), size: grid.pick(13, 15, 19), weight: .medium, color: .white.opacity(on ? 1 : hot || !quiet ? 0.9 : 0.5), x: 0, y: row / 2 + grid.pick(4.6, 5.4, 6.8), limit: wide - ReviewInk.edges(model.source.figure(kind), size: grid.pick(11.5, 13, 16), weight: .regular).width - 6)
                         ReviewLine(text: model.source.figure(kind), size: grid.pick(11.5, 13, 16), color: .white.opacity(on ? 0.79 : hot || !quiet ? 0.62 : 0.38), x: wide, y: row / 2 + grid.pick(4.6, 5.4, 6.8), trailing: true)
                     }
                     .frame(width: wide, height: row).contentShape(.rect)

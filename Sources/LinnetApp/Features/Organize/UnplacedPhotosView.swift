@@ -7,7 +7,7 @@ struct UnplacedPhotosView: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var status = UnplacedStatus.shared
     var body: some View {
-        ImportPage(step: nil) {
+        ImportPage {
             ImportTitleRow(title: L("未归入的照片"), subtitle: status.found.count > 0 ? L("\(status.found.count) 张 · 归入后可在出行中查看") : "") { MakeAllButton() }
         } content: {
             UnplacedDoneNote()
@@ -30,7 +30,7 @@ struct UnplacedStartView: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var status = UnplacedStatus.shared
     var body: some View {
-        ImportPage(step: nil) {
+        ImportPage {
             ImportTitleRow(title: L("拍摄的照片"), subtitle: L("\(status.found.count) 张没有对应的清单，可直接创建出行")) {
                 Button(L("导入 eBird 清单")) { Task { await model.chooseObservationCSV() } }.buttonStyle(AtlasTintedButtonStyle(height: 32)).disabled(model.isBusy)
                 MakeAllButton()
@@ -143,7 +143,7 @@ private struct UnplacedGroupSection: View {
     private var root: URL? { model.selectedPersonID.flatMap(outings.savedRoot) }
 
     private var title: String {
-        guard let date = group.date else { return L("缺少拍摄时间") }
+        guard let date = group.date else { return L("无拍摄时间") }
         guard group.makesOuting, let start = group.start, let end = group.end else { return PhotoTimeline.fullDayTitle(date) }
         return PhotoTimeline.fullDayTitle(date) + " · " + (start == end ? start : start + "–" + end)
     }
@@ -151,20 +151,14 @@ private struct UnplacedGroupSection: View {
         let count = [group.originals.isEmpty ? nil : L("\(group.originals.count) 张"), group.works.isEmpty ? nil : L("成片 \(group.works.count) 张")].compactMap { $0 }.joined(separator: " · ")
         // A place one has been to says most: where they were taken, and what an outing of them will be called.
         if group.makesOuting, let near = UnplacedStatus.shared.near[group.id] { return count + " · " + L("\(shortPlaceName(near.name))附近") }
-        switch group.reason {
-        case .noOuting: return count + " · " + L("当天没有出行")
-        case .away: return count + " · " + L("拍摄地点不在当天的出行附近")
-        case .undecided(let keys): return count + " · " + L("当天有 \(keys.count) 次出行，无法判断所属出行")
-        case .future: return count + " · " + L("日期在将来")
-        case .noTime: return count
-        }
+        return group.date == nil ? count : count + " · " + group.reason.text
     }
 
     @ViewBuilder private var actions: some View {
         switch group.reason {
         case .noOuting, .away, .undecided:
             // A camera a day or more off has its photos here, not with their outing.
-            Button(L("修正时间…")) { dating.toggle() }.buttonStyle(AtlasTintedButtonStyle())
+            Button(L("修正时间…")) { dating.toggle() }.buttonStyle(AtlasTintedButtonStyle(symbol: "chevron.down"))
                 .atlasFloatingMenu(isPresented: $dating, width: CameraClockEditor.width) {
                     if dating {
                         CameraClockChooser(cameras: CameraTimes.of(group.originals, works: group.works) { photo in root?.appendingPathComponent(photo.path) }, model: model, close: { dating = false }) { camera, shift in
@@ -183,7 +177,7 @@ private struct UnplacedGroupSection: View {
             if !outings.outings.isEmpty {
                 Button(L("归入…")) { choosing.toggle() }.buttonStyle(AtlasTintedButtonStyle(symbol: "chevron.down"))
                     .atlasFloatingMenu(isPresented: $choosing, width: 360) {
-                        OutingChooser(group: group) { outing in choosing = false; Task { await outings.assign(group, to: outing, undoManager: undoManager) } }.environmentObject(model)
+                        OutingChooser(date: group.date, first: group.undecided) { outing in choosing = false; Task { await outings.assign(group, to: outing, undoManager: undoManager) } }.environmentObject(model)
                     }
                     .accessibilityIdentifier("unplaced.assign")
             }
@@ -215,9 +209,11 @@ private struct WorkThumbnail: View {
 }
 
 /// The member's outings, the nearest days first; one click puts the photos there.
-private struct OutingChooser: View {
+struct OutingChooser: View {
     @EnvironmentObject private var model: AppModel
-    let group: UnplacedPhotos.Group
+    /// When the photos were taken, and the outings they could be of.
+    let date: String?
+    var first: [OutingKey] = []
     let choose: (Outing) -> Void
     @State private var outings: [(outing: Outing, days: Int)]?
     private static let rowHeight = AtlasPopoverStyle.rowHeight + 2
@@ -244,16 +240,19 @@ private struct OutingChooser: View {
         .padding(.vertical, 14).padding(.horizontal, 8).foregroundStyle(AtlasStyle.Palette.ink)
         .task {
             guard let person = model.selectedPersonID, let mine = try? await model.workspace.library().outings(personID: person) else { outings = []; return }
-            outings = Self.nearest(mine, to: group)
+            outings = Self.nearest(mine, to: date, first: Set(first))
         }
     }
     /// The outings it could be of come first, then by how many days lie between.
-    static func nearest(_ outings: [Outing], to group: UnplacedPhotos.Group) -> [(outing: Outing, days: Int)] {
-        var first: Set<OutingKey> = []
-        if case .undecided(let keys) = group.reason { first = Set(keys) }
-        let day = group.date.flatMap(OutingDays.number) ?? 0
+    static func nearest(_ outings: [Outing], to date: String?, first: Set<OutingKey>) -> [(outing: Outing, days: Int)] {
+        let day = date.flatMap(OutingDays.number) ?? 0
         return outings.map { ($0, abs((OutingDays.number($0.date) ?? 0) - day)) }.sorted { (first.contains($0.0.id) ? 0 : 1, $0.1, $1.0.date) < (first.contains($1.0.id) ? 0 : 1, $1.1, $0.0.date) }
     }
+}
+
+extension UnplacedPhotos.Group {
+    /// Outings of its day it could be of.
+    var undecided: [OutingKey] { if case .undecided(let keys) = reason { keys } else { [] } }
 }
 
 enum OutingDays {
@@ -267,7 +266,7 @@ enum OutingDays {
 }
 
 /// The day and time the first photo was taken; the others follow it.
-private struct CaptureTimeEditor: View {
+struct CaptureTimeEditor: View {
     let group: UnplacedPhotos.Group
     let save: (String) -> Void
     @State private var day: String?
@@ -327,6 +326,9 @@ struct PhotoOutingBadge: View {
                     .padding(10).onAppear { typing = true }
                 } else {
                     AtlasMenuRow(title: L("修改地点名称…")) { naming = true }
+                    if let gap = outings.gaps.item(outings.selectedID ?? OutingKey(personID: made.personID, date: made.date, place: "")) {
+                        AtlasMenuRow(title: L("不补记到 eBird")) { open = false; Task { await outings.dismissGaps(gap.keys, undoManager: undoManager) } }
+                    }
                     AtlasMenuRow(title: L("取消本次出行")) { open = false; Task { await outings.removePhotoOutings([made], undoManager: undoManager) } }
                 }
             }

@@ -36,7 +36,7 @@ final class CoverEditorTests: XCTestCase {
         // The app's own cut; the cut chosen before; and that one no longer fitting, since the picture has another shape now.
         for (crop, expected) in [(nil, own), (chosen, chosen.rect), (CoverCrop(x: 0, y: 0, width: 0.5, height: 0.5, aspect: 1), own)] as [(CoverCrop?, CGRect)] {
             var saved: [CoverChoice?] = []
-            let subject = CoverEditor.Subject(title: "TEST", subtitle: "TEST", works: [], originals: [.init(key: "one", url: file)], current: crop.map { CoverChoice(picture: .original("one"), crop: $0) }, isChosen: crop != nil, automatic: .original("one"), ownCut: { _ in own }) { saved.append($0) }
+            let subject = CoverEditor.Subject(title: "TEST", subtitle: "TEST", works: [], originals: [.init(key: "one", url: file)], current: crop.map { CoverChoice(picture: .original("one"), crop: $0) }, isChosen: crop != nil, automatic: .original("one"), ownCut: { _ in own }) { choice, _ in saved.append(choice) }
             let host = NSHostingView(rootView: CoverEditor(subject: subject).environmentObject(AppModel())), size = host.fittingSize
             let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false; window.contentView = host; window.orderBack(nil); defer { window.close() }

@@ -1,7 +1,7 @@
 import CoreGraphics
 import CoreImage
 
-/// How the desk brightens a dark photo for looking and for "识别此处". Nothing is written to the original or to Lightroom.
+/// How the desk brightens a dark photo for looking and for "画框识别". Nothing is written to the original or to Lightroom.
 /// Three controls of Lightroom's basic panel, each starting in the middle: the ones that show a bird better. Contrast and
 /// blacks hardly changed what could be seen of one, and whites did what exposure does.
 struct DeskAdjustment: Equatable, Hashable, Sendable {

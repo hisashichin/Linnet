@@ -1,3 +1,4 @@
+import Combine
 import LinnetCore
 import SwiftUI
 
@@ -46,7 +47,7 @@ struct DeskMenuActions {
     let candidate: (Int, Bool) -> Void
     let skip: () -> Void
     let reject: () -> Void
-    let identifyHere: () -> Void
+    let drawBox: () -> Void
     let search: () -> Void
     let pick: () -> Void
     let exclude: () -> Void
@@ -62,11 +63,40 @@ extension FocusedValues {
     @Entry var deskMenu: DeskMenuActions?
 }
 
+/// What the menu bar asks of 出行. It hears of a change only when an answer is another: watching the outings themselves, every photo read
+/// made the menus anew.
+@MainActor final class OutingMenus: ObservableObject {
+    struct Answers: Equatable {
+        /// An outing is on the page, not the desk or the map over it, and the desk has something of it to open on.
+        var identifies = false, picks = false
+        var hasFilters = false
+        @MainActor init(_ outings: OutingsModel) {
+            let shows = outings.selected != nil && outings.desk == nil && outings.browsing != .map
+            identifies = shows && !outings.openGroups.isEmpty
+            picks = shows && !outings.photos.isEmpty
+            hasFilters = outings.hasFilters
+        }
+    }
+    @Published private(set) var answers: Answers
+    private var following: AnyCancellable?
+    init(_ outings: OutingsModel) {
+        answers = Answers(outings)
+        // `objectWillChange` comes before the change: the new values are read on the next turn.
+        following = outings.objectWillChange.throttle(for: .milliseconds(200), scheduler: DispatchQueue.main, latest: true).receive(on: DispatchQueue.main)
+            .sink { [weak self, weak outings] in
+                guard let self, let outings else { return }
+                let now = Answers(outings); if now != answers { answers = now }
+            }
+    }
+}
+
 struct AtlasCommands: Commands {
     @ObservedObject var model: AppModel
+    @ObservedObject private var outings: OutingMenus
     @FocusedObject private var presentation: AtlasToolbarPresentation?
     @FocusedValue(\.deskMenu) private var desk
     @AppStorage(PhotoWallSize.key) private var wallSize = 1
+    init(model: AppModel) { self.model = model; outings = model.outingMenus }
 
     var body: some Commands {
         // The app's own page names its sources; the system's panel stands in where 设置 cannot open (during the first setup).
@@ -99,16 +129,16 @@ struct AtlasCommands: Commands {
         }
         CommandGroup(after: .importExport) {
             Menu(L10n.text("experience.import")) {
+                Button(L10n.text("experience.importPhotos")) { run { await $0.choosePhotosToAdd() } }
+                    .keyboardShortcut("i", modifiers: [.command])
                 Button(L10n.text("experience.importCSV")) { run { await $0.chooseObservationCSV() } }
                     .keyboardShortcut("i", modifiers: [.command, .shift])
-                Button(L("添加原片…")) { run { await $0.chooseOriginalsToAdd() } }
-                Button(L10n.text("experience.importJPEG")) { run { await $0.chooseWorksToAdd() } }
-                    .keyboardShortcut("i", modifiers: [.command])
             }.disabled(!canUseLibrary)
             Button(L10n.text("experience.backup")) {
                 guard model.allowsWorkspaceCommands else { return }
                 model.isMaintenancePresented = true
-            }.disabled(!canUseLibrary)
+            // With no library open too: one that is damaged is put back from here.
+            }.disabled(!model.allowsWorkspaceCommands)
         }
         CommandGroup(after: .textEditing) {
             Button(L10n.text("experience.find")) { model.requestPageSearch() }
@@ -125,11 +155,14 @@ struct AtlasCommands: Commands {
                 }
             }
             .disabled(!model.supportsInspector || !model.offersInspector)
+            // Without keys of its own, as in the viewer. The title changes, as the system's own item for the window does.
+            Button(model.isPhotoImmersive ? L("退出全屏") : L("全屏看照片")) { model.togglePhotoFullScreen() }
+                .disabled(!model.canTogglePhotoFullScreen)
             Divider()
             Button(L("继续鉴定")) { Task { await model.outingsModel.continueIdentifying() } }
-                .disabled(!opensDesk)
+                .disabled(!showsOutings || !outings.answers.identifies)
             Button(L("继续选片")) { model.outingsModel.startPicking() }
-                .disabled(!opensDesk)
+                .disabled(!showsOutings || !outings.answers.picks)
             Divider()
             Button(L10n.text("action.refresh")) { run { await $0.refresh() } }
                 .keyboardShortcut("r")
@@ -147,16 +180,14 @@ struct AtlasCommands: Commands {
                 .disabled(model.snapshot == nil || !model.allowsNavigation)
             }
             Divider()
-            Button(L("年度回顾")) { model.openPage(.dashboard); model.wantsReview = true }
+            Button(L("年度回顾")) { model.showReview() }
                 .disabled(model.reviewCover == nil || model.review != nil || !model.allowsNavigation)
         }
         CommandMenu(L("鉴定")) { deskItems }
     }
 
-    /// On the outing page with an outing open and the desk not yet over it.
-    private var opensDesk: Bool {
-        model.selection == .outings && model.outingsModel.selected != nil && model.outingsModel.desk == nil && model.allowsWorkspaceCommands
-    }
+    /// 出行 is on screen, with no photo open large over it.
+    private var showsOutings: Bool { model.selection == .outings && !model.isViewingPhoto && model.allowsWorkspaceCommands }
 
     /// The desk's keys as menu items, in the order of its own key list (the “?” in its toolbar).
     @ViewBuilder private var deskItems: some View {
@@ -193,7 +224,7 @@ struct AtlasCommands: Commands {
             deskItem(L("非鸟类", as: "menu"), "0") { $0.candidate(0, false) }
             deskItem(L("跳过本组", as: "menu"), .space) { $0.skip() }
             deskItem(L("移出本组", as: "menu"), "x") { $0.reject() }
-            deskItem(L("识别此处", as: "menu"), "r") { $0.identifyHere() }
+            deskItem(L("画框识别", as: "menu"), "r") { $0.drawBox() }
             deskItem(L("搜索物种", as: "menu"), "/") { $0.search() }
         }
         Divider()

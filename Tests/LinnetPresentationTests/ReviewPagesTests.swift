@@ -108,6 +108,33 @@ import XCTest
             }
         }
     }
+    /// A place's name stands clear of what is there; where it may cross the lines, over as few of them as can be.
+    func testAPlacesNameFindsRoomBesideItsDot() {
+        let room = CGRect(x: 0, y: 0, width: 400, height: 400), size = CGSize(width: 80, height: 30), boxes = ReviewNamePlace.around(CGPoint(x: 200, y: 200), 8, size).map { CGRect(origin: $0.at, size: size) }
+        func choose(last: Int? = nil, taken: [CGRect] = [], lines: [CGRect] = [], crosses: Bool = false) -> Int? { ReviewNamePlace.choose(boxes, last: last, room: room, taken: taken, lines: lines, crosses: crosses) }
+        XCTAssertEqual(boxes.count, 8); XCTAssertEqual(choose(), 0); XCTAssertEqual(choose(last: 3), 3, "it keeps its side")
+        XCTAssertEqual(choose(taken: [boxes[0]]), 1); XCTAssertNil(choose(taken: [room], crosses: true), "never over a dot or another name")
+        // A line through every place: two parts of it at the first, one at the others.
+        let lines = boxes.map { CGRect(x: $0.midX, y: $0.midY, width: 1, height: 1) } + [CGRect(x: boxes[0].maxX - 3, y: boxes[0].midY, width: 1, height: 1)]
+        XCTAssertNil(choose(lines: lines)); let over = choose(lines: lines, crosses: true); XCTAssertNotNil(over); XCTAssertNotEqual(over, 0)
+        XCTAssertEqual(ReviewNamePlace.cut("Tsukimi Wetland Park", to: 14), "Tsukimi Wetla…"); XCTAssertEqual(ReviewNamePlace.cut("Shiokaze Kaigan", to: 10), "Shiokaze…"); XCTAssertEqual(ReviewNamePlace.cut("潮風海岸", to: 8), "潮風海岸")
+    }
+    /// Two parks of one name say their towns on the map, and only they; where the towns are the names, two places of one town have their own.
+    func testPlacesOfOneNameAreToldApart() throws {
+        let now = Date(), person = Person(id: UUID(), displayName: "Hana Tori", photographerCode: "HT", isActive: true, metadata: RecordMetadata(createdAt: now, updatedAt: now, revision: 1, originDeviceID: UUID(), deletedAt: nil))
+        func said(_ places: [(name: String, latitude: Double, longitude: Double)], regions: [String] = []) throws -> [String] {
+            let outings = places.enumerated().map { i, place in Outing(id: OutingKey(personID: person.id, date: "2026-0\(i + 1)-05", place: "P\(i)", checklist: "S\(i)"), person: person, placeName: place.name, latitude: place.latitude, longitude: place.longitude, regionCode: regions.isEmpty ? "JP-13" : regions[i], checklists: [], species: []) }
+            let review = YearReview.make(year: 2026, outings: outings, entries: [], works: [], today: "2026-12-26"), earth = ReviewEarth(places: review.places.map { ($0.latitude, $0.longitude) }, regions: [])
+            let model = try XCTUnwrap(ReviewPlacesModel(review, earth: earth, palette: .of(year: 2026))); XCTAssertEqual(model.beads.count, places.count, "all apart")
+            return model.beads.map { $0.name + "|" + $0.note }.sorted()
+        }
+        XCTAssertEqual(try said([("青空市--月見湿地公園", 35.70, 139.40), ("星野町--月見湿地公園", 35.80, 139.10), ("青空市--潮風海岸", 35.90, 139.50)]), ["月見湿地公園|星野町 · 1 天", "月見湿地公園|青空市 · 1 天", "潮風海岸|1 天"])
+        XCTAssertEqual(try said([("青空市--月見湿地公園", 35.70, 139.40), ("青空市--潮風海岸", 36.70, 139.40), ("白浜村--珊瑚礁", 26.20, 127.70)]), ["月見湿地公園|青空市 · 1 天", "潮風海岸|青空市 · 1 天", "白浜村|1 天"])
+        // Without a town in the name there is the region, where it differs.
+        let parks = [("TEST Park", 35.70, 139.40), ("TEST Park", 36.40, 139.10)]
+        XCTAssertEqual(try said(parks), ["TEST Park|1 天", "TEST Park|1 天"])
+        XCTAssertEqual(try said(parks, regions: ["JP-13", "JP-10"]), ["\(OutingRegions.name(code: "JP-10")) · 1 天", "\(OutingRegions.name(code: "JP-13")) · 1 天"].map { "TEST Park|" + $0 }.sorted())
+    }
     /// A window closed over the review puts it away; another window, or a panel, does not.
     func testTheReviewGoesWithItsWindow() async throws {
         let app = AppModel(), cover = ReviewCover(content()); cover.frame = CGRect(x: 0, y: 0, width: 600, height: 300)

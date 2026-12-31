@@ -142,7 +142,7 @@ struct DownloadSummary: Equatable {
     static func refusal(_ file: ObservationImportFile, _ summary: DownloadSummary) -> String? {
         if file.format == .ebirdLifeList { return L("此文件是物种汇总，请选择 MyEBirdData") }
         if file.format != .ebirdMyData { return L("请选择从 eBird 下载的 MyEBirdData") }
-        if summary.problems > 0 { return L("有 \(summary.problems) 行无法读取，请完成设置后在“整理”中导入") }
+        if summary.problems > 0 { return L("有 \(summary.problems) 行无法读取，请完成设置后在“添加”中导入") }
         if summary.checklists == 0 { return L("文件中没有清单") }
         return nil
     }

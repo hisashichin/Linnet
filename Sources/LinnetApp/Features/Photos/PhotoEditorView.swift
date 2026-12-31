@@ -56,7 +56,7 @@ struct PhotoEditorView: View {
         }
         .interactiveDismissDisabled(model.isEditingArchive)
         .sheet(isPresented: $showsRemoval) {
-            ArchiveReasonSheet(title: L("移除 \(photos.count) 张照片"), message: L("照片不再出现在照片页、图鉴和统计中，文件保留在原处。可在“设置 › 资料库”中恢复。"), action: L("移除")) { reason in
+            ArchiveReasonSheet(title: L("移除 \(photos.count) 张照片"), message: L("照片不再出现在照片页、图鉴和统计中，文件保留在原处。可在“设置 › 资料库”中恢复。", as: several ? nil : "one"), action: L("移除")) { reason in
                 try await model.removePhotos(selection, reason: reason)
                 dismiss()
             }

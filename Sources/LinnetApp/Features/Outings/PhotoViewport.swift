@@ -23,6 +23,10 @@ struct PhotoViewport: Equatable {
         return CGRect(x: center.x - size.width / 2, y: center.y - size.height / 2, width: size.width, height: size.height).intersection(CGRect(origin: .zero, size: imageSize))
     }
 
+    /// A part of the photo in view coordinates, and the photo pixel under a point of the view.
+    func view(_ part: CGRect) -> CGRect { let frame = frame; return CGRect(x: frame.minX + part.minX * scale, y: frame.minY + part.minY * scale, width: part.width * scale, height: part.height * scale) }
+    func pixel(_ point: CGPoint) -> CGPoint { guard scale > 0 else { return .zero }; let frame = frame; return CGPoint(x: (point.x - frame.minX) / scale, y: (point.y - frame.minY) / scale) }
+
     mutating func fit() {
         scale = fitScale; center = CGPoint(x: imageSize.width / 2, y: imageSize.height / 2)
     }

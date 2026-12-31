@@ -2,11 +2,25 @@ import Foundation
 
 extension LibraryStore {
     public func browsePhotos(_ filter: PhotoBrowseFilter = PhotoBrowseFilter(), limit: Int = 200, offset: Int = 0) throws -> PhotoBrowsePage {
-        guard (1...500).contains(limit), offset >= 0 else { throw AtlasDataError.invalidField("pagination") }
+        // Up to ten thousand: every page puts all that match in order again, so a wall of forty thousand read by the five hundred took nine seconds.
+        guard (1...10_000).contains(limit), offset >= 0 else { throw AtlasDataError.invalidField("pagination") }
         let db = try connection(), query = try photoBrowseQuery(filter)
         let total = try Int(db.query("SELECT COUNT(*) AS n FROM photos p WHERE \(query.condition)", query.values).first!.integer("n"))
         let photos = try db.query("SELECT p.* FROM photos p WHERE \(query.condition) ORDER BY \(query.order),p.id ASC LIMIT ? OFFSET ?", query.values + [.integer(Int64(limit)), .integer(Int64(offset))]).map { try ArchiveRepository.decode(PhotoFields.self, $0) }
         return PhotoBrowsePage(photos: photos, total: total)
+    }
+
+    /// The first species of each of these photos, as `photoDetail` puts them in order.
+    public func firstTaxa(ofPhotos ids: [UUID]) throws -> [UUID: Taxon] {
+        let db = try connection(); var found: [UUID: UUID] = [:]
+        for row in try db.query("""
+            SELECT pt.photo_id AS photo,t.id AS taxon FROM photo_taxa pt JOIN taxa t ON t.id=pt.taxon_id AND t.deleted_at IS NULL
+            WHERE pt.deleted_at IS NULL AND pt.photo_id IN (SELECT value FROM json_each(?)) ORDER BY t.scientific_name,t.id
+            """, [.text(String(decoding: try JSONEncoder().encode(ids.map(\.uuidString)), as: UTF8.self))]) {
+            let photo = try row.uuid("photo"); if found[photo] == nil { found[photo] = try row.uuid("taxon") }
+        }
+        let taxa = try Dictionary(uniqueKeysWithValues: Set(found.values).map { ($0, try ArchiveRepository.record(TaxonFields.self, id: $0, in: db)) })
+        return found.compactMapValues { taxa[$0] }
     }
 
     /// How many photos match the filter, by the year they were taken (the corrected capture time when there is one).

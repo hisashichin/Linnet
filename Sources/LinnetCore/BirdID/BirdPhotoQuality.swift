@@ -55,7 +55,7 @@ extension BirdPhotoQuality {
     /// Measures the bird inside `area` (where the identifier found it). Nil when the photo cannot be read.
     public static func measure(_ url: URL, area: CGRect) -> BirdPhotoQuality? {
         guard let image = BirdIdentifier.load(url) else { return nil }
-        return measure(image, area: area, focus: NikonFocusReader.read(url))
+        return measure(image, area: area, focus: CameraFocusReader.read(url))
     }
 
     public static func measure(_ image: CGImage, area: CGRect, focus: CameraFocusArea? = nil) -> BirdPhotoQuality? {
@@ -66,10 +66,9 @@ extension BirdPhotoQuality {
         // Which part of the area is the bird: under the camera's focus box, else nearest the middle of the area.
         let ax = area.width / CGFloat(mask.width), ay = area.height / CGFloat(mask.height)
         var label: UInt8 = 0
-        if let focus, focus.imageSize.width > 0, focus.imageSize.height > 0 {
-            let k = CGFloat(image.width) / focus.imageSize.width
-            let box = CGRect(x: ((focus.center.x - focus.size.width / 2) * k - area.minX) / ax, y: ((focus.center.y - focus.size.height / 2) * k - area.minY) / ay,
-                             width: focus.size.width * k / ax, height: focus.size.height * k / ay)
+        if let focus = focus?.fitted(frame.size), focus.size.width > 0, focus.size.height > 0 {
+            let box = CGRect(x: (focus.center.x - focus.size.width / 2 - area.minX) / ax, y: (focus.center.y - focus.size.height / 2 - area.minY) / ay,
+                             width: focus.size.width / ax, height: focus.size.height / ay)
             label = mask.mostCommon(in: box)
         }
         if label == 0 { label = mask.nearestToMiddle() }

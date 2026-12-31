@@ -22,6 +22,8 @@ extension AppModel {
         let available = snapshot?.people.filter(\.isAvailableForPerspective) ?? []
         selectedPersonID = saved.flatMap { id in available.contains { $0.id == id } ? id : nil } ?? available.first?.id
     }
+    /// Left out of use, this member would leave every page without anybody to show.
+    func isOnlyActive(_ person: Person) -> Bool { person.isAvailableForPerspective && perspectivePeople.allSatisfy { $0.id == person.id } }
     func choosePerspective(_ id: UUID) {
         guard !isBusy, !isActivatingLibrary, perspectivePeople.contains(where: { $0.id == id }) else { return }
         selectedPersonID = id

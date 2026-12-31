@@ -42,8 +42,8 @@ struct PersonEditorView: View {
                     }
                 }
                 SettingsGroup {
-                    SettingsRow(title: L("启用"), detail: L("停用后不再出现在成员列表中，已有资料保留")) {
-                        Toggle(L("启用"), isOn: $input.isActive).labelsHidden().toggleStyle(SettingsSwitchStyle())
+                    SettingsRow(title: L("启用"), detail: isOnlyOne ? L("至少保留一位启用的成员") : L("停用后不再出现在成员列表中，已有资料保留")) {
+                        Toggle(L("启用"), isOn: $input.isActive).labelsHidden().toggleStyle(SettingsSwitchStyle()).disabled(isOnlyOne)
                     }
                 }
                 if let error { SettingsError(text: error) }
@@ -57,6 +57,7 @@ struct PersonEditorView: View {
         .sheet(isPresented: $editingAvatar) { if let person { PersonAvatarEditor(person: person) } }
     }
 
+    private var isOnlyOne: Bool { person.map(model.isOnlyActive) ?? false }
     /// Left empty, the code is the one the name gives.
     private var codeHint: String { PersonCode.suggested(for: input.displayName, taken: (model.snapshot?.people ?? []).filter { $0.id != person?.id }.map(\.photographerCode)) }
 

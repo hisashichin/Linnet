@@ -18,7 +18,7 @@
   </p>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="Docs/Images/en/home-dark.webp">
-    <img src="Docs/Images/en/home-light.webp" alt="Home: the year's best photos, what to do next, and the latest species in the life list" width="860">
+    <img src="Docs/Images/en/home-light.webp" alt="Home: the year's outings as strips of their photos, what to do next, and the latest species in the life list" width="860">
   </picture>
   <p><a href="#features">Features</a> · <a href="#install">Install</a> · <a href="#your-photos-stay-yours">Privacy</a> · <a href="#questions">Questions</a> · <a href="#for-developers">For developers</a> · <a href="#credits-and-licence">Credits</a></p>
 </div>
@@ -36,7 +36,7 @@ Back from a morning of birding? Start an outing with your photos alone. Linnet u
 
 ### Every checklist is an outing
 
-Import your eBird data file to create an outing for each checklist, complete with the place, time and species recorded. Linnet uses capture times to match photos to those outings. No checklist? Start with photos instead.
+Import your eBird data file to create an outing for each checklist, complete with the place, time and species recorded. Linnet uses capture times to match photos to those outings. No checklist that day? The photos become an outing of their own.
 
 <p align="center">
   <picture>
@@ -69,7 +69,7 @@ Step through a burst with the keyboard to rate, pick or reject shots. Linnet onl
 
 ### Your birding life list, with your own photos.
 
-Linnet numbers species in the order you first saw them, including birds you didn’t photograph. Each species page shows its IUCN status and your sightings from the first one onwards. To see finished photos alongside those records, point Linnet to a folder of exports from an editor such as Lightroom.
+Linnet numbers species in the order you first saw them, including birds you didn’t photograph. A species page shows one day at a time: swipe through your sightings from the first one onwards, with the bird's IUCN status below. To see finished photos alongside those records, point Linnet to a folder of exports from an editor such as Lightroom.
 
 <p align="center">
   <picture>
@@ -127,7 +127,7 @@ From 1 December to 31 January, Home opens a review of the year: where you went, 
 </table>
 
 - **Back to eBird.** Birds you confirmed in photos but left off the checklist are listed, with a button that opens that checklist on eBird.
-- **Photos from a card or a disk** are copied or moved into folders by date, and each copy is checked.
+- **Photos from a card or a disk** are copied or moved into folders by date, and each copy is checked. Connect a camera's card, and Linnet offers to add its new photos.
 - **The camera's clock was wrong?** Correct the time once for each camera, and all its photos follow. For RAW files the new time goes into the .xmp.
 - **Several people** can share a library, each with their own records.
 - **Backups** hold the library with all its records, and are restored into a new folder, never over the library in use.
@@ -206,7 +206,7 @@ In Chinese: [Data model](Docs/DATA_MODEL.md) · [Design guide](Docs/UI_DESIGN_SY
 
 Copyright © 2026 hisashichin. Linnet’s own code is licensed under the [GNU General Public License](LICENSE), version 3 or, at your option, any later version published by the Free Software Foundation (`GPL-3.0-or-later`). It is distributed without warranty.
 
-This licence covers Linnet’s own code in the current v1.3.0 distribution, including the Mac app. The app icon is excluded. Third-party code, models and data retain their own terms.
+This licence covers Linnet’s own code in the current v1.4.0 distribution, including the Mac app. The app icon is excluded. Third-party code, models and data retain their own terms.
 
 | What | From | Licence |
 |---|---|---|

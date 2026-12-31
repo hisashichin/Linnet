@@ -189,8 +189,25 @@ import XCTest
         var state = FirstStepsState(); XCTAssertEqual(state.current, .checklists); XCTAssertEqual(state.title, "从一份 eBird 清单开始")
         state.works = 3; XCTAssertEqual(state.current, .checklists, "works already in the folder tick their own step only")
         state.outings = 44; state.species = 86; XCTAssertEqual(state.current, .originals); XCTAssertEqual(state.subtitle, "已有 44 次出行 · 86 种")
-        state.originals = 1347; XCTAssertNil(state.current); XCTAssertEqual(state.originalsLine, "1347 张，尚未归入出行")
+        state.originals = 1347; XCTAssertEqual(state.current, .identify); XCTAssertEqual(state.originalsLine, "1347 张，尚未归入出行")
         state.placed = 3; XCTAssertEqual(state.originalsLine, "已归入 3 次出行 · 1347 张")
+        // One outing identified shows how it goes; finished photos may be left out, and whoever has only those is through as well.
+        state.identified = 1; XCTAssertTrue(state.isThrough); XCTAssertNil(state.current); XCTAssertEqual(state.identifyLine, "已鉴定完 1 次出行")
+        state.works = 0; XCTAssertEqual(state.current, .works); XCTAssertFalse(state.isThrough); XCTAssertEqual(state.title, "最后，添加后期完成的成片")
+        state.originals = 0; state.works = 3; XCTAssertTrue(state.isThrough)
+    }
+    /// What a step says once it is done, or has come back, and what can be done where nothing can be identified yet.
+    func testFirstStepsSayWhatWasAddedAndWhatIsLeft() {
+        var state = FirstStepsState(outings: 4, species: 20, originals: 24)
+        XCTAssertEqual(state.current, .identify); XCTAssertTrue(state.needsOutings); XCTAssertEqual(state.identifyLine, "照片归入出行后才能鉴定"); XCTAssertEqual(state.subtitle, "已有 4 次出行 · 24 张原片")
+        XCTAssertEqual(state.worksLine, "后期处理并导出，确认物种后计入图鉴")
+        let person = UUID(); state.placed = 1; state.waiting = 24; state.next = OutingKey(personID: person, date: "2026-12-11", place: "TEST", checklist: "S1")
+        XCTAssertFalse(state.needsOutings); XCTAssertEqual(state.identifyLine, "自动识别后逐组确认，确认的鸟种计入图鉴"); XCTAssertEqual(state.subtitle, "已有 4 次出行 · 24 张原片")
+        // The outing was done, and a finished photo added to it has no species.
+        state.works = 3; state.waiting = 1
+        XCTAssertEqual(state.current, .identify); XCTAssertEqual(state.subtitle, "尚有 1 张照片待鉴定"); XCTAssertEqual(state.worksLine, "已添加 3 张")
+        // Works alone, of an outing: they are identified on its desk, with or without originals.
+        state.placed = 0; XCTAssertFalse(state.needsOutings); state.originals = 0; state.next = nil; XCTAssertFalse(state.needsOutings)
     }
 
     func testLinnetPictureShowsTheChosenPartWhole() {

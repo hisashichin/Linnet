@@ -257,6 +257,8 @@ struct StoredPhotoImage: View {
     var shown: (() -> Void)? = nil
     /// Its file cannot be read now, most often because its disk is not connected.
     var unreadable: (() -> Void)? = nil
+    /// A smaller copy at hand, for until the picture is read: the viewer was black meanwhile.
+    var before: NSImage? = nil
     /// What stands where a filling picture will be until it is read, everywhere the same quiet plate.
     var plate = AtlasStyle.Palette.raised
     @State private var subject: CGRect?
@@ -315,6 +317,7 @@ struct StoredPhotoImage: View {
                     Text(L("照片无法读取，所在磁盘可能未连接。")).font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.soft)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let before { Image(nsImage: before).resizable().scaledToFit()
             } else { ProgressView().controlSize(.small) }
         }
         .onChange(of: contents.disks) { _, _ in if failed { tries += 1 } }
@@ -412,6 +415,8 @@ struct OriginalCoverImage: View {
     let cover: OriginalCover
     var pixels = 1024
     var focus: PhotoFocus = .original
+    /// Says 原片 on it; a page that says so in words goes without.
+    var isMarked = true
     @State private var image: CGImage?
     @State private var subject: CGRect?
     @State private var shown: String?
@@ -430,7 +435,7 @@ struct OriginalCoverImage: View {
                 }
             }
             .animation(AtlasStyle.Motion.curve(AtlasStyle.Motion.change, reduceMotion: reduceMotion), value: shown == key)
-            .overlay(alignment: .bottomLeading) { OriginalMark() }
+            .overlay(alignment: .bottomLeading) { if isMarked { OriginalMark() } }
             .task(id: key) {
                 let wanted = key
                 if let crop = cover.crop {

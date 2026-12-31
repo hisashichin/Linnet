@@ -6,12 +6,11 @@ import SwiftUI
 /// control has its own stable item and Auto Layout constraints, never a page-wide HStack.
 enum AtlasToolbarSlot: String, CaseIterable {
     case title, search, inspector, pageSort, pageFilter, photoSize
-    case profile, viewerTitle, speciesBack
+    case profile, viewerTitle, speciesBack, addBack, speciesLeft
     var identifier: NSToolbarItem.Identifier { NSToolbarItem.Identifier("atlas." + rawValue) }
     var width: CGFloat {
         switch self {
         case .title: 100
-        case .speciesBack: 110
         case .photoSize: 118
         case .pageSort: AtlasControlMetrics.toolbarSize + Self.afterSearch
         case .pageFilter: AtlasControlMetrics.toolbarSize + Self.betweenButtons
@@ -35,11 +34,13 @@ enum AtlasToolbarSlot: String, CaseIterable {
         case .profile: L("切换成员")
         case .viewerTitle: L("当前照片")
         case .speciesBack: L("返回图鉴")
+        case .addBack, .speciesLeft: L("返回")
         }
     }
     @MainActor static func items(for model: AppModel) -> [NSToolbarItem.Identifier] {
-        // The setup assistant: only the two items that never leave the bar, which draw nothing meanwhile.
-        if model.setup != nil || model.review != nil { return [Self.title.identifier, .flexibleSpace, Self.profile.identifier] }
+        // The setup assistant: only the two items that never leave the bar, which draw nothing meanwhile. Without a library too there is
+        // nothing to search or to order.
+        if model.setup != nil || model.review != nil || model.snapshot == nil { return [Self.title.identifier, .flexibleSpace, Self.profile.identifier] }
         // The photo viewer: back, the day it belongs to and where in it, then only its inspector.
         if model.isViewingPhoto { return [Self.viewerTitle.identifier, .flexibleSpace, Self.inspector.identifier, Self.profile.identifier] }
         // A species page covers the whole panel: its way back takes the page title's place, like the viewer's.
@@ -48,20 +49,24 @@ enum AtlasToolbarSlot: String, CaseIterable {
         let page = model.selection ?? .dashboard
         // Nothing on the page yet: nothing to search, order or look at closer either.
         if !model.isPhotoImmersive, !model.isEmpty(page) {
-            // Importing belongs to 整理; the wall is always square, so no ratio switch.
+            // Importing belongs to 添加; the wall is always square, so no ratio switch.
             // Sort and filter sit beside the search on the pages that browse (the works wall has only an order).
             if page == .photos { context += [.search, .pageSort] }
             // They act on the list of outings, which the desk covers.
             if page == .outings, !model.outingsModel.showsDesk { context += [.search, .pageSort, .pageFilter] }
             // A species page has nothing to search, sort or filter.
             if page == .species, model.personalLifeDex.state.path.isEmpty { context += [.search, .pageSort, .pageFilter] }
-            // The works wall, and 整理's works: the three-way size switch, then the inspector (no zoom buttons, no filters).
-            // 整理's other items (names, imports) show only the title.
+            // The works wall, and the works to identify: the three-way size switch, then the inspector (no zoom buttons, no filters).
             if page == .photos || (page == .inbox && model.inboxTask?.isPhotoTask == true) { context += [.photoSize] }
             if model.supportsInspector { context += [.inspector] }
         }
-        return [Self.title.identifier, .flexibleSpace] + context.map(\.identifier) + [Self.profile.identifier]
+        // A page of 添加 opened from another covers the whole panel: its way back takes the title's place, as a species' does.
+        // 照片 and 出行 opened from a species' page have the way back to it there.
+        let first = page == .inbox && model.organizeBackTitle != nil ? Self.addBack : model.speciesBackTitle != nil ? .speciesLeft : .title
+        return [first.identifier, .flexibleSpace] + context.map(\.identifier) + [Self.profile.identifier]
     }
+    /// The way back in the title's place, as wide as the name in it needs.
+    var isBack: Bool { [.viewerTitle, .speciesBack, .addBack, .speciesLeft].contains(self) }
     @MainActor static func hasContext(for model: AppModel) -> Bool { items(for: model).count > 3 }
 }
 
@@ -71,6 +76,7 @@ struct AtlasNativeToolbar: NSViewRepresentable {
     @ObservedObject var presentation: AtlasToolbarPresentation
     /// Not read here (`AtlasToolbarSlot.items` asks the model): its change is what brings the bar up to date.
     var showsDesk = false
+    var showsMap = false
     var onChromeHeightChange: ((CGFloat) -> Void)? = nil
     @Environment(\.colorScheme) private var scheme
     func makeCoordinator() -> Coordinator { Coordinator(model: model, presentation: presentation) }
@@ -247,7 +253,7 @@ struct AtlasNativeToolbar: NSViewRepresentable {
             host.safeAreaRegions = []
             host.translatesAutoresizingMaskIntoConstraints = false
             host.identifier = NSUserInterfaceItemIdentifier("workspace.native." + slot.rawValue)
-            if slot == .search || slot == .viewerTitle {
+            if slot == .search || slot.isBack {
                 let (minimum, preferredWidth) = slot == .search ? (AtlasControlMetrics.searchMinimumWidth, AtlasControlMetrics.searchPreferredWidth) : (CGFloat(120), CGFloat(320))
                 let preferred = host.widthAnchor.constraint(equalToConstant: preferredWidth)
                 preferred.priority = .defaultHigh
@@ -259,7 +265,7 @@ struct AtlasNativeToolbar: NSViewRepresentable {
                 host.widthAnchor.constraint(equalToConstant: slot == .profile ? profileWidth : slot.width).isActive = true
             }
             host.heightAnchor.constraint(equalToConstant: AtlasControlMetrics.toolbarSize).isActive = true
-            host.setContentCompressionResistancePriority(slot == .search || slot == .viewerTitle ? .defaultLow : .required, for: .horizontal)
+            host.setContentCompressionResistancePriority(slot == .search || slot.isBack ? .defaultLow : .required, for: .horizontal)
             item.view = host
             hosts[slot] = host
             item.label = slot.label
@@ -267,7 +273,7 @@ struct AtlasNativeToolbar: NSViewRepresentable {
             item.isBordered = false
             item.autovalidates = false
             item.visibilityPriority =
-                slot == .profile || slot == .title || slot == .viewerTitle || slot == .speciesBack ? .high : .standard
+                slot == .profile || slot == .title || slot.isBack ? .high : .standard
             item.menuFormRepresentation = overflowMenu(for: slot)
             cachedItems[id] = item
             return item
@@ -287,7 +293,7 @@ struct AtlasNativeToolbar: NSViewRepresentable {
         private func overflowMenu(for slot: AtlasToolbarSlot) -> NSMenuItem? {
             switch slot {
             // Sort and filter open their own menus beside the button; there is nothing to put in the overflow instead.
-            case .title, .profile, .viewerTitle, .speciesBack, .pageSort, .pageFilter: return nil
+            case .title, .profile, .viewerTitle, .speciesBack, .addBack, .speciesLeft, .pageSort, .pageFilter: return nil
             case .search: return menu(L("搜索当前页面…")) { [weak self] in self?.presentation.sheet = .pageSearch }
             case .inspector: return menu(L("显示或隐藏检查器")) { [weak self] in guard let self else { return }; self.model.toggleInspector() }
             case .photoSize:

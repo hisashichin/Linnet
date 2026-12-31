@@ -103,6 +103,8 @@ public struct InboxEntry: Identifiable, Sendable {
     public let mappingID: UUID?
     public let photoImportBatchID: UUID?
     public let observationImportBatchID: UUID?
+    /// The line of the checklist file it is about.
+    public var source: CSVSourceLine? = nil
 }
 
 public struct InboxPage: Sendable {

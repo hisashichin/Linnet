@@ -119,13 +119,63 @@ final class ObservationImportTests: XCTestCase, @unchecked Sendable {
             let snapshot = try await f.store.snapshot(), batches = try await f.store.observationImportBatches()
             XCTAssertEqual(snapshot.inventory.observations, 0); XCTAssertEqual(snapshot.inventory.checklists, 0)
             XCTAssertEqual(snapshot.inventory.locations, 0); assertCSVEqual(try await f.store.taxonMappings().count, 0)
-            XCTAssertEqual(batches.count, 1); XCTAssertEqual(batches[0].status, cancel ? "cancelled" : "failed")
+            XCTAssertEqual(batches.count, 1); XCTAssertEqual(batches[0].status, cancel ? "cancelled" : "failed"); XCTAssertFalse(batches[0].withdrew)
+            XCTAssertEqual(batches[0].message == nil, cancel, "one that was given up went wrong in nothing")
             let log = try await f.store.observationImportLog(batchID: batches[0].id)
             assertCSVEqual(log.count, 2)
             // Each line reads back what it said, so the import can be shown by bird, day and place.
             XCTAssertEqual(log.first?.scientificName, "Alcedo atthis"); XCTAssertEqual(log.first?.commonName, "[TEST FIXTURE] 名前")
             XCTAssertEqual(log.first?.observedOn, "2026-10-18"); XCTAssertEqual(log.first?.location, "[TEST FIXTURE] 地点"); XCTAssertEqual(log.first?.count, "X")
         }
+    }
+
+    /// What stopped an import is kept in words one can act on, never the library's own.
+    func testAFailureIsToldInPlainWords() {
+        func told(_ code: Int32) -> String { LibraryStore.importFailure(SQLiteFailure(code: code, message: "database or disk is full")).localizedDescription }
+        XCTAssertEqual(told(13), "磁盘空间不足，请腾出空间后重新导入。"); XCTAssertEqual(told(8), told(10)); XCTAssertEqual(told(778), told(10), "an extended code"); XCTAssertEqual(told(1), "写入资料库时出错，请重新导入。")
+        XCTAssertEqual(LibraryStore.importFailure(ObservationImportError.sourceChanged), .sourceChanged)
+    }
+
+    /// Lines left as they were, and an import that broke off, wait only until the same account's next import goes through.
+    func testALaterImportOfTheAccountSettlesWhatWasLeft() async throws {
+        let f = try await CSVImportFixture(); defer { f.temp.remove() }
+        func file(_ count: String) throws -> ObservationImportFile {
+            var rows = [CSVFixture.row(name: "Alcedo atthis"), CSVFixture.row(name: "Vulpes vulpes")]; rows[0]["Count"] = count; rows[1]["Count"] = count
+            return try ObservationCSVImporter.parse(CSVFixture.data(rows))
+        }
+        func waiting() async throws -> [Int] { try await [f.store.inbox(.sourceConflicts).total, f.store.inbox(.importIssues, filter: InboxFilter(personID: f.helen)).total] }
+        _ = try await f.store.importObservations(f.plan(file("1")))
+        var plan = try await f.plan(file("2")); XCTAssertEqual(plan.changedCount, 2); XCTAssertEqual(plan.changesApplied, 0, "kept as they are")
+        _ = try await f.store.importObservations(plan)
+        // Each is told by its bird, day and place, not by the number of the checklist they share.
+        let entries = try await f.store.inbox(.sourceConflicts).entries
+        XCTAssertEqual(Set(entries.compactMap { $0.source?.scientificName }), ["Alcedo atthis", "Vulpes vulpes"]); XCTAssertEqual(entries[0].source?.observedOn, "2026-10-18"); XCTAssertEqual(entries[0].source?.location, "[TEST FIXTURE] 地点")
+        _ = try await f.store.importObservations(f.plan(file("3")))
+        var now = try await waiting(); XCTAssertEqual(now, [2, 0], "kept again, not counted twice")
+        do { _ = try await f.store.runObservationImport(f.plan(file("4")), failAfter: 1); XCTFail("Expected rollback") } catch { }
+        // Another account's says nothing about this one's.
+        let theirs = try await f.store.previewObservationImport(file("1"), accountID: f.wendyAccount, observerIDs: [f.wendy]); _ = try await f.store.importObservations(theirs)
+        now = try await waiting(); XCTAssertEqual(now, [2, 1])
+        plan = try await f.plan(file("4"), policy: .updateSource); XCTAssertEqual(plan.changesApplied, 2); _ = try await f.store.importObservations(plan)
+        now = try await waiting(); XCTAssertEqual(now, [0, 0])
+    }
+
+    /// The name a species' records do not agree with it about is found by the records; without any, by what it is matched to.
+    func testTheNameBehindAMismatchIsFound() async throws {
+        let f = try await CSVImportFixture(); defer { f.temp.remove() }
+        _ = try await f.store.importObservations(f.plan(ObservationCSVImporter.parse(CSVFixture.data([CSVFixture.row(name: "Alcedo atthis")]))))
+        let own = try await f.store.createTaxon(TaxonFields(scientificName: "Alcedo atthis")).id, other = try await f.store.createTaxon(TaxonFields(scientificName: "Ceryle rudis")).id
+        let mapping = try await f.store.taxonMappings()[0]
+        try await f.store.confirmTaxonMapping(id: mapping.id, expectedRevision: mapping.metadata.revision, existingTaxonID: own)
+        // Matched to another species behind the records' back.
+        let db = try SQLiteConnection(url: f.root.appendingPathComponent("atlas.sqlite")); try db.execute("UPDATE taxon_source_mappings SET taxon_id=? WHERE id=?", [.text(other.uuidString), .text(mapping.id.uuidString)]); try db.close()
+        for taxon in [own, other] { let found = try await f.store.mappingInQuestion(taxonID: taxon); XCTAssertEqual(found, mapping.id) }
+        let none = try await f.store.mappingInQuestion(taxonID: UUID()); XCTAssertNil(none)
+        // Two members' records under two names: each is led to the name they recorded.
+        let theirs = try await f.store.previewObservationImport(ObservationCSVImporter.parse(CSVFixture.data([CSVFixture.row(name: "Alcedo atthis bengalensis", id: "S_TEST_2")])), accountID: f.wendyAccount, observerIDs: [f.wendy]); _ = try await f.store.importObservations(theirs)
+        let wide = try await f.store.taxonMappings().first { $0.fields.originalScientificName == "Alcedo atthis bengalensis" }
+        let again = try SQLiteConnection(url: f.root.appendingPathComponent("atlas.sqlite")); try again.execute("UPDATE observations SET taxon_id=?,identification_status='confirmed'", [.text(own.uuidString)]); try again.close()
+        for (person, name) in [(f.helen, mapping.id), (f.wendy, wide?.id)] { let found = try await f.store.mappingInQuestion(taxonID: own, personID: person); XCTAssertEqual(found, name) }
     }
 
     func testChangedSourceFileAndWrongLibraryAreRejected() async throws {

@@ -40,9 +40,10 @@ import XCTest
     }
     /// Only copies, only elsewhere: the wall takes in what is dropped on it, which is not to be its own photos.
     func testADragOnlyCopiesAndOnlyElsewhere() throws {
-        let places = SquarePlaces(), photo = UUID()
-        places.side = 100; places.points[.init(day: "2026-11-19", photo: photo)] = CGPoint(x: 40, y: 60)
-        XCTAssertEqual(places.photo(at: CGPoint(x: 41, y: 159)), photo)
-        XCTAssertNil(places.photo(at: CGPoint(x: 39, y: 100))); XCTAssertNil(places.photo(at: CGPoint(x: 80, y: 161)))
+        let places = SquarePlaces(), photo = UUID(), other = UUID()
+        let plan = PhotoWallPlan(.init(width: 1200, limit: 1600, inset: 28, isIndexed: false, size: 1), days: [.init(id: "2026-11-19", count: 2, lines: 3)], isOpen: false, drawer: 320)
+        places.take(plan, [("2026-11-19", [photo, other])], nil); let square = plan.rect(day: 0, photo: 0)
+        XCTAssertEqual(places.photo(at: CGPoint(x: square.minX + 1, y: square.maxY - 1)), photo); XCTAssertEqual(places.photo(at: CGPoint(x: square.maxX + 5, y: square.midY)), other)
+        XCTAssertNil(places.photo(at: CGPoint(x: square.minX - 1, y: square.midY))); XCTAssertNil(places.photo(at: CGPoint(x: square.midX, y: square.maxY + 1)))
     }
 }

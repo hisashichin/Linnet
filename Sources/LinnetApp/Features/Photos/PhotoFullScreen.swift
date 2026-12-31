@@ -2,6 +2,12 @@ import AppKit
 import LinnetCore
 import SwiftUI
 
+extension AppModel {
+    /// 显示 › 全屏看照片, the viewer's own button in the menu: with a photo open large and no window over it. On the whole screen it is the way back, whatever goes on.
+    var canTogglePhotoFullScreen: Bool { isPhotoImmersive || isViewingPhoto && allowsWorkspaceCommands }
+    func togglePhotoFullScreen() { if canTogglePhotoFullScreen { isPhotoImmersive.toggle() } }
+}
+
 /// A photo over the whole screen: the photo and black, nothing else. ← and → go on to the
 /// others the viewer goes through, a click or Z looks closer as in the viewer, Esc or space goes back to it. The pointer
 /// moved, the bird and the day stand at the lower left and the way back at the upper right; two seconds later they and

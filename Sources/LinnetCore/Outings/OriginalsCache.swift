@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import os
 
 /// What the originals cache knows that helps show an original in the atlas: the bird's place (fractions) and a score.
 public struct OriginalCoverHint: Equatable, Sendable {
@@ -98,12 +99,20 @@ public actor OriginalsCache {
 
     /// The part a path belongs to: its top-level folder.
     static func shardName(_ path: String) -> String { path.firstIndex(of: "/").map { String(path[..<$0]) } ?? "" }
-    private func shardFile(_ name: String, in folder: URL? = nil) -> URL {
+    private nonisolated func shardFile(_ name: String, in folder: URL? = nil) -> URL {
         (folder ?? self.folder).appendingPathComponent(String(ImportCanonical.hash("shard:" + name).prefix(24)) + ".json")
     }
     /// A part as it is written now, compressed (a fifth of the size); up to 1.2.5 it was the plain .json.
-    private func packedFile(_ name: String, in folder: URL? = nil) -> URL { shardFile(name, in: folder).appendingPathExtension("lzfse") }
-    private func part(_ name: String, in folder: URL? = nil) -> Content? {
+    private nonisolated func packedFile(_ name: String, in folder: URL? = nil) -> URL { shardFile(name, in: folder).appendingPathExtension("lzfse") }
+    /// Several at once: one after another, the 500 parts of twelve years took a second and a half, for which the home page waited.
+    private func parts(_ names: [String], in folder: URL? = nil) -> [String: Content] {
+        let found = OSAllocatedUnfairLock(initialState: [String: Content]())
+        DispatchQueue.concurrentPerform(iterations: names.count) { at in
+            autoreleasepool { if let part = part(names[at], in: folder) { found.withLock { $0[names[at]] = part } } }
+        }
+        return found.withLock { $0 }
+    }
+    private nonisolated func part(_ name: String, in folder: URL? = nil) -> Content? {
         let decoder = JSONDecoder()
         if let packed = try? Data(contentsOf: packedFile(name, in: folder)), let data = try? (packed as NSData).decompressed(using: .lzfse) as Data,
            let part = try? decoder.decode(Content.self, from: data) { return part }
@@ -133,10 +142,10 @@ public actor OriginalsCache {
         let decoder = JSONDecoder()
         var value: [String: Content] = [:]
         if let index = index(in: folder) {
-            for name in index.shards { value[name] = part(name) }
+            value = parts(index.shards)
         } else if let before = earlier?.appendingPathComponent(folder.lastPathComponent, isDirectory: true), let index = index(in: before) {
             // Kept in ~/Library/Caches by an earlier version, for this same folder: all of it is taken over as it is.
-            for name in index.shards { value[name] = part(name, in: before) }
+            value = parts(index.shards, in: before)
             dirty = Set(value.keys)
         } else if let data = try? Data(contentsOf: legacyFile), let old = try? decoder.decode(Content.self, from: data) {
             // Written as one file by an earlier version: split, and the old file goes once the parts are saved.
@@ -387,12 +396,22 @@ public actor OriginalsCache {
         shards = value; try? save()
     }
 
-    /// Readings that still describe the file on disk and were made by this model.
+    /// Readings that still describe the file on disk and were made by this model, looked at in this way ("weights|way"). Where
+    /// a person said where to look, the way the app looks by itself does not matter.
     public func readings(_ photos: [OriginalPhoto], model: String) -> [String: BirdPhotoReading] {
+        readings(photos) { $0.model == model || $0.reading.isPointed && Self.weights($0.model) == Self.weights(model) }
+    }
+    /// Those the same model made when the app looked in another way. They still say where the bird is and stand until the
+    /// photo is read again.
+    public func earlierReadings(_ photos: [OriginalPhoto], model: String) -> [String: BirdPhotoReading] {
+        readings(photos) { $0.model != model && !$0.reading.isPointed && Self.weights($0.model) == Self.weights(model) }
+    }
+    private static func weights(_ model: String) -> Substring { model.prefix { $0 != "|" } }
+    private func readings(_ photos: [OriginalPhoto], where fits: (Entry) -> Bool) -> [String: BirdPhotoReading] {
         stand(Set(photos.map { Self.shardName($0.id) }))
         let stored = loaded()
         return Dictionary(uniqueKeysWithValues: photos.compactMap { photo in
-            guard let entry = stored[Self.shardName(photo.id)]?.readings[photo.id], entry.model == model,
+            guard let entry = stored[Self.shardName(photo.id)]?.readings[photo.id], fits(entry),
                   Self.isOf(photo.id, size: entry.fileSize, modified: entry.modified, now: (photo.fileSize, photo.modified)) else { return nil }
             return (photo.id, entry.reading)
         })
@@ -435,6 +454,9 @@ public actor OriginalsCache {
     /// nil when not looked for yet, `.some(nil)` when looked for and not found.
     public func frame(path: String, area: CGRect) -> CGRect?? {
         let part = loaded()[Self.shardName(path)]
+        // Drawn by a person: nothing is looked for.
+        if let entry = part?.readings[path], let box = entry.reading.place, box == area, let facts = facts(path, in: part),
+           Self.isOf(path, size: entry.fileSize, modified: entry.modified, now: facts) { return .some(BirdPhotoReading.bird(in: box)) }
         guard let entry = part?.frames?[path], entry.area == area, entry.version == Self.frameVersion, let facts = facts(path, in: part),
               Self.isOf(path, size: entry.fileSize, modified: entry.modified, now: facts) else { return nil }
         return .some(entry.frame)
@@ -461,11 +483,11 @@ public actor OriginalsCache {
             let part = value[Self.shardName(path)]
             if let reading = part?.readings[path]?.reading, reading.imageSize.width > 0, reading.imageSize.height > 0,
                let area = reading.areas.max(by: { ($0.scores.map(\.value).max() ?? 0) < ($1.scores.map(\.value).max() ?? 0) }) {
-                let size = reading.imageSize
-                hint.subject = CGRect(x: area.region.minX / size.width, y: area.region.minY / size.height, width: area.region.width / size.width, height: area.region.height / size.height)
+                let size = reading.imageSize, place = reading.place ?? area.region
+                hint.subject = CGRect(x: place.minX / size.width, y: place.minY / size.height, width: place.width / size.width, height: place.height / size.height)
                 hint.confidence = area.scores.map(\.value).max().map(Double.init)
-                hint.area = area.region; hint.size = size
-                if let found = frame(path: path, area: area.region) {
+                hint.area = place; hint.size = size
+                if let found = frame(path: path, area: place) {
                     hint.frame = .some(found.map { CGRect(x: $0.minX / size.width, y: $0.minY / size.height, width: $0.width / size.width, height: $0.height / size.height) })
                 }
             }
