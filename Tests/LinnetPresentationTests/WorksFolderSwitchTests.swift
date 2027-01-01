@@ -1,6 +1,6 @@
 import AppKit
 import Foundation
-import LinnetCore
+@testable import LinnetCore
 import UniformTypeIdentifiers
 import XCTest
 
@@ -78,6 +78,58 @@ func writeTestPicture(_ url: URL, gray: CGFloat, date: String) throws {
         let marked = try await store.markedSpeciesCover(taxonID: taxon); XCTAssertEqual(marked, theirs)
         record = try await open(0); XCTAssertEqual(browser.picture(record), .work(first, nil), "back to the app's own")
         XCTAssertNil(PhotoCopyStatus.shared.notice); try await model.workspace.close()
+    }
+
+    /// A card grows into its page: whatever was chosen for the species and for its outings apart, the page opens on the day of the card's own picture with
+    /// that very picture, cut as on the card, before anything is read and after.
+    func testAPageOpensWithThePictureOfItsCardAndKeepsIt() async throws {
+        let model = AppModel(); await model.activateWithFamily(base.appendingPathComponent("Same"))
+        let store = try await model.workspace.library(), person = try XCTUnwrap(model.selectedPersonID), people = try XCTUnwrap(model.snapshot?.people)
+        let account = try await store.createSourceAccount(SourceAccountFields(personID: person, source: .ebird, username: "synthetic"))
+        let csv = "Submission ID,Scientific Name,Count,Date,Time,Location,Location ID,Latitude,Longitude,Protocol\n"
+            + "S1,Ardea cinerea,1,2026-11-18,09:00 AM,TEST,L1,35,139,Test\nS2,Ardea cinerea,1,2026-12-02,08:00 AM,TEST,L1,35,139,Test\nS3,Ardea cinerea,1,2026-12-02,01:00 PM,TEST TWO,L2,35.2,139.2,Test\n"
+        _ = try await store.importObservations(try await store.previewObservationImport(ObservationCSVImporter.parse(Data(csv.utf8)), accountID: account.id, observerIDs: [person]))
+        var fields = TaxonFields(scientificName: "Ardea cinerea"); fields.rank = .species; fields.status = .accepted; fields.lineage.className = "Aves"; let taxon = try await store.createTaxon(fields).id
+        for mapping in try await store.taxonMappings() { try await store.confirmTaxonMapping(id: mapping.id, expectedRevision: mapping.metadata.revision, existingTaxonID: taxon) }
+        let folder = base.appendingPathComponent("成片")
+        for (index, time) in ["2026:11:18 09:10:00", "2026:11:18 09:20:00", "2026:12:02 14:10:00", "2026:12:02 14:20:00"].enumerated() { try writeTestPicture(folder.appendingPathComponent("DSC_000\(index).jpg"), gray: 0.1 + CGFloat(index) * 0.2, date: time) }
+        _ = try await setFolder(folder, model)
+        let works = try await store.readyPhotos(personID: person).sorted { SpeciesDay.taken($0) ?? "" < SpeciesDay.taken($1) ?? "" }; XCTAssertEqual(works.count, 4)
+        for photo in works { _ = try await store.identifyPhotos([store.photoDetail(id: photo.id).editToken], as: taxon, keepingOthers: false) }
+        _ = try await store.autoAdmitLifeDex(personIDs: [person])
+        let browser = model.personalLifeDex, page = model.speciesPage, root = try XCTUnwrap(model.snapshot).root
+        await browser.load(store: store, root: root, people: people)
+        let visits = browser.visits(taxon); XCTAssertEqual(visits.map(\.time), ["09:00", "08:00", "13:00"])
+        let one = CoverCrop(x: 0, y: 0, width: 0.375, height: 0.5, aspect: 4.0 / 3), other = CoverCrop(x: 0.25, y: 0.25, width: 0.375, height: 0.5, aspect: 4.0 / 3)
+        func check(_ what: String, _ shown: LifeDexBrowserModel.Picture, on visit: SpeciesVisit, line: UInt = #line) async throws {
+            await browser.load(store: store, root: root, people: people); await browser.refreshOriginalCovers(store: store)
+            XCTAssertEqual(browser.picture(try XCTUnwrap(browser.cards.first { $0.id == taxon })), shown, what + ": the card", line: line)
+            // The first time, and again with what was read then.
+            for time in ["first", "again"] {
+                if time == "first" { SpeciesPageModel.forget() }
+                page.open(taxon, browser: browser, photo: nil, model: model)
+                XCTAssertEqual(page.day?.id, visit.id, "\(what), \(time): the day", line: line); XCTAssertEqual(page.day?.cover, shown, "\(what), \(time): at once", line: line)
+                await page.read(model, browser: browser)
+                XCTAssertEqual(page.day?.id, visit.id, "\(what), \(time): the day, read", line: line); XCTAssertEqual(page.day?.cover, shown, "\(what), \(time): read", line: line); XCTAssertTrue(page.isWhereItOpened, line: line)
+                page.close()
+            }
+        }
+        try await check("nothing chosen", .work(works[2].id, nil), on: visits[2])
+        // Another photo for the outing it was taken on, in the afternoon: the card takes it, and so does the page.
+        try await browser.setOutingCover(CoverChoice(picture: .work(works[3].id), crop: other), outing: try XCTUnwrap(visits[2].outing), slot: try XCTUnwrap(visits[2].slot), store: store)
+        XCTAssertEqual(browser.cards.first { $0.id == taxon }.flatMap(browser.cardWork)?.id, works[3].id, "known at once")
+        try await check("for the outing", .work(works[3].id, other), on: visits[2])
+        // One photo, cut in two ways; then another photo of that day; then one of another day.
+        for (what, work, visit) in [("one photo, two cuts", works[3], visits[2]), ("two photos of a day", works[2], visits[2]), ("another day", works[1], visits[0])] {
+            try await store.setSpeciesCoverChoice(CoverChoice(picture: .work(work.id), crop: one), personID: person, taxonID: taxon)
+            try await check(what, .work(work.id, one), on: visit)
+        }
+        // The other days keep what was chosen for them.
+        page.open(taxon, browser: browser, photo: nil, model: model); await page.read(model, browser: browser); XCTAssertEqual(page.days.last?.cover, .work(works[3].id, other)); page.close()
+        // Clicked on 照片, a photo opens the page on its own day at once.
+        SpeciesPageModel.forget(); page.open(taxon, browser: browser, photo: works[2], model: model); XCTAssertEqual(page.day?.id, visits[2].id)
+        await page.read(model, browser: browser); XCTAssertEqual(page.day?.id, visits[2].id); page.close()
+        try await model.workspace.close()
     }
 
     func testOpeningAnotherLibraryAndComingBackKeepsItsWorksReadable() async throws {

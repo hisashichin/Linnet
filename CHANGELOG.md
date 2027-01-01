@@ -2,6 +2,12 @@
 
 What changed for people who use Linnet, newest first.
 
+## 1.4.1 — January 2027
+
+- Opening a species from the life list no longer makes its photo flicker or turn into another one. The page opens with the photo on the card, cropped the same way; before, a cover chosen for the species and one chosen for an outing could take each other's place.
+- Species with originals only no longer go gray for a moment on the way to their page and back.
+- A bird's name clicked in Photos opens its page on the day of that photo, and on a day with two outings the life list takes the cover chosen for the right one.
+
 ## 1.4.0 — January 2027
 
 - **Species pages** have a new design: one day at a time, with a sideways swipe or a slider through all your sightings. Finished photos and sightings each have a page of their own.

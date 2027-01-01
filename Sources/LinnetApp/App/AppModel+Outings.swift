@@ -45,7 +45,7 @@ extension AppModel {
 
     /// A species' page from another page (a photo's bird, a species on the home page), with the way back to it. What 图鉴 lists stays as it
     /// was left.
-    func openSpecies(_ taxonID: UUID, photo: UUID? = nil) {
+    func openSpecies(_ taxonID: UUID, photo: Photo? = nil) {
         guard allowsNavigation, let origin = selection, origin.page != .species else { return }
         navigate(to: .species) {
             speciesPhoto = photo

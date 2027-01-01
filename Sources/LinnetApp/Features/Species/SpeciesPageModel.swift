@@ -19,6 +19,8 @@ import SwiftUI
     private(set) var opened: String?
     private var person: UUID?
     private var reading = UUID()
+    /// The photo it is to open on, while it is not known yet on which day that is.
+    private var aim: UUID?
     /// What was last read of a species, so that opening it again shows it at once.
     private static var kept: [String: [SpeciesDay]] = [:]
     static func forget() { kept = [:] }
@@ -34,18 +36,25 @@ import SwiftUI
     var isWhereItOpened: Bool { side == nil && opened != nil && day?.id == opened && flow.isAtRest }
 
     /// Shows a species at once with what is known without reading: where it was met, and the picture of its card.
-    func open(_ taxonID: UUID, browser: LifeDexBrowserModel, photo: UUID?, model: AppModel) {
+    /// `photo`: the one that was clicked elsewhere.
+    func open(_ taxonID: UUID, browser: LifeDexBrowserModel, photo: Photo?, model: AppModel) {
         reading = UUID(); self.taxonID = taxonID; person = browser.personID; side = nil; state = .reading; tints = [:]; undated = []
         let record = browser.cards.first { $0.id == taxonID }, card = record.flatMap(browser.picture)
-        if let kept = Self.kept[key] { days = kept; state = .ready }
-        else {
+        let works = [photo, record.flatMap { browser.cardWork($0) ?? browser.bestWork($0) }].compactMap { $0 }.reduce(into: [Photo]()) { all, one in if !all.contains(where: { $0.id == one.id }) { all.append(one) } }
+        if let kept = Self.kept[key], works.allSatisfy({ work in SpeciesDay.taken(work) == nil || kept.contains { $0.works.contains { $0.id == work.id } } }) {
+            days = kept; state = .ready
+            // Another may have been chosen for the card since.
+            if let card, let at = days.firstIndex(where: { $0.holds(card) }) { days[at].cover = card }
+        } else {
             // The card's picture may be an original, which is not read yet either.
             let original: ConfirmedOriginal? = if case .original(let cover)? = card { cover.original } else { nil }
-            days = SpeciesDay.made(visits: browser.visits(taxonID), works: record.flatMap(browser.bestWork).map { [$0] } ?? [], originals: original.map { [$0] } ?? [], outings: person.flatMap { browser.outingDays[$0] } ?? [:])
+            days = SpeciesDay.made(visits: browser.visits(taxonID), works: works, originals: original.map { [$0] } ?? [], outings: person.flatMap { browser.outingDays[$0] } ?? [:])
             for i in days.indices { days[i].cover = cover(days[i], card: card, browser: browser, scores: [:]) }
         }
-        flow.stand(at: SpeciesDay.start(days, photo: photo, card: card), of: days.count)
+        flow.stand(at: SpeciesDay.start(days, photo: photo?.id, card: card), of: days.count)
         opened = day?.id
+        let wanted: UUID? = if let photo { photo.id } else if case .work(let id, _)? = card { id } else { nil }
+        aim = wanted.flatMap { id in days.contains { $0.works.contains { $0.id == id } } ? nil : id }
         // The hue of its picture from the atlas' own copy, so that the ground has it from the start.
         if let day, case .work(let id, _)? = day.cover, let image = StoredPhotoImage.kept(id, side: 1024, model: model)?.cgImage(forProposedRect: nil, context: nil, hints: nil), let tint = Tint.average(image) { tints[day.id] = tint }
     }
@@ -54,10 +63,13 @@ import SwiftUI
     /// How large the picture in the middle is read, as the covers say.
     var pixels = 1024
     private func arrived() async { while isComing, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(20)) } }
-    func close() { reading = UUID(); flow.stop(); taxonID = nil; opened = nil; side = nil; days = []; tints = [:]; undated = [] }
+    func close() { reading = UUID(); flow.stop(); taxonID = nil; opened = nil; aim = nil; side = nil; days = []; tints = [:]; undated = [] }
 
-    /// What stands for a day: what was chosen for that outing, the card's own picture on its day, else the best of the day.
+    /// What stands for a day: on the day of the card's own picture that one, cut as on the card, for the card grows into it; else what was chosen for that
+    /// outing, else the best of the day. Chosen for the species and for the outing apart, they could be two photos, or one cut in two ways, and the one
+    /// turned into the other as soon as the page was there.
     private func cover(_ day: SpeciesDay, card: LifeDexBrowserModel.Picture?, browser: LifeDexBrowserModel, scores: [UUID: Double]) -> LifeDexBrowserModel.Picture? {
+        if let card, day.holds(card) { return card }
         if let chosen = browser.outingCover(day.visit) {
             switch chosen.picture {
             case .work(let id): if day.works.contains(where: { $0.id == id }) { return .work(id, chosen.crop) }
@@ -68,8 +80,6 @@ import SwiftUI
                 }
             }
         }
-        if case .work(let id, _)? = card, day.works.contains(where: { $0.id == id }) { return card }
-        if case .original(let cover)? = card, day.originals.contains(where: { $0.originalID == cover.originalID }) { return card }
         return SpeciesDay.best(day.works) { scores[$0.id] }.map { .work($0.id, nil) }
     }
 
@@ -127,9 +137,10 @@ import SwiftUI
     /// The page stays on the day it was on.
     private func show(_ fresh: [SpeciesDay]) {
         guard fresh != days else { return }
-        let here = day?.id, wasOpened = opened == here
-        days = fresh
-        if let here, let at = fresh.firstIndex(where: { $0.id == here }) { if at != flow.near || flow.count != fresh.count { flow.stand(at: at, of: fresh.count) } }
+        let here = day?.id, wasOpened = opened == here, aimed = aim.flatMap { id in fresh.firstIndex { $0.works.contains { $0.id == id } } }
+        aim = nil; days = fresh
+        if let aimed, wasOpened, flow.isAtRest { flow.stand(at: aimed, of: fresh.count) }
+        else if let here, let at = fresh.firstIndex(where: { $0.id == here }) { if at != flow.near || flow.count != fresh.count { flow.stand(at: at, of: fresh.count) } }
         else { flow.stand(at: min(flow.near, max(0, fresh.count - 1)), of: fresh.count) }
         if wasOpened { opened = day?.id }
     }
@@ -190,9 +201,7 @@ import SwiftUI
         }
         let slot = day.visit.slot ?? days.lazy.compactMap(\.visit.slot).first ?? record.map { browser.eBirdCode($0.taxon) ?? $0.taxon.fields.scientificName }
         // Whether the atlas shows this day now.
-        let onCard = record.flatMap(browser.picture).map { card in
-            switch card { case .work(let id, _): day.works.contains { $0.id == id }; case .original(let cover): day.originals.contains { $0.originalID == cover.originalID } }
-        } ?? false
+        let onCard = record.flatMap(browser.picture).map(day.holds) ?? false
         return CoverEditor.Subject(title: L("\(name)的封面"), subtitle: OutingText.full(day.visit.date), works: day.works.map(\.id), originals: originals, current: current, isChosen: chosen != nil,
                                    automatic: day.works.first.map { .work($0.id) } ?? originals.first.map { .original($0.key) },
                                    ownCut: { key in if case .original(let cover)? = day.cover, originals.contains(where: { $0.key == key && $0.url == cover.url }) { cover.ownCut(aspect: 1) } else { nil } },

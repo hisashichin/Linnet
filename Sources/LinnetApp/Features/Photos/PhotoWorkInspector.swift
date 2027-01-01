@@ -119,7 +119,7 @@ struct PhotoWorkInspector: View {
 
     /// On 照片, and over the home page, the name opens the species' page.
     private var species: some View {
-        PhotoSpeciesTitle(detail: detail, hints: true, open: [.photos, .dashboard].contains(model.selection) ? { model.openSpecies($0, photo: photo.id) } : nil)
+        PhotoSpeciesTitle(detail: detail, hints: true, open: [.photos, .dashboard].contains(model.selection) ? { model.openSpecies($0, photo: photo) } : nil)
     }
 
     // MARK: When and where

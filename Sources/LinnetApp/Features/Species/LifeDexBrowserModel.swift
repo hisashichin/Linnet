@@ -325,8 +325,21 @@ struct LifeDexCardRecord: Identifiable {
         if let choice = coverChoice(record), case .work(let id) = choice.picture, holds(id, record) { return .work(id, choice.crop) }
         guard let photo = bestWork(record) else { return nil }
         // The card shows one of the days as that day shows itself: what was chosen for it there counts here too.
-        if let date = SpeciesDay.taken(photo)?.prefix(10), let chosen = visits(record.id).first(where: { $0.date == date }).flatMap(outingCover), case .work(let id) = chosen.picture, holds(id, record) { return .work(id, chosen.crop) }
+        if let taken = SpeciesDay.taken(photo), let chosen = SpeciesVisit.underWay(taken, of: visits(record.id)).flatMap(outingCover), case .work(let id) = chosen.picture, holds(id, record) { return .work(id, chosen.crop) }
         return .work(photo.id, nil)
+    }
+    /// The finished photo on a species' card, for its page to open with before anything is read. Nil for an original, and for no picture.
+    func cardWork(_ record: LifeDexCardRecord) -> Photo? {
+        guard case .work(let id, _)? = picture(record) else { return nil }
+        if let best = bestWork(record), best.id == id { return best }
+        return chosenWorks[id]
+    }
+    /// The photos that were chosen for cards in place of their species' best.
+    private var chosenWorks: [UUID: Photo] = [:]
+    func readChosenWorks(store: LibraryStore) async {
+        let wanted = Set(records.compactMap { record -> UUID? in if case .work(let id, _)? = picture(record), id != bestWork(record)?.id { id } else { nil } }).subtracting(chosenWorks.keys)
+        guard !wanted.isEmpty, let found = try? await store.photos(ids: wanted) else { return }
+        for photo in found { chosenWorks[photo.id] = photo }
     }
     /// The finished photo a species shows while nobody chose one: 精选, then the stars, then the auto-rating of the originals, then the latest day.
     @Published private(set) var bestWorks: [UUID: [UUID: Photo]] = [:] { didSet { derivedRevision &+= 1 } }
@@ -406,6 +419,7 @@ struct LifeDexCardRecord: Identifiable {
     func setOutingCover(_ choice: CoverChoice?, outing: OutingKey, slot: String, store: LibraryStore) async throws {
         try await store.setOutingCoverChoice(choice, outing: [outing], slot: slot)
         tookOutingCover(choice, outing: outing, slot: slot)
+        await readChosenWorks(store: store)
     }
     /// Also when it was chosen on 出行.
     func tookOutingCover(_ choice: CoverChoice?, outing: OutingKey, slot: String) { outingCovers[outing, default: [:]][slot] = choice }
@@ -670,6 +684,7 @@ struct LifeDexCardRecord: Identifiable {
         if choices != coverChoices { coverChoices = choices }
         if let single = try? await store.outingCovers(personIDs: Array(Set(records.flatMap { $0.entries.map(\.owner.id) }))), single != outingCovers { outingCovers = single }
         await readBestWorks(store: store)
+        await readChosenWorks(store: store)
         // By member and species: the original chosen, or (without a finished photo) the one the app would choose.
         var wanted: [UUID: Set<UUID>] = [:], roots: [UUID: URL] = [:], picked: [[UUID]: (key: String, crop: CoverCrop?)] = [:], bare = Set<[UUID]>()
         for record in records {

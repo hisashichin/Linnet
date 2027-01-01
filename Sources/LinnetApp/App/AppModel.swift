@@ -105,7 +105,7 @@ final class AppModel: ObservableObject {
         if let left, selection != .species, selectedPersonID == person { speciesLeft = left }
     }
     /// The photo a species' page was opened from: it opens on that day.
-    var speciesPhoto: UUID?
+    var speciesPhoto: Photo?
     /// The species' page in the window.
     let speciesPage = SpeciesPageModel()
     /// The viewer's inspector, open unless closed by hand; remembered.

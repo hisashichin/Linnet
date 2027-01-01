@@ -290,12 +290,17 @@ struct StoredPhotoImage: View {
     /// Counts the tries: one more when a disk was connected and the picture is still missing.
     @State private var tries = 0
     private var requestKey: String { "\(sourceKey)/\(pixelSize)/\(tries)" }
-    private var keptKey: String { "\(sourceKey)/\(pixelSize)/\(focus.map { "\($0)" } ?? "")" }
+    private func keptKey(_ pixels: Int) -> String { "\(sourceKey)/\(pixels)/\(focus.map { "\($0)" } ?? "")" }
+    /// What was shown of the photo before, else the same in another size until this one is read: on a card's way to its page there was a bare plate.
+    private var atHand: ShownPictures.Picture? {
+        if let own = ShownPictures.picture(keptKey(pixelSize)) { return own }
+        return fill ? PhotoThumbnailResolution.tiers.reversed().lazy.compactMap { ShownPictures.picture(keptKey($0)) }.first : nil
+    }
     /// Only what fills a frame: cards and banners come and go with their page, the viewer's picture does not.
-    private func keep() { if fill, let image, displayedSource == sourceKey { ShownPictures.keep(image, subject: subjectSource == sourceKey ? subject : nil, as: keptKey) } }
+    private func keep() { if fill, let image, displayedSource == sourceKey { ShownPictures.keep(image, subject: subjectSource == sourceKey ? subject : nil, as: keptKey(pixelSize)) } }
 
     var body: some View {
-        let kept = displayedSource == sourceKey ? nil : ShownPictures.picture(keptKey)
+        let kept = displayedSource == sourceKey ? nil : atHand
         return Group {
             if let image = kept?.image ?? (displayedSource == sourceKey ? image : nil) {
                 if fill, let crop, crop.fits(CGSize(width: image.width, height: image.height)) {
@@ -422,10 +427,13 @@ struct OriginalCoverImage: View {
     @State private var shown: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var key: String { "\(cover.url.path)|\(pixels)|\(cover.crop.map { "\($0)" } ?? cover.around.map { "\($0)" } ?? "")" }
+    private var keptKey: String { "original|\(key)|\(focus)" }
     var body: some View {
+        // What another view showed of it just now stands there at once: a card faded in anew as it set off for its page, and again on the way back.
+        let now = shown == key ? image.map { (image: $0, subject: subject) } : ShownPictures.picture(keptKey).map { (image: $0.image, subject: $0.subject) }
         AtlasStyle.Palette.raised
             .overlay {
-                if let image, shown == key {
+                if let (image, subject) = now {
                     Group {
                         if let crop = cover.crop { ChosenCutImage(image: image, crop: crop, part: crop.surroundings()) }
                         else if let subject { SubjectCutImage(image: image, subject: subject, focus: focus) }
@@ -434,14 +442,14 @@ struct OriginalCoverImage: View {
                     .transition(.opacity)
                 }
             }
-            .animation(AtlasStyle.Motion.curve(AtlasStyle.Motion.change, reduceMotion: reduceMotion), value: shown == key)
+            .animation(AtlasStyle.Motion.curve(AtlasStyle.Motion.change, reduceMotion: reduceMotion), value: now != nil)
             .overlay(alignment: .bottomLeading) { if isMarked { OriginalMark() } }
             .task(id: key) {
                 let wanted = key
                 if let crop = cover.crop {
                     guard let found = await OriginalThumbnails.shared.image(cover.url, region: nil, part: crop.surroundings(), side: pixels), let cg = found.cgImage(forProposedRect: nil, context: nil, hints: nil),
                           !Task.isCancelled, wanted == key else { return }
-                    image = cg; subject = nil; shown = wanted; return
+                    image = cg; subject = nil; shown = wanted; ShownPictures.keep(cg, as: keptKey); return
                 }
                 guard let found = await OriginalThumbnails.shared.image(cover.url, region: cover.around, side: pixels),
                       let cg = found.cgImage(forProposedRect: nil, context: nil, hints: nil), !Task.isCancelled else { return }
@@ -450,7 +458,7 @@ struct OriginalCoverImage: View {
                 let rect: CGRect?
                 if let known = cover.subjectInside { rect = known } else { rect = await PhotoSubjectCache.subject(library + "/original-\(cover.originalID.uuidString)", image: cg) }
                 guard !Task.isCancelled, wanted == key else { return }
-                image = cg; subject = rect; shown = wanted
+                image = cg; subject = rect; shown = wanted; ShownPictures.keep(cg, subject: rect, as: keptKey)
             }
             .accessibilityHidden(true)
     }

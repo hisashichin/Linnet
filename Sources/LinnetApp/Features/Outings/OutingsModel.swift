@@ -752,7 +752,7 @@ import SwiftUI
     }
     func setCover(_ choice: CoverChoice?, slot: String, of outing: Outing) async {
         guard let library = try? await app?.workspace.library() else { return }
-        do { try await library.setOutingCoverChoice(choice, outing: coverKeys(outing), slot: slot); app?.personalLifeDex.tookOutingCover(choice, outing: outing.id, slot: slot) } catch { deskError = app?.describe(error) }
+        do { try await library.setOutingCoverChoice(choice, outing: coverKeys(outing), slot: slot); app?.personalLifeDex.tookOutingCover(choice, outing: outing.id, slot: slot); await app?.personalLifeDex.readChosenWorks(store: library) } catch { deskError = app?.describe(error) }
         await loadCovers(outing)
     }
     /// One of its covers was chosen on a species' page.

@@ -34,6 +34,11 @@ struct SpeciesVisit: Equatable, Sendable, Identifiable {
         self.init(outing: outing.id, date: outing.date, time: outing.startTime.map { String($0.prefix(5)) }, place: outing.placeName, latitude: outing.latitude, longitude: outing.longitude,
                   region: outing.regionCode, count: count, lists: max(1, species?.listedOn.count ?? 1), slot: species.map { $0.ebirdCode ?? $0.scientificName })
     }
+    /// Of these visits, earliest first, the one of that day under way when a photo was taken, else the first of the day.
+    static func underWay(_ taken: String, of visits: [SpeciesVisit]) -> SpeciesVisit? {
+        let date = taken.prefix(10), time = taken.dropFirst(11).prefix(5), those = visits.filter { $0.date == date }
+        return those.last { ($0.time ?? "") <= time } ?? those.first
+    }
     static func before(_ a: SpeciesVisit, _ b: SpeciesVisit) -> Bool { (a.date, a.time ?? "99", a.id) < (b.date, b.time ?? "99", b.id) }
 }
 
@@ -54,6 +59,10 @@ struct SpeciesDay: Equatable, Identifiable {
         a.visit == b.visit && a.cover == b.cover && a.originals == b.originals && a.works.map(\.id) == b.works.map(\.id) && a.works.map(\.metadata.revision) == b.works.map(\.metadata.revision)
     }
 
+    /// Whether this picture of the species was taken then.
+    func holds(_ picture: LifeDexBrowserModel.Picture) -> Bool {
+        switch picture { case .work(let id, _): works.contains { $0.id == id }; case .original(let cover): originals.contains { $0.originalID == cover.originalID } }
+    }
     static func taken(_ photo: Photo) -> String? { photo.fields.correctedCaptureLocal ?? photo.fields.captureLocal }
 
     /// The visits with their photos, earliest first. A photo belongs to the visit of its day that had begun when it was taken; on a day the
