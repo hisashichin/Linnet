@@ -2,42 +2,10 @@ import AppKit
 import LinnetCore
 import SwiftUI
 
-/// What a MyEBirdData download holds, said before it is imported.
-struct DownloadSummary: Equatable {
-    let checklists: Int
-    let species: Int
-    let first: String?
-    let last: String?
-    /// Lines that cannot be read: such a file is checked in 整理 rather than written at once.
-    let problems: Int
-
-    init(_ file: ObservationImportFile) {
-        checklists = Set(file.rows.compactMap { $0.checklist?.submissionID }).count
-        species = Set(file.rows.compactMap { $0.observation?.originalScientificName }.compactMap(Self.species)).count
-        let days = file.rows.compactMap { $0.observation?.observedOn }
-        first = days.min(); last = days.max()
-        problems = file.rows.filter { $0.issue != nil }.count
-    }
-    /// A species' two words; a subspecies counts as its species, and "sp.", slashes and hybrids as none.
-    static func species(_ name: String) -> String? {
-        let words = name.split(separator: " ")
-        guard words.count >= 2, !name.contains("/"), !name.contains("("), !words.contains(where: { $0 == "x" || $0 == "×" || $0.hasPrefix("sp.") }) else { return nil }
-        return words.prefix(2).joined(separator: " ").lowercased()
-    }
-    var title: String { L("\(checklists.grouped) 次出行 · \(species.grouped) 种") }
-    /// "2017年1月 – 2026年12月"
-    var span: String {
-        guard let first, let last else { return "" }
-        let from = Self.month(first), to = Self.month(last)
-        return from == to ? from : from + " – " + to
-    }
-    private static func month(_ day: String) -> String { L("\(day.prefix(4))年\(Int(day.dropFirst(5).prefix(2)) ?? 0)月") }
-}
-
-/// The setup assistant of a library nobody has been named in: the language, the members with their photo folders, how the
-/// app looks, and the first eBird download. Nothing is written to the library or to disk before the last step ends.
+/// The setup assistant of a library nobody has been named in: the language, the members with their photo folders, and how the app looks.
+/// Nothing is written to the library or to disk before the last step ends. Checklists and photos are the home page's, which asks for either.
 @MainActor final class SetupModel: ObservableObject {
-    enum Step: Int, CaseIterable { case welcome, members, display, ebird }
+    enum Step: Int, CaseIterable { case welcome, members, display }
     struct Member: Identifiable {
         /// Becomes the person's own ID.
         let id: UUID
@@ -53,13 +21,8 @@ struct DownloadSummary: Equatable {
         /// Chosen folders; none means the standard place, which follows the name.
         var originals: URL?
         var works: URL?
-        var file: ObservationImportFile?
-        var summary: DownloadSummary?
-        var reading = false
-        var fileProblem: String?
         /// Set once written, so going on after a failure does not name the same person twice.
         var person: Person?
-        var imported = false
 
         var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
         func folder(_ kind: MemberFolders.Kind) -> URL { (kind == .originals ? originals : works) ?? MemberFolders.standard(kind, name: trimmed) }
@@ -77,14 +40,12 @@ struct DownloadSummary: Equatable {
     @Published var problem: Problem?
     struct Problem: Equatable { let member: UUID; let text: String; var isCode = false }
     @Published var working = false
-    @Published var progress: ObservationImportProgress?
     @Published var failure: String?
 
     /// Nobody is named beforehand: the Mac's account name is often not how a person writes their name.
     init() { members = [Member()] }
 
-    var hasDownload: Bool { members.contains { $0.file != nil } }
-    /// Everyone is written, only an import is left to try again.
+    /// Everyone is written: what failed came after.
     var membersSaved: Bool { members.allSatisfy { $0.person != nil } }
 
     /// Everyone's code: the typed ones as they are, the rest from their names and different from all others.
@@ -125,33 +86,11 @@ struct DownloadSummary: Equatable {
     }
     func back() { failure = nil; problem = nil; if let previous = Step(rawValue: step.rawValue - 1) { forward = false; step = previous } }
 
-    func read(_ url: URL, for id: UUID) async {
-        update(id) { $0.reading = true; $0.fileProblem = nil }
-        let result = await Task.detached(priority: .userInitiated) { Result { try ObservationCSVImporter.read(url) } }.value
-        update(id) { member in
-            member.reading = false
-            switch result {
-            case .failure(let error): member.fileProblem = error.localizedDescription
-            case .success(let file):
-                let summary = DownloadSummary(file)
-                if let text = Self.refusal(file, summary) { member.fileProblem = text } else { member.file = file; member.summary = summary }
-            }
-        }
-    }
-    /// Why a file cannot be taken as it is here.
-    static func refusal(_ file: ObservationImportFile, _ summary: DownloadSummary) -> String? {
-        if file.format == .ebirdLifeList { return L("此文件是物种汇总，请选择 MyEBirdData") }
-        if file.format != .ebirdMyData { return L("请选择从 eBird 下载的 MyEBirdData") }
-        if summary.problems > 0 { return L("有 \(summary.problems) 行无法读取，请完成设置后在“添加”中导入") }
-        if summary.checklists == 0 { return L("文件中没有清单") }
-        return nil
-    }
-
-    /// Writes everything: the folders, then the members, then (unless left for later) their downloads.
-    func finish(_ app: AppModel, importing: Bool) async {
+    /// Writes everything: the folders, then the members.
+    func finish(_ app: AppModel) async {
         guard !working, let library = app.snapshot?.manifest.libraryID else { return }
         working = true; failure = nil
-        defer { working = false; progress = nil }
+        defer { working = false }
         do {
             let store = try await app.workspace.library()
             for member in members where member.person == nil {
@@ -167,15 +106,6 @@ struct DownloadSummary: Equatable {
                 app.setPhotoFolders(person.id, library: library, originals: member.folder(.originals), works: member.folder(.works))
             }
             FirstSteps.begin(library)
-            if importing {
-                for index in members.indices where !members[index].imported {
-                    guard let file = members[index].file, let person = members[index].person else { continue }
-                    _ = try await app.importFirstDownload(file, for: person) { [weak self] value in
-                        Task { @MainActor [weak self] in if self?.working == true { self?.progress = value } }
-                    }
-                    members[index].imported = true
-                }
-            }
             await app.endSetup(first: members.first?.person?.id)
         } catch { failure = app.describe(error) }
     }

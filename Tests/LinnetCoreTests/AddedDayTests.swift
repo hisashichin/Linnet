@@ -72,4 +72,12 @@ final class AddedDayTests: XCTestCase {
         XCTAssertNil(ask(["a/DSC_0130.NEF"], known), "after the last by too much"); XCTAssertNil(ask(["a/DSC_0103.NEF", "b/DSC_0201.NEF"], known), "of two outings"); XCTAssertNil(ask(["a/IMG_0103.NEF"], known), "another camera's")
         XCTAssertEqual(ask(["new/DSC_0105.NEF"], known), noon, "from a folder with none of them"); XCTAssertEqual(ask(["b/DSC_0104.NEF"], known), noon, "none near in its own folder"); XCTAssertNil(ask(["new/DSC_0105.NEF"], known + [("c/DSC_0106.NEF", later)]), "the counter came round again"); XCTAssertNil(ask(["a/写真.jpg"], known)); XCTAssertNil(ask([], known))
     }
+
+    func testADayAtTwoPlacesHasTwoToName() {
+        let days = AddedDay.sort(originals: plan([("A.HEIC", "2026-12-20T08:00:00", (35, 139)), ("B.NEF", "2026-12-20T08:10:00", nil), ("C.HEIC", "2026-12-20T15:00:00", (35.3, 139)), ("D.HEIC", "2026-12-20T15:10:00", (35.301, 139.001))]),
+                                 pairs: [], works: [], outings: [], today: "2026-12-30")
+        XCTAssertEqual(days.map { $0.spots.map(\.count) }, [[2, 2]])
+        XCTAssertEqual(days[0].spots.compactMap(\.latitude), [35, 35.301], "the middle of where they were taken")
+        XCTAssertEqual(Set(days[0].spots.map(\.id)).count, 2)
+    }
 }

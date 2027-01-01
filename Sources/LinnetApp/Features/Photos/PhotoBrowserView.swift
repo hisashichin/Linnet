@@ -462,11 +462,11 @@ struct PhotoAssociationPicker: View {
                 Text(L("正在识别…")).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
             }
             .frame(height: 36)
-        case .noModel: note(L("未安装识鸟模型，请搜索物种或从当天清单中选择。"))
-        case .failed: note(L("无法读取此照片，请搜索物种或从当天清单中选择。"))
+        case .noModel: note(model.usesEBird ? L("未安装识鸟模型，请搜索物种或从当天清单中选择。") : L("未安装识鸟模型，请搜索物种。"))
+        case .failed: note(model.usesEBird ? L("无法读取此照片，请搜索物种或从当天清单中选择。") : L("无法读取此照片，请搜索物种。"))
         case .done(let value):
             if suggestions.isEmpty {
-                note(OrganizeIdentifyInspector.doubtsBird(value) ? L("画面中可能没有鸟，可搜索物种。") : L("无可用的建议，请搜索物种或从当天清单中选择。"))
+                note(OrganizeIdentifyInspector.doubtsBird(value) ? L("画面中可能没有鸟，可搜索物种。") : (model.usesEBird ? L("无可用的建议，请搜索物种或从当天清单中选择。") : L("无可用的建议，请搜索物种。")))
             } else {
                 VStack(spacing: 2) {
                     ForEach(Array(suggestions.enumerated()), id: \.element.id) { index, candidate in
@@ -495,8 +495,8 @@ struct PhotoAssociationPicker: View {
     }
     @ViewBuilder private var checklist: some View {
         VStack(alignment: .leading, spacing: 6) {
-            SpeciesSectionTitle(text: L("当天清单"), count: day.isEmpty ? nil : L("\(day.count) 种"))
-            if day.isEmpty { note(hasOuting ? L("当天清单无物种记录，请搜索物种。") : L("当天无出行记录，请搜索物种。")) }
+            SpeciesSectionTitle(text: model.usesEBird ? L("当天清单") : L("当天出行"), count: day.isEmpty ? nil : L("\(day.count) 种"))
+            if day.isEmpty { note(hasOuting ? (model.usesEBird ? L("当天清单无物种记录，请搜索物种。") : L("当天尚无已确认的物种，请搜索物种。")) : L("当天无出行记录，请搜索物种。")) }
             else {
                 list(day.count, height: min(Self.listHeight - 22, CGFloat(day.count) * 34)) {
                     ForEach(day) { item in

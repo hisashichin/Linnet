@@ -361,14 +361,14 @@ struct IdentificationDesk: View {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 6) {
-                        sectionTitle(L("候选")).fixedSize().atlasTooltip(L("按整组照片和当天清单排序，百分比取本组照片中的最高分"))
+                        sectionTitle(L("候选")).fixedSize().atlasTooltip(outing.fromPhotos == nil ? L("按整组照片和当天清单排序，百分比取本组照片中的最高分") : L("按整组照片排序，百分比取本组照片中的最高分"))
                         Spacer(minLength: 4)
                         if let photo, outings.pointedPhotos.contains(photo.id) {
                             // In English the words beside it leave no room for the button's own.
                             ViewThatFits(in: .horizontal) { pointed(photo, in: group, titled: true).fixedSize(); pointed(photo, in: group, titled: false) }
                         } else { scope }
                     }.frame(height: 22)
-                    if group.candidates.isEmpty { Text(outings.awaitsCandidates(group) ? L("正在识别…") : L("无候选物种，请搜索或从清单中选择。")).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft) }
+                    if group.candidates.isEmpty { Text(outings.awaitsCandidates(group) ? L("正在识别…") : outing.fromPhotos == nil ? L("无候选物种，请搜索或从清单中选择。") : L("无候选物种，请搜索。")).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft) }
                     VStack(spacing: 2) { ForEach(Array(group.candidates.enumerated()), id: \.element.id) { index, candidate in candidateRow(index + 1, candidate) } }
                     HStack(spacing: 6) {
                         quickButton("0", L("非鸟类", as: "menu")) { confirm(.notBird, title: L("非鸟类")) }

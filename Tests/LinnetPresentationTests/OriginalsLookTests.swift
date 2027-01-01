@@ -581,7 +581,7 @@ import XCTest
         func lists() throws -> DeskDayLists { DeskDayLists(species: try XCTUnwrap(outings.selected).species, rows: outings.review?.rows ?? []) }
         XCTAssertEqual(try lists().confirmed.map(\.taxonID), [kingfisher]); XCTAssertTrue(try lists().unlisted.isEmpty); XCTAssertTrue(try lists().open.isEmpty)
         await outings.undoDecision(); XCTAssertEqual(outings.selected?.species.count, 0); XCTAssertTrue(try lists().confirmed.isEmpty)
-        await outings.rename(try XCTUnwrap(made.fromPhotos), to: " 川辺公園 "); XCTAssertEqual(outings.selected?.placeName, "川辺公園"); XCTAssertEqual(outings.selectedID, made.id, "the same outing under its name")
+        await outings.setPlace(PhotoPlace(name: " 川辺公園 ", latitude: nil, longitude: nil), of: try XCTUnwrap(made.fromPhotos), undoManager: nil); XCTAssertEqual(outings.selected?.placeName, "川辺公園"); XCTAssertEqual(outings.selectedID, made.id, "the same outing under its name")
         // Removed on its own page, which goes on to another outing: the window's foot says where the photos went.
         let removed = UndoManager(), copy = PhotoCopyStatus.shared; copy.notice = nil
         await outings.removePhotoOutings([try XCTUnwrap(outings.selected?.fromPhotos)], undoManager: removed); XCTAssertEqual(outings.outings.count, 2); XCTAssertEqual(copy.notice, "已取消本次出行，照片移回“未归入的照片”")

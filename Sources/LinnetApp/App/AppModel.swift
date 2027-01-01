@@ -45,7 +45,7 @@ final class AppModel: ObservableObject {
                 restoreBrowsePreferences()
                 selectedPhotoIDs = []; selectedPhotoID = nil
             }
-            if oldValue != selectedPersonID { emptyPages = [] }
+            if oldValue != selectedPersonID { emptyPages = []; recallEBird() }
             personalLifeDex.personID = selectedPersonID
             persistPerspective()
         }
@@ -54,6 +54,16 @@ final class AppModel: ObservableObject {
     @Published private(set) var emptyPages: Set<AtlasDestination> = []
     func found(_ page: AtlasDestination, empty: Bool) {
         if empty { if !emptyPages.contains(page) { emptyPages.insert(page) } } else if emptyPages.contains(page) { emptyPages.remove(page) }
+    }
+    /// Whether this member has an eBird checklist. Without one, nothing that speaks of checklists is shown; the first import brings it all.
+    /// Kept from the last time, so that a page drawn before the outings are read does not change under one's eyes.
+    @Published private(set) var usesEBird = false
+    private static func eBirdKey(_ person: UUID) -> String { "ebird.used." + person.uuidString }
+    func recallEBird() { let value = selectedPersonID.map { UserDefaults.standard.bool(forKey: Self.eBirdKey($0)) } ?? false; if usesEBird != value { usesEBird = value } }
+    func found(checklists: Bool) {
+        if usesEBird != checklists { usesEBird = checklists }
+        guard let person = selectedPersonID, UserDefaults.standard.bool(forKey: Self.eBirdKey(person)) != checklists else { return }
+        UserDefaults.standard.set(checklists, forKey: Self.eBirdKey(person))
     }
     var isRestoringBrowsePreferences = false
     /// The photos page's search for each library and member, while the app is open.

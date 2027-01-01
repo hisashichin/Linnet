@@ -268,15 +268,17 @@ private struct AtlasPageFilterButton: View {
     }
     @ViewBuilder private var checklistSection: some View {
         let all = outings.outings, complete = all.filter(\.isComplete).listCount
-        title(L("清单"))
-        row(L("全部清单"), count: all.listCount, selected: outings.checklistKind == .all) { open = false; outings.checklistKind = .all }
+        title(model.usesEBird ? L("清单") : L("出行"))
+        row(model.usesEBird ? L("全部清单") : L("全部出行"), count: all.listCount, selected: outings.checklistKind == .all) { open = false; outings.checklistKind = .all }
         hairline
+        if model.usesEBird {
         row(L("完整清单"), count: complete, selected: outings.checklistKind == .complete) { open = false; outings.checklistKind = .complete }
         row(L("不完整清单"), count: all.filter { OutingChecklistKind.incomplete.admits($0) }.listCount, selected: outings.checklistKind == .incomplete) { open = false; outings.checklistKind = .incomplete }
-        hairline
+            hairline
+        }
         row(L("鉴定未完成", as: "filter"), count: all.filter { outings.unfinished.contains($0.id) }.listCount, selected: outings.checklistKind == .unfinished) { open = false; outings.checklistKind = .unfinished }
         // Only while there is something to enter, or something said to be left alone that can be taken back.
-        if outings.gaps.count > 0 || outings.gaps.dismissed > 0 {
+        if model.usesEBird, outings.gaps.count > 0 || outings.gaps.dismissed > 0 {
             row(L("待补记到 eBird"), count: outings.gaps.count, selected: outings.checklistKind == .gaps) { open = false; outings.checklistKind = .gaps }
         }
     }
@@ -293,7 +295,8 @@ private struct AtlasPageFilterButton: View {
         }
     }
     @ViewBuilder private var atlasLevels: some View {
-        ForEach(AtlasFilterLevel.allCases, id: \.self) { level in
+        // Without checklists every species has a photo: there is nothing to tell apart.
+        ForEach(AtlasFilterLevel.allCases.filter { $0 != .pictures || model.usesEBird || atlas.state.pictures != nil }, id: \.self) { level in
             let chosen = value(level)
             AtlasMenuRow(title: level.title, selected: false) { self.level = level } trailing: {
                 HStack(spacing: 6) {

@@ -26,7 +26,7 @@ body:
     attributes:
       label: Linnet のバージョン
       description: 設定 › Linnet について
-      placeholder: 1.4.2
+      placeholder: 1.5.0
     validations:
       required: true
   - type: input

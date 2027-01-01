@@ -248,7 +248,7 @@ private struct AddUnderway: View {
 }
 
 /// The two ways in, side by side: what one has in one's hands, pictured.
-private struct AddWays: View {
+struct AddWays: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.addIsLow) private var low
     @AppStorage(SpeciesNamePreference.key) private var preference = SpeciesNamePreference.automatic
@@ -300,7 +300,7 @@ private struct AddWays: View {
     /// One's own latest checklist; before there is one, the assistant's.
     private var sheet: AddSheet {
         guard let outings else { return AddSheet(title: Text(verbatim: " "), subtitle: " ", rows: AddSheet.blankRows) }
-        guard let latest = Outing.latestComplete(outings) else {
+        guard let latest = Outing.latestComplete(outings.filter { !$0.checklists.isEmpty }) else {
             let sample = SampleChecklist.current
             return AddSheet(title: AtlasTypesetting.text(sample.place), subtitle: sample.day, rows: zip(sample.birds, SampleChecklist.counts).map { (AtlasTypesetting.text($0), String($1)) })
         }

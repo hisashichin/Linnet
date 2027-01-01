@@ -153,7 +153,7 @@ When a new version is out, an icon appears at the bottom left. You decide when t
 
 - **Originals are left alone.** Linnet never rewrites a photo you took; it only writes the .xmp next to a RAW file. Files change place only when you add photos and choose Move. From another disk they are copied and checked before the source goes to the Trash.
 - **Everything is on your Mac.** There is no account and no server, and your photos are never uploaded.
-- **It goes online for four things:** species names and regional lists, conservation status, Apple's maps, and new versions of the app.
+- **It goes online for four things:** species names and regional lists, conservation status, Apple's maps (to show places and to look them up, which sends a position or the words you type, never a photo), and new versions of the app.
 
 ## Questions
 

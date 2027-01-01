@@ -50,7 +50,6 @@ struct SetupView: View {
             }
         case .members: SetupPage(title: L("名字和照片文件夹"), subtitle: L("资料仅保存在此 Mac 上，无需注册账号")) { SetupMembersPage(setup: setup) }
         case .display: SetupPage(title: L("外观和物种名称"), subtitle: L("以后可在设置中更改")) { SetupDisplayPage() }
-        case .ebird: SetupPage(title: L("导入 eBird 清单"), subtitle: L("每份清单是一次出行；不用 eBird 时可跳过，以后用照片创建出行")) { SetupEBirdPage(setup: setup) }
         }
     }
 }
@@ -144,17 +143,10 @@ private struct SetupFooter: View {
             }
             .buttonStyle(AtlasButtonStyle(kind: .row, horizontalInset: 10)).disabled(!model.canChooseLibrary).accessibilityIdentifier("setup.open")
             button(L("开始设置")) { setup.advance() }.keyboardShortcut(.defaultAction).accessibilityIdentifier("setup.start")
-        case .members, .display:
+        case .members:
             button(L("继续")) { setup.advance() }.keyboardShortcut(.defaultAction).accessibilityIdentifier("setup.next")
-        case .ebird:
-            if setup.hasDownload {
-                // After an import that failed, leaving it for later is the other way on.
-                if setup.failure != nil { button(L("稍后导入"), primary: false) { Task { await setup.finish(model, importing: false) } } }
-                button(setup.working ? importing : setup.failure != nil ? L("重试") : L("导入并完成")) { Task { await setup.finish(model, importing: true) } }
-                    .keyboardShortcut(.defaultAction).accessibilityIdentifier("setup.import")
-            } else {
-                button(setup.working ? L("正在完成…") : L("稍后导入"), primary: false) { Task { await setup.finish(model, importing: false) } }.accessibilityIdentifier("setup.later")
-            }
+        case .display:
+            button(setup.working ? L("正在完成…") : setup.failure != nil ? L("重试") : L("完成")) { Task { await setup.finish(model) } }.keyboardShortcut(.defaultAction).accessibilityIdentifier("setup.finish")
         }
     }
     /// The library in use says beside its pages why another could not be opened; here it is said in the footer.
@@ -162,7 +154,6 @@ private struct SetupFooter: View {
         setup.failure = nil; await model.chooseExistingLibrary()
         setup.failure = model.errorMessage; model.dismissWorkspaceError()
     }
-    private var importing: String { setup.progress.map { L("正在导入 \($0.completed.grouped) / \($0.total.grouped)") } ?? L("正在导入…") }
     private func button(_ title: String, primary: Bool = true, action: @escaping () -> Void) -> some View {
         Button(action: action) { Text(title).font(AtlasStyle.Scale.body.weight(.semibold)).monospacedDigit().frame(minWidth: 64) }
             .buttonStyle(AtlasButtonStyle(kind: primary ? .primary : .secondary, horizontalInset: 12))
@@ -202,7 +193,6 @@ private struct SetupWelcomePage<Icon: View>: View {
     /// Tells the assistant where the icon stands.
     @ViewBuilder var placed: (OpeningIcon) -> Icon
     var body: some View {
-        let sample = SampleChecklist.current
         VStack(spacing: 0) {
             placed(OpeningIcon(opening: opening))
             VStack(spacing: 0) {
@@ -211,11 +201,9 @@ private struct SetupWelcomePage<Icon: View>: View {
             }
             .openingPart(after: 0)
             HStack(alignment: .top, spacing: 14) {
-                part(L("eBird 清单"), L("每份清单是一次出行"), after: 0.08) {
-                    ChecklistPicture(place: Text(sample.place), day: sample.day, birds: zip(sample.birds, SampleChecklist.counts).map { (Text($0), String($1)) })
-                }
+                part(L("照片或 eBird 清单"), L("每次外出成为一次出行"), after: 0.08) { LinnetPicture(kind: .original, marked: true) }
                 arrow.openingPart(after: 0.16, rise: 0)
-                part(L("原片"), L("归入当次出行，识别鸟种、挑选照片"), after: 0.18) { LinnetPicture(kind: .original, marked: true) }
+                part(L("鉴定照片"), L("自动识别，逐组确认"), after: 0.18) { NamedLinnet(radius: AtlasStyle.Radius.card) }
                 arrow.openingPart(after: 0.26, rise: 0)
                 part(L("成片"), L("后期导出的照片，归入照片页和图鉴"), after: 0.28) { LinnetPicture(kind: .work) }
             }
@@ -454,107 +442,6 @@ private struct SetupWindowPicture: View {
         .overlay(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: 2).fill(Color(red: dark ? 0.298 : 0.122, green: dark ? 0.553 : 0.435, blue: dark ? 0.965 : 0.922)).frame(width: 5, height: 5).offset(x: 4, y: 12)
         }
-    }
-}
-
-// MARK: - eBird
-
-private struct SetupEBirdPage: View {
-    @ObservedObject var setup: SetupModel
-    @State private var showsKey = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private var alone: Bool { setup.members.count == 1 }
-    var body: some View {
-        VStack(spacing: 12) {
-            if alone, let member = setup.members.first, let summary = member.summary { chosen(member, summary) } else { steps }
-            SetupCard {
-                Button { withAnimation(AtlasStyle.Motion.curve(AtlasStyle.Motion.unfold, reduceMotion: reduceMotion)) { showsKey.toggle() } } label: {
-                    HStack(spacing: 12) {
-                        AtlasIcon(symbol: "chevron.right", size: 12).foregroundStyle(AtlasStyle.Palette.soft).rotationEffect(.degrees(showsKey ? 90 : 0))
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text(L("识别时按省级名录筛选物种")).font(AtlasStyle.Scale.body)
-                            Text(L("可选")).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft)
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.horizontal, SettingsMetrics.rowInset).frame(minHeight: SettingsMetrics.rowMinHeight).atlasHover(radius: AtlasStyle.Radius.card).contentShape(.rect)
-                }
-                .buttonStyle(.plain).accessibilityIdentifier("setup.key")
-                AtlasDrawer(open: showsKey) { VStack(spacing: 0) { SettingsDivider(); EBirdKeySettings(title: L("eBird API 密钥")) } }
-            }
-        }
-    }
-    /// Read: what the file holds, in place of the three steps that led to it.
-    private func chosen(_ member: SetupModel.Member, _ summary: DownloadSummary) -> some View {
-        SetupCard {
-            HStack(spacing: 12) {
-                AtlasIcon(symbol: "checkmark.circle", size: 22).foregroundStyle(AtlasStyle.Palette.blue)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(summary.title).font(AtlasStyle.Scale.cardTitle).monospacedDigit()
-                    if let problem = member.fileProblem { Text(problem).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.red) }
-                    else { Text(summary.span).font(AtlasStyle.Scale.supporting).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft) }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Text(member.file?.filename ?? "").font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).lineLimit(1).truncationMode(.middle).frame(maxWidth: 180, alignment: .trailing)
-                Button(L("更换…")) { Task { await choose(member) } }.buttonStyle(SettingsButtonStyle()).disabled(member.reading)
-            }
-            .padding(.horizontal, SettingsMetrics.rowInset).frame(minHeight: 64)
-            .accessibilityElement(children: .contain).accessibilityIdentifier("setup.download")
-        }
-    }
-    private var steps: some View {
-        SetupCard {
-            step(1, L("在 eBird 申请下载自己的记录"), L("需要登录 eBird 账号"), current: !setup.hasDownload) {
-                Button { NSWorkspace.shared.open(AppModel.ebirdDownloadPage) } label: { HStack(spacing: 5) { Text(L("打开 eBird")); AtlasIcon(symbol: "arrow.up.right", size: 12) } }
-                    .buttonStyle(SettingsButtonStyle(prominent: true)).accessibilityIdentifier("setup.ebird.open")
-            }
-            SettingsDivider()
-            step(2, L("等待 eBird 的邮件"), L("收到后按链接下载，之后可在首页继续")) { EmptyView() }
-            SettingsDivider()
-            step(3, L("选择下载的文件"), alone ? setup.members.first?.fileProblem ?? L("ZIP 或 CSV") : L("ZIP 或 CSV"), current: setup.hasDownload, problem: alone && setup.members.first?.fileProblem != nil) {
-                if alone, let member = setup.members.first { chooser(member) }
-            }
-            if !alone { ForEach(setup.members) { member in row(member) } }
-        }
-    }
-    private func step(_ number: Int, _ title: String, _ detail: String, current: Bool = false, problem: Bool = false, @ViewBuilder trailing: () -> some View) -> some View {
-        HStack(spacing: 12) {
-            StepNumber(number: number, current: current)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(AtlasStyle.Scale.body)
-                Text(detail).font(AtlasStyle.Scale.supporting).foregroundStyle(problem ? AtlasStyle.Palette.red : AtlasStyle.Palette.soft).lineLimit(problem ? 2 : 1).fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            trailing()
-        }
-        .padding(.horizontal, SettingsMetrics.rowInset).frame(minHeight: 60)
-    }
-    /// Each member's own download, under the third step.
-    private func row(_ member: SetupModel.Member) -> some View {
-        VStack(spacing: 0) {
-            Rectangle().fill(AtlasStyle.Palette.ink.opacity(0.07)).frame(height: 1).padding(.leading, 48).padding(.trailing, SettingsMetrics.rowInset)
-            HStack(spacing: 12) {
-                SetupAvatar(member: member, size: 26)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(member.trimmed).font(AtlasStyle.Scale.body).lineLimit(1)
-                    if let problem = member.fileProblem { Text(problem).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.red).lineLimit(2) }
-                    else if let summary = member.summary { Text(summary.title).font(AtlasStyle.Scale.supporting).monospacedDigit().foregroundStyle(AtlasStyle.Palette.soft) }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                if member.summary != nil { AtlasIcon(symbol: "checkmark.circle", size: 15).foregroundStyle(AtlasStyle.Palette.blue) }
-                chooser(member)
-            }
-            .padding(.leading, 48).padding(.trailing, SettingsMetrics.rowInset).padding(.vertical, 9).frame(minHeight: SettingsMetrics.rowMinHeight)
-        }
-    }
-    private func chooser(_ member: SetupModel.Member) -> some View {
-        Button(member.reading ? L("正在读取…") : member.file == nil ? L("选择文件…") : L("更换…")) { Task { await choose(member) } }
-            .buttonStyle(SettingsButtonStyle(prominent: !alone && member.file == nil)).disabled(member.reading).accessibilityIdentifier("setup.file")
-    }
-    private func choose(_ member: SetupModel.Member) async {
-        let panel = AppModel.ebirdDownloadPanel(for: alone ? nil : member.trimmed)
-        guard await panel.begin() == .OK, let url = panel.url else { return }
-        await setup.read(url, for: member.id)
     }
 }
 

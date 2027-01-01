@@ -26,7 +26,7 @@ body:
     attributes:
       label: Linnet 版本
       description: 设置 › 关于
-      placeholder: 1.4.2
+      placeholder: 1.5.0
     validations:
       required: true
   - type: input

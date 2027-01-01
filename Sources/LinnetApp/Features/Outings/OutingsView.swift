@@ -6,6 +6,16 @@ struct OutingsView: View {
     var body: some View { OutingsPage(outings: model.outingsModel) }
 }
 
+/// By itself, so that photos being added redraw these few words and not the page.
+private struct NoOutings: View {
+    let error: String?
+    @ObservedObject private var copy = PhotoCopyStatus.shared
+    var body: some View {
+        let adding = copy.isAdding ? copy.days?.count ?? copy.pending?.photoCount : nil
+        BrowseEmptyState(title: L("尚无出行"), symbol: "binoculars", message: error ?? adding.map { L("正在添加 \($0) 张照片") } ?? L("由照片或 eBird 清单创建")) { if adding == nil { BeginButtons() } }
+    }
+}
+
 private struct OutingsPage: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject var outings: OutingsModel
@@ -47,10 +57,7 @@ private struct OutingsPage: View {
             if outings.loading || awaitsMember { ProgressView(L("正在读取出行…")).frame(maxWidth: .infinity, maxHeight: .infinity) }
             else if outings.outings.isEmpty, !unplaced.found.groups.isEmpty, outings.error == nil { UnplacedStartView() }
             else if outings.outings.isEmpty {
-                BrowseEmptyState(title: L("尚无出行"), symbol: "binoculars", message: outings.error ?? L("导入 eBird 清单后，每份清单成为一次出行。\n没有清单时，可添加原片，用照片创建出行。")) {
-                    Button(L("导入 eBird 清单")) { Task { await model.chooseObservationCSV() } }.buttonStyle(AtlasTintedButtonStyle(role: .main)).disabled(model.isBusy)
-                    Button(L("添加原片")) { Task { await model.chooseOriginalsToAdd() } }.buttonStyle(AtlasTintedButtonStyle()).disabled(model.isBusy)
-                }
+                NoOutings(error: outings.error)
             } else {
                 // The desk takes the whole page: the list of outings is of no use while identifying or picking, and took a
                 // third of the window from the photo. The page stays as it was underneath, so coming back finds the list,
@@ -125,6 +132,7 @@ private struct OutingsPage: View {
 }
 
 struct OutingList: View {
+    @EnvironmentObject private var model: AppModel
     @ObservedObject var outings: OutingsModel
     let items: [Outing]
     /// Months and the outings in them oldest first (the list's order pill); newest first otherwise.
@@ -269,7 +277,7 @@ struct OutingList: View {
             AtlasStatusChip(L("完整"), tone: .done).atlasTooltip(L("eBird 完整清单：已报告所有能识别的鸟种"))
         } else if !outing.checklists.isEmpty {
             AtlasStatusChip(L("不完整"), tone: .neutral).atlasTooltip(L("eBird 不完整清单：仅记录部分物种"))
-        } else if outing.fromPhotos != nil {
+        } else if outing.fromPhotos != nil, model.usesEBird {
             AtlasStatusChip(L("照片"), tone: .neutral).atlasTooltip(L("由照片创建，没有 eBird 清单"))
         }
     }
@@ -363,6 +371,7 @@ enum OutingText {
 /// otherwise the same box stays plain, so outings with and without photos read alike. Its height follows the page's
 /// width only (`OutingBannerFrame`), so every outing's banner is as tall in one window.
 struct OutingBanner: View {
+    @EnvironmentObject private var model: AppModel
     @ObservedObject var outings: OutingsModel
     let outing: Outing
     let names: OutingNames
@@ -399,8 +408,10 @@ struct OutingBanner: View {
         if let cover { list.append(Picture(photo: cover)) }
         return list
     }
+    /// The province and city; for an outing without a name of its own they are its title already.
+    private var area: String? { outing.fromPhotos?.name.isEmpty == true ? nil : OutingRegions.area(outing.regionCode, outing.fromPhotos?.city) }
     private var meta: String {
-        [OutingText.dated(OutingText.full(outing.date), OutingText.weekday(outing.date)), OutingText.time(outing), outing.distanceKilometers.map { L("\(String(format: "%.1f", $0)) 公里") }, outing.regionCode.map(OutingRegions.name(code:))].compactMap { $0 }.joined(separator: " · ")
+        [OutingText.dated(OutingText.full(outing.date), OutingText.weekday(outing.date)), OutingText.time(outing), outing.distanceKilometers.map { L("\(String(format: "%.1f", $0)) 公里") }, area].compactMap { $0 }.joined(separator: " · ")
     }
 
     var body: some View {
@@ -467,13 +478,16 @@ struct OutingBanner: View {
             .accessibilityIdentifier("outings.checklist.open")
         } else if let made = outing.fromPhotos {
             HStack(spacing: 8) {
-                Button(action: noteOnEBird) {
-                    HStack(spacing: 4) { Text(L("补记到 eBird")); AtlasIcon(symbol: "arrow.up.right", size: 10) }
-                        .font(AtlasStyle.Scale.label).foregroundStyle(Color.white).padding(.horizontal, 10).frame(height: 24)
-                        .background(AtlasStyle.Palette.blue, in: .capsule).contentShape(.capsule)
+                if model.usesEBird {
+                    Button(action: noteOnEBird) {
+                        HStack(spacing: 4) { Text(L("补记到 eBird")); AtlasIcon(symbol: "arrow.up.right", size: 10) }
+                            .font(AtlasStyle.Scale.label).foregroundStyle(Color.white).padding(.horizontal, 10).frame(height: 24)
+                            .background(AtlasStyle.Palette.blue, in: .capsule).contentShape(.capsule)
+                    }
+                    .buttonStyle(ChecklistBadgeStyle()).accessibilityIdentifier("outings.ebird.note")
                 }
-                .buttonStyle(ChecklistBadgeStyle()).accessibilityIdentifier("outings.ebird.note")
-                PhotoOutingBadge(outings: outings, made: made).id(made.id)
+                // Without checklists every outing is made from photos: that is not worth saying, only that one has no name yet.
+                if model.usesEBird { PhotoOutingBadge(outings: outings, made: made).id(made.id) } else if made.name.isEmpty { AddPlaceBadge(outings: outings, made: made).id(made.id) }
             }
         }
     }
@@ -611,7 +625,7 @@ private struct OutingDetail: View, @MainActor Equatable {
                     // Not before the first of them were looked at: until then nothing is known of any.
                     let looked = !outings.photos.isEmpty && review.pending < outings.photos.count || !outings.openWorks.isEmpty && outings.unreadCount < outings.openWorks.count || review.decidedCount > 0
                     if filterOn == 3, filtering || looked && !(review.undecided.isEmpty && review.notBirds.isEmpty) { HStack { Spacer(); starFilter } }
-                    if !photoOnly.isEmpty { section(outing.fromPhotos == nil ? L("清单外物种") : L("待确认物种"), OutingText.species(photoOnly), photoOnly, filter: filterOn == 1, built: builtCards - namedCards.count) }
+                    if !photoOnly.isEmpty { section(made ? L("待确认物种") : L("清单外物种"), made ? L("\(photoOnly.count) 种") : OutingText.species(photoOnly), photoOnly, filter: filterOn == 1, built: builtCards - namedCards.count) }
                     if !toNote, !filtering, !made, !missed.isEmpty { missing(missed) }
                     if !both.isEmpty { section(filtering ? L("有 \(outings.filterTitle) 照片的物种") : L("已拍物种"), OutingText.species(both), both, filter: filterOn == 2, built: builtCards - namedCards.count - photoOnly.count) }
                     if !filtering, !listOnly.isEmpty { unphotographed(listOnly, identified: !outings.photos.isEmpty && review.pending < outings.photos.count || !review.loneWorks.isEmpty) }
@@ -794,7 +808,7 @@ private struct OutingDetail: View, @MainActor Equatable {
             // Originals put in the folder later are looked for from here when there are none yet.
             // 添加照片… takes finished photos too: beside it 添加成片 would only ask which is which.
             OutingStepsMenu(actions: (lines.compactMap(\.action).filter { $0.identifier != "outings.works.import" } + (outings.photos.isEmpty && outings.originalsRoot != nil ? [rescan] : [])).map { OutingStepsMenuAction(title: $0.title, disabled: $0.disabled, run: $0.run) }, sources: sourceLines, addPhotos: addPhotos, chooseFolders: { Task { await outings.chooseFolders() } },
-                            foldersDisabled: outings.isWorking, cameras: outings.clocks.cameras, model: model) { camera, shift in
+                            foldersDisabled: outings.isWorking, cameras: outings.clocks.cameras, model: model, made: model?.usesEBird == false ? outing.fromPhotos : nil) { camera, shift in
                 Task { await outings.correctClocks([camera.id], by: shift, undoManager: undoManager) }
             }
         }
@@ -1659,17 +1673,23 @@ private struct OutingStepsMenu: View {
     let foldersDisabled: Bool
     let cameras: [CameraTimes]
     let model: AppModel?
+    /// An outing made from photos that has no badge on its banner to change it from.
+    var made: PhotoMadeOuting? = nil
     let correct: (CameraTimes, Int) -> Void
+    @Environment(\.undoManager) private var undoManager
     @State private var open = false
+    /// Its place, in place of the menu.
+    @State private var placing = false
     /// The cameras' clocks, in place of the menu.
     @State private var timing = false
     var body: some View {
-        Button { timing = false; open.toggle() } label: {
+        Button { timing = false; placing = false; open.toggle() } label: {
             AtlasIcon(symbol: "ellipsis.circle", size: 15).foregroundStyle(AtlasStyle.Palette.soft).frame(width: 28, height: 28).contentShape(.circle)
         }
         .buttonStyle(.plain).atlasHover(radius: 14).atlasTooltip(L("更多")).accessibilityLabel(L("更多")).accessibilityIdentifier("outings.steps.more")
-        .atlasFloatingMenu(isPresented: $open, width: timing ? CameraClockEditor.width : 300) {
-            if timing, let model { CameraClockChooser(cameras: cameras, model: model, close: { open = false }) { camera, shift in open = false; correct(camera, shift) } } else { menu }
+        .atlasFloatingMenu(isPresented: $open, width: timing ? CameraClockEditor.width : placing ? PlacePicker.width : 300) {
+            if placing, let made, let model { MadePlacePicker(outings: model.outingsModel, made: made) { open = false } }
+            else if timing, let model { CameraClockChooser(cameras: cameras, model: model, close: { open = false }) { camera, shift in open = false; correct(camera, shift) } } else { menu }
         }
     }
     private var menu: some View {
@@ -1683,6 +1703,11 @@ private struct OutingStepsMenu: View {
                 }
                 AtlasMenuRow(title: L("指定文件夹…")) { open = false; chooseFolders() }.disabled(foldersDisabled)
                 if !cameras.isEmpty { AtlasMenuRow(title: L("修正拍摄时间…")) { timing = true }.accessibilityIdentifier("outings.clocks") }
+                if let made, let model {
+                    Rectangle().fill(AtlasStyle.Palette.ink.opacity(0.08)).frame(height: 1).padding(.vertical, 4)
+                    AtlasMenuRow(title: made.name.isEmpty ? L("添加地点…") : L("更改地点…")) { placing = true }.accessibilityIdentifier("outings.place.change")
+                    AtlasMenuRow(title: L("取消本次出行")) { open = false; Task { await model.outingsModel.removePhotoOutings([made], undoManager: undoManager) } }.accessibilityIdentifier("outings.made.remove")
+                }
                 if !sources.isEmpty {
                     VStack(alignment: .leading, spacing: 4) {
                         ForEach(sources, id: \.self) { Text($0).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).fixedSize(horizontal: false, vertical: true) }

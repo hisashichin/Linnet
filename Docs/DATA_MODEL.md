@@ -102,7 +102,7 @@ V2 采用增量事务迁移，保留 V1 的全部配置记录。所有实体以�
 | 表 | 关键字段 | 约束与用途 |
 | --- | --- | --- |
 | schema_migrations | version、applied_at | 迁移历史；与 PRAGMA user_version 一致 |
-| library_metadata | key、value | 资料库 UUID、一次性默认配置标记，以及不值得单独建表的小项：`ebird.gaps.dismissed.v1.<成员>`（设为不补记的项）、`outing.clock.dismissed.v1.<成员>`（不再提示时间差的清单号）、`cover.species.v1.<成员>\|<物种>` 与 `cover.outing.v1.<成员>\|<日期>\|<地点>\|<清单>\|<用途>`（手动选的封面和裁切，JSON；用途是 `banner` 或物种代码） |
+| library_metadata | key、value | 资料库 UUID、一次性默认配置标记，以及不值得单独建表的小项：`outing.photos.v1.<ID>`（由照片创建的出行，JSON：成员、日期、起止时间、地点名、坐标、`place` 已知地点、`region` eBird 地区代码；2027-01-01 起另有 `city` 市名，和 `isPinned`：照片没有位置、坐标来自选定的地点。旧版 App 读得了，只是不认这两项）、`ebird.gaps.dismissed.v1.<成员>`（设为不补记的项）、`outing.clock.dismissed.v1.<成员>`（不再提示时间差的清单号）、`cover.species.v1.<成员>\|<物种>` 与 `cover.outing.v1.<成员>\|<日期>\|<地点>\|<清单>\|<用途>`（手动选的封面和裁切，JSON；用途是 `banner` 或物种代码） |
 | persons | id、display_name、photographer_code、is_active | 代码大小写不敏感唯一，界面最多输入 6 位（记录允许 12 位，旧资料库的长代码保持原样）；不代表平台账号或某次观察角色 |
 | camera_devices | id、display_name、manufacturer、model、code、is_active | 设备代号独立于未来文件名保存 |
 | camera_aliases | id、camera_device_id、raw_make、raw_model、normalized_make、normalized_model | 设备外键 RESTRICT；规范化 Make + Model 唯一；保留原始别名 |

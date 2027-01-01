@@ -5,7 +5,10 @@ import SwiftUI
 struct LinnetApp: App {
     @StateObject private var model = AppModel(opens: true)
 
-    init() { InterfaceLanguage.start() }
+    init() {
+        InterfaceLanguage.start()
+        UnnamedPlaces.use { OutingRegions.area($0, $1) }
+    }
 
     var body: some Scene {
         // Without a name SwiftUI calls the window after the type of its content, which holds an address that differs at every

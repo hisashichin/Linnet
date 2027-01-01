@@ -200,7 +200,12 @@ struct AtlasChoiceMenuRow<Leading: View>: View {
 }
 
 private enum AtlasFloatingMaximumHeightKey: EnvironmentKey { static let defaultValue: CGFloat = 600 }
+private struct AtlasFloatingRoomBelowKey: EnvironmentKey { static let defaultValue: CGFloat = 600 }
 extension EnvironmentValues {
+    /// Under its button, for a panel that grows while it is used: past that it would go over to the other side, from under the pointer.
+    var atlasFloatingRoomBelow: CGFloat {
+        get { self[AtlasFloatingRoomBelowKey.self] } set { self[AtlasFloatingRoomBelowKey.self] = newValue }
+    }
     var atlasFloatingMaximumHeight: CGFloat {
         get { self[AtlasFloatingMaximumHeightKey.self] }
         set { self[AtlasFloatingMaximumHeightKey.self] = newValue }
@@ -351,6 +356,7 @@ private struct AtlasFloatingMenuAnchor: NSViewRepresentable {
             hosting.rootView = AnyView(menu
                 .frame(width: width.map { min($0, available.width - 16) })
                 .environment(\.atlasFloatingMaximumHeight, maximumHeight)
+                .environment(\.atlasFloatingRoomBelow, max(0, anchorRect.minY - available.minY - 14))
                 .environment(\.atlasInFloatingMenu, true)
                 .atlasInterfaceTypesetting()
                 .fixedSize(horizontal: width == nil, vertical: true)

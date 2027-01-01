@@ -38,14 +38,6 @@ extension AppModel {
         if let mine = try await store.sourceAccounts(limit: 10_000).first(where: { $0.fields.source == source && $0.fields.isActive && $0.fields.personID == person.id }) { return mine }
         return try await store.createSourceAccount(SourceAccountFields(personID: person.id, source: source, username: person.displayName))
     }
-    /// A member's first download, with nothing in the library to compare it with: written without the check page.
-    func importFirstDownload(_ file: ObservationImportFile, for person: Person, progress: @escaping @Sendable (ObservationImportProgress) -> Void) async throws -> ObservationImportResult {
-        let account = try await sourceAccount(for: person), store = try await workspace.library()
-        let plan = try await store.previewObservationImport(file, accountID: account.id, observerIDs: [person.id], policy: .reconcileChecklists)
-        guard plan.canImport, !plan.needsConfirmation else { throw ObservationImportError.stalePreview }
-        return try await store.importObservations(plan, progress: progress)
-    }
-
     static func ebirdDownloadPanel(for name: String?) -> NSOpenPanel {
         let panel = NSOpenPanel(); panel.title = L("导入 eBird 清单")
         panel.allowedContentTypes = [.zip, .commaSeparatedText, .plainText]; panel.allowsMultipleSelection = false

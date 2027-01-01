@@ -163,6 +163,7 @@ private struct AddPhotosCheck: View {
         AddNotes {
             if lacksOriginals { missing(L("原片文件夹"), chooseOriginals) }
             if lacksWorks { missing(L("成片文件夹"), chooseWorks) }
+            if let days = copy.days { AddRegionNote(spots: days.days.filter { ((p.choices[$0.id] ?? $0.preset) == .create) }.flatMap(\.spots)) }
             if !p.originals.items.isEmpty, let originalsRoot, let room = OriginalsCopier.available(at: originalsRoot), room < p.originals.bytes {
                 ImportNote(icon: "exclamationmark.triangle", tint: AtlasStyle.Palette.amber,
                            text: L("原片文件夹所在磁盘剩余 \(WorksFolderText.bytes(room))，不足以存放全部照片（\(WorksFolderText.bytes(p.originals.bytes))）。")) { EmptyView() }
@@ -221,16 +222,14 @@ struct AddDayCard: View {
             AddMosaic(files: day.files).frame(height: small ? 76 : low ? 136 : 172)
             VStack(alignment: .leading, spacing: 0) {
                 Text(day.date.map { OutingText.dated(OutingText.full($0), OutingText.weekday($0)) } ?? L("无拍摄时间")).font(small ? AtlasStyle.Scale.cardTitle : AtlasStyle.Scale.date)
-                if let place { Text(place).font(small ? AtlasStyle.Scale.body : AtlasStyle.Scale.cardTitle.weight(.medium)).lineLimit(1).padding(.top, 2) }
                 Text(amount).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).padding(.top, 2)
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: small ? 2 : 6) {
+                    if let place { AddDayLine(icon: "mappin", tint: AtlasStyle.Palette.blue) { Text(place).font(AtlasStyle.Scale.body.weight(.medium)).lineLimit(1) } control: { EmptyView() } }
+                    if choice == .create { ForEach(day.spots) { AddSpotLine(spot: $0, amongSeveral: day.spots.count > 1) } }
                     ForEach(fates) { fate in
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            AtlasIcon(symbol: fate.settled ? "checkmark.circle" : "questionmark.circle", size: 15)
-                                .foregroundStyle(fate.settled ? AtlasStyle.Palette.blue : AtlasStyle.Palette.amberText).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2.5 }
+                        AddDayLine(icon: fate.settled ? "checkmark.circle" : "questionmark.circle", tint: fate.settled ? AtlasStyle.Palette.blue : AtlasStyle.Palette.amberText) {
                             Text(fate.text).font(AtlasStyle.Scale.body.weight(.medium)).fixedSize(horizontal: false, vertical: true)
-                            if fate.changes { change }
-                        }
+                        } control: { if fate.changes { change } }
                     }
                 }
                 .padding(.top, small ? 4 : 12)
@@ -279,16 +278,19 @@ struct AddDayCard: View {
     }
 
     struct Fate: Identifiable { let text: String; let settled: Bool; let changes: Bool; var id: String { text } }
-    private var fates: [Fate] { Self.fates(day, choice, outings) { name($0) } }
+    private var fates: [Fate] { Self.fates(day, choice, outings, usesEBird: model.usesEBird) { name($0) } }
     /// What becomes of a day's photos, in a sentence, or in two where only some find their outing by themselves.
-    static func fates(_ day: AddedDay, _ choice: AddedDay.Choice, _ outings: [OutingKey: Outing], name: (Outing) -> String) -> [Fate] {
+    static func fates(_ day: AddedDay, _ choice: AddedDay.Choice, _ outings: [OutingKey: Outing], usesEBird: Bool = true, name: (Outing) -> String) -> [Fate] {
         var fates: [Fate] = []
         if day.placed.count == 1 { fates.append(Fate(text: outings[day.placed[0].outing]?.fromPhotos == nil ? L("归入当天的 eBird 清单") : L("归入当天的出行"), settled: true, changes: false)) }
         else if day.placed.count > 1 { fates.append(Fate(text: L("按拍摄时间归入当天的 \(day.placed.count) 次出行"), settled: true, changes: false)) }
         guard day.left > 0 else { return fates }
         let all = day.placed.isEmpty, left = day.left, isAway = day.away > 0
         switch choice {
-        case .create where day.outings.isEmpty: fates.append(Fate(text: L("当天没有清单，创建一次新出行"), settled: true, changes: true))
+        case .create where day.outings.isEmpty:
+            // Someone without checklists has none on any day: that says nothing. Two places of one day are an outing each.
+            let several = day.spots.count
+            fates.append(Fate(text: several > 1 ? usesEBird ? L("当天没有清单，创建 \(several) 次新出行") : L("创建 \(several) 次新出行") : usesEBird ? L("当天没有清单，创建一次新出行") : L("创建一次新出行"), settled: true, changes: true))
         case .create: fates.append(Fate(text: all ? L("离当天的出行较远，单独创建一次出行") : L("其中 \(left) 张离当天的出行较远，单独创建一次出行"), settled: true, changes: true))
         case .outing(let key):
             let target = outings[key].map(name) ?? ""
@@ -326,7 +328,7 @@ private struct AddPhotosOptions: View {
                 if !p.originals.items.isEmpty { folder(p.worksCount > 0 ? L("原片存入") : L("存入"), model.originalsFolder(p.personID)) { await model.chooseOriginalsFolder(for: p.personID) } }
                 if p.worksCount > 0 { folder(p.originals.items.isEmpty ? L("存入") : L("成片存入"), model.worksFolder(p.personID)) { await model.chooseWorksFolder(for: p.personID, scan: false) } }
                 if bare.count > 1 {
-                    AddOptionRow(title: L("没有清单的日子")) { Text(L("共 \(bare.count) 天")) } control: {
+                    AddOptionRow(title: model.usesEBird ? L("没有清单的日子") : L("没有出行的日子")) { Text(L("共 \(bare.count) 天")) } control: {
                         AtlasSegmentedControl(items: [(true, L("创建出行")), (false, L("暂不归入"))], selection: Binding(get: { bare.contains { (p.choices[$0.id] ?? $0.preset) == .create } }, set: { make in
                             for day in bare { copy.pending?.choices[day.id] = make ? .create : .later }
                         })) { $0 ? "add.bare.create" : "add.bare.later" }.fixedSize()

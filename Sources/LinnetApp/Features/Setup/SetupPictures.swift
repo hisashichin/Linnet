@@ -52,54 +52,7 @@ struct LinnetPicture: View {
     }
 }
 
-/// A checklist as the pictures show it: the place, the day with how many species, and the first few birds. The same margin
-/// on all four sides, and the birds share the height that is left, so no line crowds another and nothing is left empty.
-struct ChecklistPicture: View {
-    let place: Text
-    let day: String
-    let birds: [(name: Text, count: String)]
-    var radius: CGFloat = AtlasStyle.Radius.card
-    var body: some View {
-        ChecklistLines(rows: birds.count, radius: radius) {
-            VStack(alignment: .leading, spacing: 3) {
-                place.font(AtlasStyle.Scale.body.weight(.semibold)).truncationMode(.middle)
-                Text(day).font(AtlasStyle.Scale.supporting).foregroundStyle(AtlasStyle.Palette.soft).monospacedDigit()
-            }
-            .lineLimit(1)
-        } row: { index in
-            HStack(spacing: 8) {
-                birds[index].name
-                Spacer(minLength: 0)
-                Text(birds[index].count).foregroundStyle(AtlasStyle.Palette.soft).monospacedDigit()
-            }
-            .font(AtlasStyle.Scale.supporting).lineLimit(1)
-        }
-    }
-}
-
-/// The frame of that picture, also used empty before there is a checklist.
-struct ChecklistLines<Header: View, Row: View>: View {
-    let rows: Int
-    let radius: CGFloat
-    @ViewBuilder let header: Header
-    @ViewBuilder let row: (Int) -> Row
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            header.padding(.bottom, 8)
-            ForEach(0..<rows, id: \.self) { index in
-                Rectangle().fill(AtlasStyle.Palette.ink.opacity(0.08)).frame(height: 1)
-                row(index).frame(maxHeight: .infinity)
-            }
-        }
-        // A row's text stands in the middle of its height; a little less below the last one makes the margins look equal.
-        .padding(EdgeInsets(top: 13, leading: 14, bottom: 9, trailing: 14))
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(AtlasStyle.Palette.ink.opacity(0.05), in: .rect(cornerRadius: radius))
-        .accessibilityHidden(true)
-    }
-}
-
-/// The checklist of the assistant's first page, in the interface's language: the same three birds at the same park, so only
+/// The checklist 添加 pictures before one has any, in the interface's language: the same three birds at the same park, so only
 /// the names change. In London, as a linnet is hardly ever seen in the parks of eastern China, Japan or New York.
 enum SampleChecklist {
     struct Sample { let place: String; let day: String; let birds: [String] }

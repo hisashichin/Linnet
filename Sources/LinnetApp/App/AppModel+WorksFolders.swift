@@ -196,6 +196,7 @@ extension AppModel {
         let library = try await workspace.library()
         // What is read of the originals is kept in the library that is open.
         OriginalsCache.keep(in: snapshot?.root)
+        PlaceFinder.shared.offline = { [weak self] in (try? await self?.workspace.library().taxonomySyncSettings().offlineOnly) ?? true }
         WorksFolderStatus.shared.reset()
         PhotoCopyStatus.shared.loadRecords(library: snapshot?.manifest.libraryID)
         await syncWorksFolders(library)

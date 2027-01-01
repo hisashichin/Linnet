@@ -35,7 +35,7 @@ enum HomeYear {
     }
 }
 
-/// What the home page's next-step card says about the latest complete checklist (see `HomeNextStep.outing`). Done once
+/// What the home page's next-step card says about the latest outing with photos to expect (see `HomeNextStep.outing`). Done once
 /// its originals were read and every photo is identified; picking and finished photos may be left out.
 /// With no originals folder nothing has been read, which is not the same as nothing left.
 enum HomeNextStep: Equatable {
@@ -60,8 +60,9 @@ enum HomeNextStep: Equatable {
         if photos == 0, works == 0 { return .noOriginals }
         return .done
     }
-    /// The outing the card is about: the latest complete checklist, whichever outing is open on the outings page.
-    static func outing(in outings: [Outing]) -> Outing? { Outing.latestComplete(outings) }
+    /// The outing the card is about, whichever is open on the outings page: the latest with a complete checklist or made from photos. An
+    /// incomplete checklist is mostly a species or two noted in passing; with nothing else, the latest of those.
+    static func outing(in outings: [Outing]) -> Outing? { outings.first { $0.isComplete || $0.fromPhotos != nil } ?? outings.first }
     /// With nothing left to do on that one, the newest other outing that is not identified yet (outings come newest first).
     static func earlier(than outing: Outing?, state: Self, in outings: [Outing], unfinished: Set<OutingKey>) -> Outing? {
         guard state == .done || state == .noOriginals else { return nil }
@@ -146,6 +147,7 @@ private struct HomePage: View {
     /// The member is still at the three first steps (a library begun with the setup assistant).
     private var beginning: Bool { _ = stepsFinished; return FirstSteps.isOpen(model.snapshot?.manifest.libraryID, model.selectedPersonID) }
     @State private var stepsFinished = 0
+    @ObservedObject private var unplaced = UnplacedStatus.shared
     @State private var figures = HomeFigures()
     private var memberKey: String { (model.snapshot?.manifest.libraryID.uuidString ?? "") + "|" + (model.selectedPersonID?.uuidString ?? "") }
     /// The member's finished photos by the year they were taken, counted in the library (not from the cover's candidates).
@@ -170,7 +172,7 @@ private struct HomePage: View {
             if beginning {
                 FirstStepsView(outings: outings) { stepsFinished += 1 }
             } else if model.isLibraryEmpty, outings.outings.isEmpty {
-                BrowseEmptyState(title: L("从一份 eBird 清单开始"), symbol: "house", message: L("每份清单成为一次出行，原片和成片随后按日期归入。")) { imports }
+                HomeBlank()
             } else if (outings.loading && outings.outings.isEmpty) || (browser.loading && browser.cards.isEmpty) {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -340,7 +342,7 @@ private struct HomePage: View {
                     }
                 } else {
                     ViewThatFits(in: .horizontal) {
-                        nextLine(nil, L("导入 eBird 清单后，每份清单成为一次出行"), nil, title: L("尚无出行"))
+                        nextLine(nil, unplaced.found.count > 0 ? L("\(unplaced.found.count) 张照片尚未归入") : L("由照片或 eBird 清单创建"), nil, title: L("尚无出行"))
                         nextLine(nil, "", nil, title: L("尚无出行"))
                     }
                 }
@@ -376,9 +378,9 @@ private struct HomePage: View {
             Button(L("打开设置")) { openSettings(.people) }
                 .buttonStyle(AtlasTintedButtonStyle(role: .pending, symbol: "arrow.right")).accessibilityIdentifier("home.settings")
         case .noOuting:
-            Button(L("导入 eBird 清单")) { Task { await model.chooseObservationCSV() } }
-                .buttonStyle(AtlasTintedButtonStyle(role: .pending)).disabled(model.isBusy)
-                .accessibilityIdentifier("home.import")
+            Button(unplaced.found.count > 0 ? L("创建出行") : L("打开添加")) { if unplaced.found.count > 0 { model.openUnplacedPhotos() } else { model.navigate(to: .inbox) } }
+                .buttonStyle(AtlasTintedButtonStyle(role: .pending, symbol: "arrow.right")).disabled(model.holdsPageActions)
+                .accessibilityIdentifier("home.begin.next")
         // The outing's page says what brings a missing folder back.
         case .missingFolder, .reading, .noOriginals, .done:
             Button(L("打开出行")) {
@@ -477,7 +479,7 @@ private struct HomePage: View {
                 Button(L("打开图鉴")) { showAll() }.buttonStyle(AtlasTintedButtonStyle(symbol: "arrow.right")).disabled(model.holdsPageActions)
             }
             if recent.isEmpty {
-                Text(L("图鉴中尚无物种。导入 eBird 清单，或鉴定照片。")).font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.soft)
+                Text(L("图鉴中尚无物种")).font(AtlasStyle.Scale.body).foregroundStyle(AtlasStyle.Palette.soft)
             } else {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: AtlasStyle.cardGap, alignment: .top), count: columns), alignment: .leading, spacing: AtlasStyle.cardGap) {
                     ForEach(recent, id: \.0.id) { card, number in
@@ -506,6 +508,7 @@ private struct HomePage: View {
         // The outings list first, so the species and the cover need not wait for the open outing's photos, which the
         // next step reads last.
         await outings.load(model, detail: false)
+        if outings.outings.isEmpty { await outings.readUnplaced(model, writes: false) }
         do {
             let store = try await model.workspace.library()
             await browser.load(store: store, root: snapshot.root, people: snapshot.people)
@@ -552,21 +555,6 @@ private struct HomePage: View {
         let key = memberKey
         guard let outing = HomeNextStep.outing(in: outings.outings), outing.id != outings.selectedID else { return }
         if let read = await outings.progress(of: outing), !Task.isCancelled, key == memberKey { cardProgress = read; Self.lastProgress = read }
-    }
-
-    private var imports: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: AtlasStyle.Spacing.small) { importObservations; importPhoto }
-            VStack(spacing: AtlasStyle.Spacing.small) { importObservations; importPhoto }
-        }.disabled(model.isBusy)
-    }
-    private var importPhoto: some View {
-        Button(L("添加成片")) { Task { await model.chooseWorksToAdd() } }
-            .buttonStyle(AtlasTintedButtonStyle()).accessibilityIdentifier("overview.import.photos")
-    }
-    private var importObservations: some View {
-        Button(L("导入 eBird 清单")) { Task { await model.chooseObservationCSV() } }
-            .buttonStyle(AtlasTintedButtonStyle(role: .main)).accessibilityIdentifier("overview.import.observations")
     }
 }
 

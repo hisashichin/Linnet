@@ -64,23 +64,23 @@ enum ProvinceShapes {
         return shapeCode(code)
     }
     /// eBird still uses the old numeric codes for mainland China (CN-34); Natural Earth uses the ISO letters (CN-AH).
-    static func shapeCode(_ code: String) -> String {
+    nonisolated static func shapeCode(_ code: String) -> String {
         guard code.hasPrefix("CN-"), let number = Int(code.dropFirst(3)), let letters = china[number] else { return code }
         return "CN-" + letters
     }
     /// The same the other way, for a place found on the map.
-    static func eBirdCode(shape code: String) -> String {
+    nonisolated static func eBirdCode(shape code: String) -> String {
         guard code.hasPrefix("CN-"), let number = china.first(where: { $0.value == code.dropFirst(3) })?.key else { return code }
         return "CN-\(number)"
     }
-    private static let china: [Int: String] = [11: "BJ", 12: "TJ", 13: "HE", 14: "SX", 15: "NM", 21: "LN", 22: "JL", 23: "HL", 31: "SH", 32: "JS", 33: "ZJ",
+    private nonisolated static let china: [Int: String] = [11: "BJ", 12: "TJ", 13: "HE", 14: "SX", 15: "NM", 21: "LN", 22: "JL", 23: "HL", 31: "SH", 32: "JS", 33: "ZJ",
         34: "AH", 35: "FJ", 36: "JX", 37: "SD", 41: "HA", 42: "HB", 43: "HN", 44: "GD", 45: "GX", 46: "HI", 50: "CQ", 51: "SC", 52: "GZ", 53: "YN",
         54: "XZ", 61: "SN", 62: "GS", 63: "QH", 64: "NX", 65: "XJ", 71: "TW", 91: "HK", 92: "MO"]
-    static func countryName(_ code: String) -> String {
+    nonisolated static func countryName(_ code: String) -> String {
         switch code { case "CN": L("中国大陆"); case "HK": L("香港"); case "MO": L("澳门"); case "TW": L("台湾")
         default: Locale(identifier: InterfaceLanguage.current.rawValue).localizedString(forRegionCode: code) ?? code }
     }
-    static func provinceName(_ code: String) -> String {
+    nonisolated static func provinceName(_ code: String) -> String {
         guard let shape = ProvinceShapes.byCode[code] else { return code }
         switch InterfaceLanguage.current {
         case .chinese: return shape.nameZh.isEmpty ? shape.name : shape.nameZh
@@ -90,7 +90,7 @@ enum ProvinceShapes {
         }
     }
     /// eBird's code as people say it: 京都府 for JP-12, 新加坡 for SG- (a country alone).
-    static func name(code: String) -> String {
+    nonisolated static func name(code: String) -> String {
         let parts = code.split(separator: "-", omittingEmptySubsequences: true)
         return parts.count > 1 ? provinceName(shapeCode(code)) : countryName(parts.first.map(String.init) ?? code)
     }
@@ -113,9 +113,9 @@ enum ProvinceShapes {
         }
     }
     /// A country is colored by province only when every outing there names a province that has a shape; otherwise its
-    /// places are shown straight away.
+    /// places are shown straight away. Photos said to be of the country alone change nothing for the rest.
     static func hasProvinces(_ country: String, in all: [Outing]) -> Bool {
-        let list = all.filter { self.country($0) == country }
+        let list = all.filter { self.country($0) == country && !($0.fromPhotos != nil && province($0) == nil) }
         return !list.isEmpty && list.allSatisfy { province($0).map { ProvinceShapes.byCode[$0] != nil } ?? false }
     }
     static func species(_ list: [Outing]) -> Int { Set(list.flatMap { $0.species.filter { $0.uncountedAs == nil }.map(\.id) }).count }
@@ -171,6 +171,7 @@ struct OutingsMapView: View {
 /// At the top of the left column in map mode: where the map is (each level clickable) and its three numbers, right above
 /// the outings it lists. A long path wraps between levels, never inside a name.
 struct OutingsMapHeader: View {
+    @EnvironmentObject private var model: AppModel
     @ObservedObject var outings: OutingsModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -206,7 +207,7 @@ struct OutingsMapHeader: View {
                 let complete = list.reduce(0) { $0 + $1.completeChecklistCount }
                 stat(OutingRegions.species(list), L("种"))
                 stat(list.listCount, L("次出行", as: list.listCount == 1 ? "one" : nil))
-                stat(complete, L("份完整清单", as: complete == 1 ? "one" : nil))
+                if model.usesEBird { stat(complete, L("份完整清单", as: complete == 1 ? "one" : nil)) }
             }
         }
         .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 18)
@@ -479,7 +480,7 @@ private struct OutingsRegionMap: View {
                         .position(x: pointer.x, y: pointer.y - 38).allowsHitTesting(false)
                         .transition(.opacity).id(code)
                 }
-                legend(top).padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                if top > 0 { legend(top).padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading) }
                 zoomButtons(center: CGPoint(x: proxy.size.width / 2, y: proxy.size.height / 2))
                     .padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             }

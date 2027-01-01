@@ -104,8 +104,8 @@ struct TaxonomyDataSettingsView: View {
                 }
                 SettingsDivider()
                 // What happens to the names after an import is eBird's, not the network's: it sits with them.
-                SettingsRow(title: L("导入清单后自动取得新物种的名称与分类")) {
-                    Toggle(L("导入清单后自动取得新物种的名称与分类"), isOn: $data.settings.automaticAfterImport).labelsHidden().toggleStyle(SettingsSwitchStyle())
+                SettingsRow(title: L("自动取得新物种的名称与分类")) {
+                    Toggle(L("自动取得新物种的名称与分类"), isOn: $data.settings.automaticAfterImport).labelsHidden().toggleStyle(SettingsSwitchStyle())
                         .accessibilityIdentifier("taxonomy.automatic")
                 }
                 .disabled(data.busy)
@@ -127,8 +127,8 @@ struct TaxonomyDataSettingsView: View {
                     .accessibilityIdentifier("taxonomy.error")
             }
             SettingsGroup(title: L("保护等级")) { RedListRow() }
-            SettingsGroup(title: L("网络"), note: L("联网时只发送物种代码、学名、地区代码和 eBird 密钥，不上传照片和观察地点。")) {
-                SettingsRow(title: L("离线使用"), detail: L("物种资料和地区名录仅使用本机已有的内容")) {
+            SettingsGroup(title: L("网络"), note: L("联网时只发送物种代码、学名、地区代码和 eBird 密钥；显示地图和查找地点时，向 Apple 发送照片的位置或搜索的文字。照片不上传。")) {
+                SettingsRow(title: L("离线使用"), detail: L("物种资料和地区名录仅使用本机已有的内容，不查找地点")) {
                     Toggle(L("离线使用"), isOn: $data.settings.offlineOnly).labelsHidden().toggleStyle(SettingsSwitchStyle())
                         .accessibilityIdentifier("taxonomy.offline")
                 }

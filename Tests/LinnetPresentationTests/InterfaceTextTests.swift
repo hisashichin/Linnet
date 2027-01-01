@@ -59,7 +59,7 @@ final class InterfaceTextTests: XCTestCase {
     /// Chinese outside `L("…")` would stay Chinese in the other languages. Those listed are saved values, or words of one language.
     func testNoChineseIsLeftOutOfTheTranslations() throws {
         let allowed = ["AppModel+Experience.swift", "LanguageChoice.swift", "TaxonMappingRow.swift", "PhotoTimeline.swift", "TaxonomyNamesView.swift", "MemberFolders.swift", "SetupPictures.swift", "SetupView.swift",
-                       "LocationNames.swift", "LifeDexBrowserModel.swift", "SpeciesFacts.swift", "LifeDexPresentation.swift", "EBirdCSVLayout.swift", "PhotoSearch.swift", "PinyinName.swift", "AtlasTypesetting.swift", "LifeDexEvidenceQuery.swift"]
+                       "LocationNames.swift", "LifeDexBrowserModel.swift", "SpeciesFacts.swift", "LifeDexPresentation.swift", "EBirdCSVLayout.swift", "PhotoSearch.swift", "PinyinName.swift", "AtlasTypesetting.swift", "LifeDexEvidenceQuery.swift", "PlaceFinder.swift", "PhotoPlace.swift"]
         var left: [String] = []
         for (name, text) in try swiftFiles() where !allowed.contains(name) {
             left += SourceText.literals(in: text).filter { !$0.looked && $0.key.contains(/[\u{3400}-\u{9FFF}]/) }.map { "\(name): \($0.key)" }

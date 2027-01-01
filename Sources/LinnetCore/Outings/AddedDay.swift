@@ -37,6 +37,8 @@ public struct AddedDay: Sendable, Equatable, Identifiable {
     /// The clocks of its cameras are to be put right first: ahead for all they took. Where only some of a camera's photos are
     /// ahead of today, that would move the right ones too, and those are dated by themselves later.
     public var clockIsOff = false
+    /// The places an outing each would be made of: of all its photos on a day without one, else of those taken far from the day's outings.
+    public var spots: [PhotoSpot] = []
 
     public var count: Int { files.count }
     public var left: Int { count - placed.reduce(0) { $0 + $1.count } }
@@ -67,12 +69,13 @@ public struct AddedDay: Sendable, Equatable, Identifiable {
         return Dictionary(grouping: shots, by: \.date).map { date, shots in
             let shots = shots.sorted { ($0.time ?? "", $0.part, $0.file.path) < ($1.time ?? "", $1.part, $1.file.path) }
             let same = date.flatMap { days[$0] } ?? []
-            var counts: [OutingKey: Int] = [:], away = 0
+            var counts: [OutingKey: Int] = [:], away = 0, lone: [Shot] = []
             for shot in shots {
                 switch OutingPlacer.place(date: date, seconds: OutingPlacer.seconds(shot.time, subsecond: shot.part), latitude: shot.latitude, longitude: shot.longitude, in: same) {
                 case .placed(let key): counts[key, default: 0] += 1
-                case .undecided(let keys): if OutingPlacer.isAway(latitude: shot.latitude, longitude: shot.longitude, from: same.filter { keys.contains($0.id) }) { away += 1 }
-                case .noOuting, .noDate: break
+                case .undecided(let keys): if OutingPlacer.isAway(latitude: shot.latitude, longitude: shot.longitude, from: same.filter { keys.contains($0.id) }) { away += 1; lone.append(shot) }
+                case .noOuting: lone.append(shot)
+                case .noDate: break
                 }
             }
             let isFuture = date.map { $0 > limit } ?? false, cameras = Set(shots.compactMap(\.camera))
@@ -80,8 +83,12 @@ public struct AddedDay: Sendable, Equatable, Identifiable {
             // Those of a day in the order the outings list has them, unless one got more.
             let placed = same.compactMap { outing in counts[outing.id].map { Placed(outing: outing.id, count: $0) } }.enumerated()
                 .sorted { ($1.element.count, $0.offset) < ($0.element.count, $1.offset) }.map(\.element)
+            let spots = isFuture ? [] : PhotoSpot.split(lone, position: { shot in shot.latitude.flatMap { a in shot.longitude.map { (a, $0) } } }, seconds: { $0.time.flatMap(CaptureClock.seconds) }).enumerated().map { index, place in
+                PhotoSpot(id: "\(date ?? "")|\(index)", count: place.shots.count, latitude: place.center?.0, longitude: place.center?.1,
+                          folder: PhotoPlace.name(ofFolders: place.shots.map { $0.file.deletingLastPathComponent().lastPathComponent }))
+            }
             return AddedDay(date: date, files: shots.map(\.file), works: shots.filter(\.isWork).count, start: clock(shots.first), end: clock(shots.last),
-                            placed: placed, outings: same.map(\.id), away: away, isFuture: isFuture, clockIsOff: isFuture && !cameras.isEmpty && cameras.isDisjoint(with: right))
+                            placed: placed, outings: same.map(\.id), away: away, isFuture: isFuture, clockIsOff: isFuture && !cameras.isEmpty && cameras.isDisjoint(with: right), spots: spots)
         }.sorted { ($0.date ?? "") > ($1.date ?? "") }
     }
 }

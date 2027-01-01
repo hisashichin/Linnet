@@ -31,6 +31,9 @@ import SwiftUI
     var works: [Photo] { days.flatMap(\.works) + undated }
     var sightings: Int { days.reduce(0) { $0 + ($1.visit.isListed && $1.visit.outing != nil && $1.visit.count != .none ? $1.visit.lists : 0) } }
     var places: Int { Set(days.filter { $0.visit.isListed && $0.visit.count != .none }.compactMap { $0.visit.outing?.place }).count }
+    /// Met on outings without a checklist only, by its photos: how many, and at how many places that have a name.
+    var outings: Int { Set(days.compactMap(\.visit.outing)).count }
+    var photographedPlaces: Int { Set(days.filter { $0.visit.outing != nil }.compactMap(\.visit.place)).count }
     var day: SpeciesDay? { days.indices.contains(flow.near) ? days[flow.near] : nil }
     func isOpen(on taxon: UUID, for person: UUID?) -> Bool { taxonID == taxon && self.person == person && !days.isEmpty }
     var isWhereItOpened: Bool { side == nil && opened != nil && day?.id == opened && flow.isAtRest }

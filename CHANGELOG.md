@@ -2,6 +2,12 @@
 
 What changed for people who use Linnet, newest first.
 
+## 1.5.0 — January 2027
+
+- **No eBird checklist is needed to begin.** Home leads from adding photos to identifying the birds and on to your finished photos, and what is only for checklists appears once you import one.
+- **Outings made from photos can have a place**: search Apple Maps, or type a name of your own. A photo's location or the text you search for goes to Apple, photos never do, and nothing is looked up with “Stay Offline” on.
+- A day at two places more than five kilometres apart becomes two outings, each with its own place.
+
 ## 1.4.2 — January 2027
 
 - **Report a Problem** in Settings › About and in the Help menu opens a form on GitHub in the language of the app, with the versions of Linnet and macOS and the Mac's chip filled in. Nothing else goes with it.

@@ -126,7 +126,7 @@ extension OutingsModel {
     }
     /// Photos just added: those that belong to no outing by themselves go where was said before they were copied — into an
     /// outing made of them, or the one chosen. `choices` by day (`AddedDay.id`).
-    func settle(originals: [String], works: [String], root: URL?, person: UUID, choices: [String: AddedDay.Choice], in app: AppModel) async {
+    func settle(originals: [String], works: [String], root: URL?, person: UUID, choices: [String: AddedDay.Choice], places: [(spot: PhotoSpot, place: PhotoPlace)] = [], in app: AppModel) async {
         guard app.selectedPersonID == person, choices.values.contains(where: { $0 != .later }), let library = try? await app.workspace.library() else { return }
         // 出行 was not opened yet: it reads its outings now, or none could be made.
         if self.app == nil { await load(app, detail: false) }
@@ -144,7 +144,7 @@ extension OutingsModel {
         let making = status.found.groups.filter { group in
             choices[group.date ?? ""] == .create && group.makesOuting && (group.originals.contains { added.contains($0.path) } || group.works.contains { workIDs.contains($0.photoID) })
         }
-        if !making.isEmpty { await makeOutings(of: making, undoManager: nil) }
+        if !making.isEmpty { await makeOutings(of: making, at: places, undoManager: nil) }
         // Said on the page of the copy itself, not on that of the photos of no outing.
         status.done = before
     }
@@ -280,18 +280,23 @@ struct NearbyPlace: Equatable {
 extension OutingsModel {
     /// Makes an outing of each group: that day, from the first photo to the last, at the known place near by or a place without
     /// a name yet. Its photos go there by the usual rule. An eBird checklist of that time and place takes its place later.
-    /// `alone`: also of photos that could be of an outing of that day, when the person says they are of none.
+    /// `alone`: also of photos that could be of an outing of that day, when the person says they are of none. `chosen`: where they were said to be
+    /// taken; else the known place near by, or what their folder is named after.
     @discardableResult
-    func makeOutings(of groups: [UnplacedPhotos.Group], alone: Bool = false, undoManager: UndoManager?) async -> TakeBack? {
+    func makeOutings(of groups: [UnplacedPhotos.Group], alone: Bool = false, at chosen: [(spot: PhotoSpot, place: PhotoPlace)] = [], undoManager: UndoManager?) async -> TakeBack? {
         let status = UnplacedStatus.shared
         guard let app, let person = app.selectedPersonID, !status.working else { return nil }
         // Its province, off the map in the app: for the outings map and for the birds to expect there. Nothing is sent anywhere.
         let places = Dictionary(groups.compactMap { group in group.latitude.flatMap { a in group.longitude.map { (group.id, (a, $0)) } } }, uniquingKeysWith: { a, _ in a })
         let provinces = await Task.detached(priority: .userInitiated) { places.compactMapValues { ProvinceShapes.code(latitude: $0.0, longitude: $0.1) } }.value
+        let known = PhotoPlace.known(from: outings)
         let made = groups.compactMap { group -> PhotoMadeOuting? in
             guard group.makesOuting || alone, let date = group.date, let start = group.start, let end = group.end else { return nil }
-            let near = status.near[group.id]
-            return PhotoMadeOuting(personID: person, date: date, start: start, end: end, name: near?.name ?? "", latitude: near?.latitude ?? group.latitude, longitude: near?.longitude ?? group.longitude, place: near?.place, region: provinces[group.id].map(OutingRegions.eBirdCode))
+            let spot = group.spot, region = provinces[group.id].map(OutingRegions.eBirdCode(shape:))
+            // Of the same day: by where they were taken, or as the one without a position.
+            let said = chosen.first { $0.spot.id.hasPrefix(date) && ($0.spot.isSame(as: spot) || $0.spot.position == nil && spot.position == nil) }?.place
+            return PhotoMadeOuting(personID: person, date: date, start: start, end: end, name: "", latitude: group.latitude, longitude: group.longitude, place: nil, region: region)
+                .at(said ?? SpotPlaces().place(of: spot, known: known, mapped: region))
         }
         guard !made.isEmpty else { return nil }
         status.working = true; defer { status.working = false }
@@ -303,6 +308,7 @@ extension OutingsModel {
             undoManager?.registerUndo(withTarget: self) { target in Task { @MainActor in await target.removePhotoOutings(made, undoManager: nil) } }
             undoManager?.setActionName(L("创建出行"))
             status.working = false
+            Task { await fillCities(of: made) }
             // Between two outings of the day they may still be of either: they go where they were said to.
             var assigned: TakeBack?
             if alone, let group = groups.first, let first, status.found.groups.contains(where: { $0.originals.contains { group.originals.contains($0) } }) { assigned = await assign(group, to: first, undoManager: nil) }
@@ -325,10 +331,46 @@ extension OutingsModel {
             return found
         }.value
     }
-    func rename(_ made: PhotoMadeOuting, to name: String) async {
-        guard let app else { return }
-        var made = made; made.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        do { try await app.workspace.library().savePhotoOutings([made]); await outingsChanged(app) } catch { report(app.describe(error)) }
+    /// Which others are of the same place under the same name, or both without one: within five kilometres, or, where no photo has a
+    /// position, by the name itself.
+    func alike(_ made: PhotoMadeOuting) -> [PhotoMadeOuting] {
+        outings.compactMap(\.fromPhotos).filter { other in
+            guard other.id != made.id, other.name == made.name else { return false }
+            guard let a = made.latitude, let b = made.longitude, let c = other.latitude, let d = other.longitude else { return !made.name.isEmpty && made.latitude == nil && other.latitude == nil }
+            return Outing.kilometers((a, b), (c, d)) <= 5
+        }
+    }
+    /// Says where an outing made from photos was, and with it the others of that place; or only which region it was in.
+    func setPlace(_ place: PhotoPlace, better: (@MainActor () async -> PhotoPlace)? = nil, of made: PhotoMadeOuting, undoManager: UndoManager?) async {
+        guard let app, let library = try? await app.workspace.library() else { return }
+        let place = await better?() ?? place, before = [made] + (place.name == made.name ? [] : alike(made)), after = before.map { $0.at(place) }
+        guard after != before else { return }
+        do {
+            try await library.savePhotoOutings(after); await outingsChanged(app)
+            undoManager?.registerUndo(withTarget: self) { target in Task { @MainActor in await target.putBack(before, undoManager: undoManager, again: after) } }
+            undoManager?.setActionName(L("更改地点"))
+        } catch { report(app.describe(error)) }
+    }
+    private func putBack(_ made: [PhotoMadeOuting], undoManager: UndoManager?, again: [PhotoMadeOuting]) async {
+        guard let app, let library = try? await app.workspace.library() else { return }
+        do { try await library.savePhotoOutings(made); await outingsChanged(app) } catch { report(app.describe(error)) }
+        undoManager?.registerUndo(withTarget: self) { target in Task { @MainActor in await target.putBack(again, undoManager: undoManager, again: made) } }
+    }
+    /// The city of outings made where nobody chose a place, once the map answers. One taken back or changed meanwhile stays as it is.
+    private func fillCities(of made: [PhotoMadeOuting]) async {
+        var found: [(at: (Double, Double), city: String?)] = []
+        for item in made where item.city == nil && item.place == nil && item.isPinned != true {
+            guard let a = item.latitude, let b = item.longitude else { continue }
+            if !found.contains(where: { Outing.kilometers($0.at, (a, b)) <= 5 }) { found.append(((a, b), await PlaceFinder.shared.city(a, b))) }
+        }
+        guard found.contains(where: { $0.city != nil }), let app, let library = try? await app.workspace.library() else { return }
+        let now = Dictionary(outings.compactMap(\.fromPhotos).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let better = made.compactMap { item -> PhotoMadeOuting? in
+            guard now[item.id] == item, item.city == nil, let a = item.latitude, let b = item.longitude, let city = found.first(where: { Outing.kilometers($0.at, (a, b)) <= 5 })?.city else { return nil }
+            var place = item.chosen; place.city = city; return item.at(place)
+        }
+        guard !better.isEmpty else { return }
+        try? await library.savePhotoOutings(better); await outingsChanged(app)
     }
     /// The photos go back among those of no outing; what was decided on them stays.
     func removePhotoOutings(_ made: [PhotoMadeOuting], undoManager: UndoManager?) async {

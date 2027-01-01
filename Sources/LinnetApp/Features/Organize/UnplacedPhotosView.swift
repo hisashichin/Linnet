@@ -31,7 +31,7 @@ struct UnplacedStartView: View {
     @ObservedObject private var status = UnplacedStatus.shared
     var body: some View {
         ImportPage {
-            ImportTitleRow(title: L("拍摄的照片"), subtitle: L("\(status.found.count) 张没有对应的清单，可直接创建出行")) {
+            ImportTitleRow(title: L("拍摄的照片"), subtitle: model.usesEBird ? L("\(status.found.count) 张没有对应的清单，可直接创建出行") : L("\(status.found.count) 张尚未归入出行，每天可创建一次")) {
                 Button(L("导入 eBird 清单")) { Task { await model.chooseObservationCSV() } }.buttonStyle(AtlasTintedButtonStyle(height: 32)).disabled(model.isBusy)
                 MakeAllButton()
             }
@@ -149,8 +149,11 @@ private struct UnplacedGroupSection: View {
     }
     private var detail: String {
         let count = [group.originals.isEmpty ? nil : L("\(group.originals.count) 张"), group.works.isEmpty ? nil : L("成片 \(group.works.count) 张")].compactMap { $0 }.joined(separator: " · ")
-        // A place one has been to says most: where they were taken, and what an outing of them will be called.
+        // A place one has been to says most: where they were taken, and what an outing of them will be called. So does the name of their folder.
         if group.makesOuting, let near = UnplacedStatus.shared.near[group.id] { return count + " · " + L("\(shortPlaceName(near.name))附近") }
+        if group.makesOuting, let folder = group.spot.folder { return count + " · " + folder }
+        // Before there is any outing, no day has one.
+        if outings.outings.isEmpty, group.reason == .noOuting { return count }
         return group.date == nil ? count : count + " · " + group.reason.text
     }
 
@@ -171,7 +174,7 @@ private struct UnplacedGroupSection: View {
                 .accessibilityIdentifier("unplaced.clocks")
             if group.makesOuting {
                 Button(L("创建出行")) { Task { await outings.makeOutings(of: [group], undoManager: undoManager) } }.buttonStyle(AtlasTintedButtonStyle(role: .main, symbol: "plus")).disabled(model.isBusy)
-                    .atlasTooltip(L("以后导入当天的 eBird 清单时自动合并")).accessibilityIdentifier("unplaced.make")
+                    .atlasTooltip(model.usesEBird ? L("以后导入当天的 eBird 清单时自动合并") : "").accessibilityIdentifier("unplaced.make")
             }
             // Nowhere to put them while there is no outing at all.
             if !outings.outings.isEmpty {
@@ -299,42 +302,70 @@ struct CaptureTimeEditor: View {
     }
 }
 
-/// On the banner of an outing made from photos, where another has its checklist: what it is, and what can be changed about it.
+/// On the banner of an outing made from photos, beside eBird's: what it was made of, with its place, what eBird lacks of it, and the way
+/// to take it back.
 struct PhotoOutingBadge: View {
     let outings: OutingsModel
     let made: PhotoMadeOuting
     @Environment(\.undoManager) private var undoManager
     @State private var open = false
-    @State private var naming = false
-    @State private var name = ""
-    @FocusState private var typing: Bool
+    @State private var placing = false
     var body: some View {
-        Button { name = made.name; naming = false; open.toggle() } label: {
-            HStack(spacing: 4) { Text(L("由照片创建")); AtlasIcon(symbol: "chevron.down", size: 10) }
-                .font(AtlasStyle.Scale.label).foregroundStyle(AtlasStyle.Palette.ink).padding(.horizontal, 10).frame(height: 24)
-                .background(AtlasStyle.Palette.raised, in: .capsule).contentShape(.capsule)
-        }
-        .buttonStyle(ChecklistBadgeStyle())
-        .atlasFloatingMenu(isPresented: $open, width: 260, onPhoto: true) {
-            VStack(alignment: .leading, spacing: 2) {
-                if naming {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text(L("地点名称")).font(AtlasStyle.Scale.body.weight(.semibold))
-                        SettingsTextField(placeholder: L("未命名地点"), text: $name, width: 228) { save() }.focused($typing)
-                        Button(L("保存")) { save() }.buttonStyle(AtlasButtonStyle(kind: .primary)).frame(maxWidth: .infinity, alignment: .trailing)
+        Button { placing = false; open.toggle() } label: { BannerChip(title: L("由照片创建"), opens: true) }
+            .buttonStyle(ChecklistBadgeStyle())
+            .atlasFloatingMenu(isPresented: $open, width: placing ? PlacePicker.width : 260, onPhoto: !placing) {
+                if placing { MadePlacePicker(outings: outings, made: made) { open = false } } else {
+                    VStack(alignment: .leading, spacing: AtlasChoiceMenuMetrics.rowSpacing) {
+                        AtlasMenuRow(title: made.name.isEmpty ? L("添加地点…") : L("更改地点…")) { placing = true }
+                        if let gap = outings.gaps.item(outings.selectedID ?? OutingKey(personID: made.personID, date: made.date, place: "")) {
+                            AtlasMenuRow(title: L("不补记到 eBird")) { open = false; Task { await outings.dismissGaps(gap.keys, undoManager: undoManager) } }
+                        }
+                        AtlasMenuRow(title: L("取消本次出行")) { open = false; Task { await outings.removePhotoOutings([made], undoManager: undoManager) } }
                     }
-                    .padding(10).onAppear { typing = true }
-                } else {
-                    AtlasMenuRow(title: L("修改地点名称…")) { naming = true }
-                    if let gap = outings.gaps.item(outings.selectedID ?? OutingKey(personID: made.personID, date: made.date, place: "")) {
-                        AtlasMenuRow(title: L("不补记到 eBird")) { open = false; Task { await outings.dismissGaps(gap.keys, undoManager: undoManager) } }
-                    }
-                    AtlasMenuRow(title: L("取消本次出行")) { open = false; Task { await outings.removePhotoOutings([made], undoManager: undoManager) } }
+                    .padding(AtlasPopoverStyle.inset).foregroundStyle(AtlasStyle.Palette.ink)
                 }
             }
-            .padding(AtlasPopoverStyle.inset).foregroundStyle(AtlasStyle.Palette.ink)
-        }
-        .atlasTooltip(L("由照片创建，没有 eBird 清单；以后导入当天的清单时自动合并")).accessibilityIdentifier("outings.fromPhotos")
+            .atlasTooltip(L("由照片创建，没有 eBird 清单；以后导入当天的清单时自动合并")).accessibilityIdentifier("outings.fromPhotos")
     }
-    private func save() { open = false; Task { await outings.rename(made, to: name) } }
+}
+
+/// On the banner while an outing made from photos has no place.
+struct AddPlaceBadge: View {
+    let outings: OutingsModel
+    let made: PhotoMadeOuting
+    @State private var open = false
+    var body: some View {
+        Button { open.toggle() } label: { BannerChip(title: L("添加地点"), opens: true) }
+            .buttonStyle(ChecklistBadgeStyle())
+            // A panel to search in lies over the page more than over the photo, and looks as it does everywhere else.
+            .atlasFloatingMenu(isPresented: $open, width: PlacePicker.width) { MadePlacePicker(outings: outings, made: made) { open = false } }
+            .accessibilityIdentifier("outings.place.add")
+    }
+}
+private struct BannerChip: View {
+    let title: String
+    let opens: Bool
+    var body: some View {
+        HStack(spacing: 4) { Text(title); if opens { AtlasIcon(symbol: "chevron.down", size: 10) } }
+            .font(AtlasStyle.Scale.label).foregroundStyle(AtlasStyle.Palette.ink).padding(.horizontal, 10).frame(height: 24)
+            .background(AtlasStyle.Palette.raised, in: .capsule).contentShape(.capsule)
+    }
+}
+
+/// The place of an outing that is there already.
+struct MadePlacePicker: View {
+    let outings: OutingsModel
+    let made: PhotoMadeOuting
+    let close: () -> Void
+    @Environment(\.undoManager) private var undoManager
+    var body: some View {
+        let position = made.isPinned == true ? nil : made.latitude.flatMap { a in made.longitude.map { (a, $0) } }, alike = outings.alike(made).count
+        PlacePicker(position: position, current: made.name.isEmpty ? nil : made.chosen, region: made.region, readCity: made.city, known: PhotoPlace.known(from: outings.outings),
+                    note: alike > 0 ? L("同一地点的另外 \(alike) 次出行也使用此地点") : nil) { place, better in
+            close(); Task { await outings.setPlace(place, better: better, of: made, undoManager: undoManager) }
+        } chooseRegion: { code in
+            var place = made.chosen; place.region = code; place.city = nil
+            Task { await outings.setPlace(place, of: made, undoManager: undoManager) }
+        }
+    }
 }

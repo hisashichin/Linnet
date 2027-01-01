@@ -75,9 +75,7 @@ private struct StatisticsPage: View {
             } else if cards.isEmpty, model.isEnrichingAfterImport {
                 NamesArrivingView()
             } else if cards.isEmpty {
-                BrowseEmptyState(title: L("尚无可统计的记录"), symbol: "chart.bar", message: L("导入 eBird 清单，或鉴定照片。")) {
-                    Button(L("导入 eBird 清单")) { Task { await model.chooseObservationCSV() } }.buttonStyle(AtlasTintedButtonStyle(role: .main)).disabled(model.isBusy)
-                }
+                NothingYet(title: L("尚无可统计的记录"), symbol: "chart.bar")
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: AtlasStyle.Spacing.section) {
@@ -92,17 +90,20 @@ private struct StatisticsPage: View {
                             let height = CGFloat(max(foldedRegions.count, foldedFamilies.count)) * StatisticsBarRow.height
                             let regionTotal = groups.reduce(0) { $0 + 1 + $1.provinces.count }
                             // Unfolding never shows less than before: countries whose provinces were showing start open.
-                            breakdown(L("按地区"), folded: foldedRegions, total: regionTotal, expanded: $allRegions, height: height,
-                                      top: groups.map(\.country.count).max() ?? 1, identifier: "statistics.regions",
-                                      onExpand: { openCountries = Set(foldedRegions.filter(\.indented).compactMap { $0.id.split(separator: "-").first.map(String.init) }) }) { top in
-                                ForEach(groups, id: \.country.id) { group in
-                                    let open = openCountries.contains(group.country.id)
-                                    StatisticsBarRow(row: group.country, top: top, disclosure: group.provinces.isEmpty ? .empty : open ? .open : .closed) {
-                                        withAnimation(AtlasStyle.Motion.curve(AtlasStyle.Motion.unfold, reduceMotion: reduceMotion)) {
-                                            if open { openCountries.remove(group.country.id) } else { openCountries.insert(group.country.id) }
+                            // Photos without a position say nothing of where: an empty half page would not either.
+                            if !groups.isEmpty || model.usesEBird {
+                                breakdown(L("按地区"), folded: foldedRegions, total: regionTotal, expanded: $allRegions, height: height,
+                                          top: groups.map(\.country.count).max() ?? 1, identifier: "statistics.regions",
+                                          onExpand: { openCountries = Set(foldedRegions.filter(\.indented).compactMap { $0.id.split(separator: "-").first.map(String.init) }) }) { top in
+                                    ForEach(groups, id: \.country.id) { group in
+                                        let open = openCountries.contains(group.country.id)
+                                        StatisticsBarRow(row: group.country, top: top, disclosure: group.provinces.isEmpty ? .empty : open ? .open : .closed) {
+                                            withAnimation(AtlasStyle.Motion.curve(AtlasStyle.Motion.unfold, reduceMotion: reduceMotion)) {
+                                                if open { openCountries.remove(group.country.id) } else { openCountries.insert(group.country.id) }
+                                            }
                                         }
+                                        AtlasDrawer(open: open) { VStack(spacing: 0) { ForEach(group.provinces) { StatisticsBarRow(row: $0, top: top, disclosure: .empty) } } }
                                     }
-                                    AtlasDrawer(open: open) { VStack(spacing: 0) { ForEach(group.provinces) { StatisticsBarRow(row: $0, top: top, disclosure: .empty) } } }
                                 }
                             }
                             breakdown(L("按科"), folded: foldedFamilies, total: families.count, expanded: $allFamilies, height: height,
@@ -187,9 +188,11 @@ private struct StatisticsPage: View {
             metric(scoped.count, L("种")).accessibilityIdentifier("statistics.species")
             if let year { metric(cards.filter { firstYear($0) == year }.count, L("种新增")).accessibilityIdentifier("statistics.new") }
             metric(outings.outings, L("次出行", as: outings.outings == 1 ? "one" : nil))
-            metric(outings.complete, L("份完整清单", as: outings.complete == 1 ? "one" : nil))
-            metric(scoped.filter(browser.hasPicture).count, L("种已拍摄"))
-                .help(browser.worksCount(scoped) < scoped.filter(browser.hasPicture).count ? L("其中 \(browser.worksCount(scoped)) 种有成片，其余仅有原片") : "")
+            if model.usesEBird {
+                metric(outings.complete, L("份完整清单", as: outings.complete == 1 ? "one" : nil))
+                metric(scoped.filter(browser.hasPicture).count, L("种已拍摄"))
+                    .help(browser.worksCount(scoped) < scoped.filter(browser.hasPicture).count ? L("其中 \(browser.worksCount(scoped)) 种有成片，其余仅有原片") : "")
+            }
         }
     }
     private func metric(_ value: Int, _ unit: String) -> some View {

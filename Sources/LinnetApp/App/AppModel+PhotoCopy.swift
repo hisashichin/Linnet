@@ -35,6 +35,8 @@ import UniformTypeIdentifiers
         var asksKind = false
         /// What becomes of the photos of a day (`AddedDay.id`) that belong to no outing by themselves, where the person chose.
         var choices: [String: AddedDay.Choice] = [:]
+        /// Where the photos were taken an outing is made of.
+        var spots = SpotPlaces()
         /// How the files could leave where they are, for each of the two folders they may go to.
         var originalsPlaces: Set<SourceDisposal> = []
         var worksPlaces: Set<SourceDisposal> = []
@@ -102,9 +104,33 @@ import UniformTypeIdentifiers
     struct Days: Equatable {
         var days: [AddedDay]
         var outings: [OutingKey: Outing]
+        /// The member's places so far, and the province and city each of `AddedDay.spots` is in by its position.
+        var known: [PhotoPlace] = []
+        var regions: [String: String] = [:], cities: [String: String] = [:]
         var count: Int { days.reduce(0) { $0 + $1.count } }
+        /// Every place an outing could be made at, whatever is chosen for its day.
+        var spots: [PhotoSpot] { days.filter(\.makesOuting).flatMap(\.spots) }
     }
     @Published fileprivate(set) var days: Days?
+    var isAdding: Bool { run?.finished == false }
+    func place(of spot: PhotoSpot) -> PhotoPlace { (pending?.spots ?? SpotPlaces()).place(of: spot, known: days?.known ?? [], mapped: days?.regions[spot.id], city: days?.cities[spot.id]) }
+    /// Chosen for one, and for the others of the same place.
+    func choose(_ place: PhotoPlace, better: (@MainActor () async -> PhotoPlace)?, for spot: PhotoSpot) {
+        pending?.spots.choose(place, for: spot, among: days?.spots ?? [])
+        guard let better, let id = pending?.id else { return }
+        Task { let place = (place, await better()); if pending?.id == id { pending?.spots.refine(place.0, to: place.1) } }
+    }
+    /// The cities of the places that have no name from before, asked once for each place.
+    fileprivate func readCities() async {
+        guard let id = pending?.id, let days else { return }
+        var asked: [PhotoSpot] = []
+        for spot in days.spots where days.cities[spot.id] == nil && SpotPlaces.nearest(days.known, to: spot) == nil {
+            guard let here = spot.position, !asked.contains(where: { $0.isSame(as: spot) }) else { continue }
+            asked.append(spot)
+            guard let city = await PlaceFinder.shared.city(here.0, here.1), pending?.id == id, run == nil else { continue }
+            for one in [spot] + SpotPlaces.alike(spot, among: days.spots) { self.days?.cities[one.id] = city }
+        }
+    }
 
     /// How many photos these files are, a RAW and its camera JPEG as one.
     nonisolated static func shots(_ items: [OriginalsCopyPlan.Item]) -> Int { Set(items.map { $0.folder + "/" + ($0.name as NSString).deletingPathExtension.lowercased() }).count }
@@ -400,7 +426,7 @@ extension AppModel {
             // Said with it, or a card with only these left would look as if everything on it were safe.
             let left = (PhotoCopyStatus.leftOut(sorted).map { L("另有 \($0) 未添加，请另行保存。") } ?? "") + (pending.withoutRaw > 0 ? L("另有 \(pending.withoutRaw) 个 JPEG、HEIF 未添加，RAW 已在原片文件夹中。") : "")
             if already > 0 { status.show(already == 1 ? L("此照片已添加过，无需再次添加。") + left : L("此 \(already) 张照片均已添加过，无需再次添加。") + left) }
-            else { status.show(L("所选文件中没有可添加的照片。") + left) }
+            else { status.show((urls.count == 1 && MemoryCard(at: urls[0]) != nil ? L("存储卡中没有照片。") : L("所选文件中没有可添加的照片。")) + left) }
             // All of the waiting batch turned out to be in the folder just chosen for it: it waits no more, or it would be copied beside itself.
             if again { status.pending = nil }
             // Shown while the files were read; with nothing to add there is nothing to show.
@@ -449,7 +475,11 @@ extension AppModel {
         let originals = pending.originals, pairs = pending.sorted.pairs, works = pending.works.files.map(\.url), today = OutingsModel.today()
         let days = await Task.detached(priority: .userInitiated) { AddedDay.sort(originals: originals, pairs: pairs, works: works, outings: outings, today: today) }.value
         guard status.pending?.id == pending.id, status.pending?.looseAsOriginals == pending.looseAsOriginals, status.run == nil, !Task.isCancelled else { return }
-        status.days = .init(days: days, outings: Dictionary(outings.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }))
+        let spots = days.filter(\.makesOuting).flatMap(\.spots)
+        let regions = await Task.detached(priority: .userInitiated) { spots.reduce(into: [String: String]()) { found, spot in found[spot.id] = spot.position.flatMap { ProvinceShapes.code(latitude: $0.0, longitude: $0.1) }.map(OutingRegions.eBirdCode(shape:)) } }.value
+        guard status.pending?.id == pending.id, status.pending?.looseAsOriginals == pending.looseAsOriginals, status.run == nil, !Task.isCancelled else { return }
+        status.days = .init(days: days, outings: Dictionary(outings.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }), known: PhotoPlace.known(from: outings), regions: regions, cities: status.days?.cities ?? [:])
+        Task { await status.readCities() }
     }
 
     /// Plans again after a folder was chosen in the window.
@@ -458,12 +488,12 @@ extension AppModel {
         guard let pending = status.pending else { return }
         // Another folder chosen while they are read for the one before.
         if status.readsAgain { status.cancelReading() }
-        let choice = pending.looseAsOriginals, asks = pending.asksKind, moving = pending.wantsMove, shifts = pending.corrections.shifts, choices = pending.choices
+        let choice = pending.looseAsOriginals, asks = pending.asksKind, moving = pending.wantsMove, shifts = pending.corrections.shifts, choices = pending.choices, spots = pending.spots
         let urls = pending.sorted.raws + pending.sorted.pairs + pending.sorted.cameraPictures + pending.sorted.editedPictures
         // Given up meanwhile, what was set for them is not for whatever waits now.
         guard await offerPhotoCopy(urls, kind: pending.kind, again: true) else { return }
         if pending.kind == .dropped { status.pending?.looseAsOriginals = choice; status.pending?.asksKind = asks }
-        status.pending?.choices = choices
+        status.pending?.choices = choices; status.pending?.spots = spots
         status.pending?.wantsMove = moving
         for (camera, seconds) in shifts { await correctPendingClock(camera, by: seconds) }
     }
@@ -483,7 +513,7 @@ extension AppModel {
         guard let pending = status.pending, let failures = status.run?.failures, !failures.isEmpty else { return }
         guard await offerPhotoCopy(failures.map(\.source), kind: pending.kind) else { return }
         if pending.kind == .dropped { status.pending?.looseAsOriginals = pending.looseAsOriginals; status.pending?.asksKind = false }
-        status.pending?.choices = pending.choices
+        status.pending?.choices = pending.choices; status.pending?.spots = pending.spots
     }
 
     /// Copies what the window lists: originals first (they may be many GB; progress is shown, it can be stopped between
@@ -499,6 +529,7 @@ extension AppModel {
         let worksFiles = pending.worksCount > 0 ? pending.works.files.map(\.url) : []
         let moves = pending.moves, worksRoot = worksFolder(person)
         let choices = Dictionary(uniqueKeysWithValues: (status.days?.days ?? []).filter { $0.left > 0 }.map { ($0.id, pending.choices[$0.id] ?? $0.preset) })
+        let places = (status.days?.days ?? []).filter { choices[$0.id] == .create }.flatMap(\.spots).map { (spot: $0, place: status.place(of: $0)) }
         status.stop.set(false)
         status.run = PhotoCopyStatus.Run(moving: moves)
         // They are not given up any more: another batch begun from their last page is begun on 添加.
@@ -545,7 +576,7 @@ extension AppModel {
             if copiedWorks > 0 { WorksFolderStatus.shared.copyMessage = moves ? L("已移动 \(copiedWorks) 张") : L("已复制 \(copiedWorks) 张") }
             if !originalPaths.isEmpty || !workPaths.isEmpty {
                 status.run?.sorting = true
-                await outingsModel.settle(originals: originalPaths, works: workPaths, root: originalsRoot, person: person, choices: choices, in: self)
+                await outingsModel.settle(originals: originalPaths, works: workPaths, root: originalsRoot, person: person, choices: choices, places: places, in: self)
             }
             // Sidecars alone bring no photo to look back at.
             let record = originalPaths.isEmpty && workPaths.isEmpty ? nil : PhotoCopyRecord(id: UUID(), date: Date(), personID: person, originalsRoot: originalsRoot?.path, originals: originalPaths, works: workPaths,

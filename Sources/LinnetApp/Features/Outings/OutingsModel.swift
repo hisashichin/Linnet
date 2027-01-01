@@ -63,8 +63,9 @@ import SwiftUI
     private(set) var loadedPerson: UUID?
     /// Where the map begins: the only country somebody has been to, else the world, which would show it as a small patch.
     var firstMapLevel: OutingsMapLevel {
-        let countries = Set(outings.map { OutingRegions.country($0) })
-        return countries.count == 1 ? countries.first.flatMap { $0 }.map { .country($0) } ?? .world : .world
+        // Photos without a position say of no country; they do not make it two.
+        let countries = Set(outings.compactMap { OutingRegions.country($0) })
+        return countries.count == 1 ? countries.first.map { .country($0) } ?? .world : .world
     }
     /// Takes the map to an outing: its province (or its country when that has no provinces) with its place picked.
     func showOnMap(_ outing: Outing) {
@@ -353,8 +354,9 @@ import SwiftUI
             let known = outings == value && photoLinks == links
             let begins = outings.isEmpty || loadedPerson != person
             change(\.outings, value); change(\.photoLinks, links); loadedPerson = person
+            if [.complete, .incomplete, .gaps].contains(checklistKind), !value.contains(where: { !$0.checklists.isEmpty }) { checklistKind = .all }
             if begins { mapPlace = nil; change(\.mapLevel, firstMapLevel) }
-            app.found(.outings, empty: value.isEmpty)
+            app.found(.outings, empty: value.isEmpty); app.found(checklists: value.contains { !$0.checklists.isEmpty })
             // Another member, or the open outing gone after an import: nothing of the last outing stays on show.
             if selected == nil {
                 cancel(); clearDetail(); processingPaused = false; processingRequested = false; identifyAttempted = false

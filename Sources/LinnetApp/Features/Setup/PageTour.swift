@@ -7,9 +7,9 @@ struct PageIntroduction: Identifiable {
     let page: AtlasDestination
     let text: String
     var id: String { page.rawValue }
-    /// 首页 has none: its three steps are the guide there.
+    /// 首页 has none: its own steps are the guide there.
     static let all: [PageIntroduction] = [
-        .init(page: .outings, text: L("每份 eBird 清单对应一次出行，当天的原片自动归入。打开出行即可鉴定和选片。")),
+        .init(page: .outings, text: L("一次外出就是一次出行，由照片或 eBird 清单创建。打开即可鉴定和选片。")),
         .init(page: .species, text: L("记录过的鸟种，按首次记录的顺序编号。打开可查看每次观察、成片和分类。")),
         .init(page: .photos, text: L("全部成片，可按鸟名、地点和日期搜索。打开可查看大图和拍摄参数。")),
         .init(page: .statistics, text: L("种数随时间的增长，以及各地区、各科的种数。")),

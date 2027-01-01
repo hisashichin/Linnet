@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// An outing made from photos of a day without a checklist: when and where they were taken. Its species are the ones
 /// decided on its photos. Kept in `library_metadata`, one row each.
@@ -18,9 +19,21 @@ public struct PhotoMadeOuting: Codable, Equatable, Sendable, Identifiable {
     public let place: String?
     /// eBird's code of the province it is in, read off the map from the photos' position ("JP-12").
     public let region: String?
-    public init(id: UUID = UUID(), personID: UUID, date: String, start: String, end: String, name: String, latitude: Double?, longitude: Double?, place: String?, region: String? = nil) {
-        self.id = id; self.personID = personID; self.date = date; self.start = start; self.end = end; self.name = name; self.latitude = latitude; self.longitude = longitude; self.place = place; self.region = region
+    /// As the map names it, in the language the app was in. Missing in older ones.
+    public let city: String?
+    /// The position is that of the place chosen, as the photos have none.
+    public let isPinned: Bool?
+    public init(id: UUID = UUID(), personID: UUID, date: String, start: String, end: String, name: String, latitude: Double?, longitude: Double?, place: String?, region: String? = nil, city: String? = nil, isPinned: Bool? = nil) {
+        self.id = id; self.personID = personID; self.date = date; self.start = start; self.end = end; self.name = name; self.latitude = latitude; self.longitude = longitude; self.place = place; self.region = region; self.city = city; self.isPinned = isPinned
     }
+    /// The same outing at this place. Photos that know their position keep it: a park's own may lie kilometres from where they were
+    /// taken. At a known place it is that one's, as it always was.
+    public func at(_ new: PhotoPlace) -> PhotoMadeOuting {
+        let isOwn = latitude != nil && isPinned != true && new.place == nil
+        return PhotoMadeOuting(id: id, personID: personID, date: date, start: start, end: end, name: new.name, latitude: isOwn ? latitude : new.latitude, longitude: isOwn ? longitude : new.longitude,
+                               place: new.place, region: new.region ?? region, city: new.city, isPinned: isOwn || new.latitude == nil || latitude != nil && isPinned != true ? nil : true)
+    }
+    public var chosen: PhotoPlace { PhotoPlace(name: name, latitude: latitude, longitude: longitude, region: region, city: city, place: place) }
     var minutes: ClosedRange<Int>? {
         guard let a = Outing.minutes(start), let b = Outing.minutes(end) else { return nil }
         return min(a, b)...max(a, b)
@@ -35,6 +48,13 @@ public struct PhotoMadeOuting: Codable, Equatable, Sendable, Identifiable {
         guard let latitude, let longitude, let a = outing.latitude, let b = outing.longitude else { return place == nil ? outing.timeWindows.isEmpty : outing.id.place == place }
         return Outing.kilometers((latitude, longitude), (a, b)) <= OutingPlacer.nearKilometers
     }
+}
+
+/// What an outing made from photos is called while it has no name: the province and city it was in, which the app knows the names of.
+public enum UnnamedPlaces {
+    private static let words = Mutex<(@Sendable (String?, String?) -> String?)?>(nil)
+    public static func use(_ name: @escaping @Sendable (_ region: String?, _ city: String?) -> String?) { words.withLock { $0 = name } }
+    static func name(_ region: String?, _ city: String?) -> String? { words.withLock { $0 }?(region, city) }
 }
 
 extension LibraryStore {
@@ -106,7 +126,7 @@ extension LibraryStore {
             let list = (species[item.id] ?? [:]).map { id, taxon in
                 OutingSpecies(id: id.uuidString, taxonID: id, taxon: taxon, originalName: taxon.englishName ?? taxon.scientificName, scientificName: taxon.scientificName, ebirdCode: codes[id], count: nil, hasUncounted: false)
             }.map { ($0, sequence($0.ebirdCode, $0.scientificName)) }.sorted { ($0.1, $0.0.scientificName) < ($1.1, $1.0.scientificName) }.map(\.0)
-            return Outing(id: key, person: person, placeName: item.name.isEmpty ? L("未命名地点") : item.name, latitude: item.latitude, longitude: item.longitude,
+            return Outing(id: key, person: person, placeName: item.name.isEmpty ? UnnamedPlaces.name(item.region, item.city) ?? L("未命名地点") : item.name, latitude: item.latitude, longitude: item.longitude,
                           regionCode: item.place.flatMap { regions[$0] } ?? item.region, checklists: [], species: list, fromPhotos: item)
         }
     }

@@ -89,6 +89,10 @@ public struct UnplacedPhotos: Equatable, Sendable {
         public let start: String?
         public let end: String?
         public var count: Int { originals.count + works.count }
+        /// The same photos as a place to be named. Only originals say what folder they lie in.
+        public var spot: PhotoSpot {
+            PhotoSpot(id: id, count: count, latitude: latitude, longitude: longitude, folder: PhotoPlace.name(ofFolders: originals.map { (($0.path as NSString).deletingLastPathComponent as NSString).lastPathComponent }))
+        }
         /// Those that are identified in an outing, and so have to be of one: originals, and finished photos nobody has named.
         public var waiting: Int { originals.count + works.filter { !$0.isNamed }.count }
         /// Whether an outing can be made of it.
@@ -143,7 +147,7 @@ public struct UnplacedPhotos: Equatable, Sendable {
         var dated: [Group] = []
         for (reason, days) in [(Reason.noOuting, none), (.away, away)] {
             for (date, shots) in days {
-                for (index, place) in Self.places(ordered(shots)).enumerated() {
+                for (index, place) in PhotoSpot.split(ordered(shots), position: { shot in shot.latitude.flatMap { a in shot.longitude.map { (a, $0) } } }, seconds: { $0.time.flatMap(CaptureClock.seconds) }).enumerated() {
                     dated.append(Group(id: "\(date)|\(reason == .away ? "away" : "none")|\(index)", reason: reason, date: date, shots: place.shots, latitude: place.center?.0, longitude: place.center?.1))
                 }
             }
@@ -154,20 +158,6 @@ public struct UnplacedPhotos: Equatable, Sendable {
         if !noTime.isEmpty { groups.append(Group(id: "none", reason: .noTime, date: nil, shots: ordered(noTime))) }
     }
 
-    /// One day's photos by where they were taken: within five kilometres is one place, as for placing them; a photo without a
-    /// position goes with the ones before it.
-    private static func places(_ shots: [Shot]) -> [(shots: [Shot], center: (Double, Double)?)] {
-        var places: [(shots: [Shot], center: (Double, Double)?)] = [], last = 0
-        for shot in shots {
-            if let latitude = shot.latitude, let longitude = shot.longitude {
-                if let index = places.firstIndex(where: { place in place.center.map { Outing.kilometers($0, (latitude, longitude)) <= OutingPlacer.nearKilometers } ?? false }) { last = index }
-                else if let index = places.firstIndex(where: { $0.center == nil }) { places[index].center = (latitude, longitude); last = index }
-                else { places.append(([], (latitude, longitude))); last = places.count - 1 }
-            } else if places.isEmpty { places.append(([], nil)) }
-            places[last].shots.append(shot)
-        }
-        return places
-    }
     /// The outing photos without a time are most likely of. A camera counts on, so a shot belongs with those numbered just
     /// before and after it: for each photo the nearest on both sides, within fifty, are of one outing (or on one side alone,
     /// within ten), and all of the photos say the same. Those in its own folder are asked first; a number met on several

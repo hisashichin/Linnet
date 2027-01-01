@@ -30,6 +30,7 @@ enum SpeciesText {
     static func parted(_ text: String) -> String { text.replacing(/[，、]/) { $0.output + "\n" } }
     static func works(_ count: Int) -> String { L("\(count) 张成片") }
     static func sightings(_ count: Int) -> String { L("\(count) 次观察") }
+    static func outings(_ count: Int) -> String { L("\(count) 次出行") }
     static func places(_ count: Int) -> String { L("\(count) 个地点") }
     /// `short`: in the list, where a column holds it.
     static func count(_ count: SpeciesVisit.Count, short: Bool = false) -> String? {
@@ -405,8 +406,8 @@ struct SpeciesPage: View {
             Text(L("记录暂不计入")).speciesText(15).onLine(grid.head, x: x, width: width, .trailing)
             Text(L("处理后恢复显示")).speciesText().onLine(lines[0], x: x, width: width, .trailing)
         } else if !page.days.isEmpty {
-            let sightings = page.sightings, places = page.places, works = page.state == .reading ? 0 : page.works.count
-            SpeciesLink(sightings == 0 ? L("没有清单记录") : SpeciesText.sightings(sightings), size: 15, isActive: sightings > 0 && page.days.count > 1) { page.side = .sightings }
+            let sightings = page.sightings, places = sightings > 0 ? page.places : page.photographedPlaces, works = page.state == .reading ? 0 : page.works.count
+            SpeciesLink(sightings > 0 ? SpeciesText.sightings(sightings) : page.outings > 0 ? SpeciesText.outings(page.outings) : L("没有出行记录"), size: 15, isActive: (sightings > 0 || page.outings > 0) && page.days.count > 1) { page.side = .sightings }
                 .accessibilityIdentifier("lifedex.detail.sightings").onLine(grid.head, x: x, width: width, .trailing)
             if places > 0 { Text(SpeciesText.places(places)).speciesText().onLine(lines[0], x: x, width: width, .trailing) }
             // Put on its line from outside: what fades in must not be what is placed, or it is placed in the box around it.

@@ -157,7 +157,8 @@ struct PersonalLifeDexView: View {
         return HStack(alignment: .center, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 22) {
                 metric(shown.count(where: \.counts), L("种")).accessibilityIdentifier("lifedex.total")
-                metric(pictured, L("种已拍摄")).contentTransition(.numericText(value: Double(pictured))).animation(turning.isPlaying ? AtlasStyle.Motion.curve(AtlasStyle.Motion.change, reduceMotion: reduceMotion) : nil, value: pictured).accessibilityIdentifier("lifedex.pictured")
+                // Without checklists a species is there by its photos: the two numbers would always be one.
+                if model.usesEBird { metric(pictured, L("种已拍摄")).contentTransition(.numericText(value: Double(pictured))).animation(turning.isPlaying ? AtlasStyle.Motion.curve(AtlasStyle.Motion.change, reduceMotion: reduceMotion) : nil, value: pictured).accessibilityIdentifier("lifedex.pictured") }
                 metric(works, L("张成片", as: works == 1 ? "one" : nil))
                 refineNote
             }
@@ -340,9 +341,7 @@ struct PersonalLifeDexView: View {
     }
 
     @ViewBuilder private var emptyState: some View {
-        if model.isEnrichingAfterImport { NamesArrivingView() } else { BrowseEmptyState(title: L("图鉴中尚无物种"), symbol: "bird", message: L("导入 eBird 清单或鉴定照片后，新物种自动收录并编号。")) {
-            Button(L("导入 eBird 清单")) { Task { await model.chooseObservationCSV() } }.buttonStyle(AtlasTintedButtonStyle(role: .main)).disabled(model.isBusy)
-        }.accessibilityIdentifier("lifedex.empty") }
+        if model.isEnrichingAfterImport { NamesArrivingView() } else { NothingYet(title: L("图鉴中尚无物种"), symbol: "bird").accessibilityIdentifier("lifedex.empty") }
     }
 
     // MARK: Selection

@@ -24,7 +24,7 @@ struct CSVChecklistChange: Identifiable, Equatable {
             // Lines it had already make it one the library knows.
             let kind: Kind = new > 0 && new == states.count ? .new : new + changed > 0 || losing.contains(group.id) ? .changed : problem ? .problem : differing > 0 ? .kept : .same
             return CSVChecklistChange(id: group.id, kind: kind, day: group.day, place: group.place,
-                                      species: Set(group.rows.compactMap { ($0.observation?.originalScientificName).flatMap(DownloadSummary.species) }).count,
+                                      species: Set(group.rows.compactMap { ($0.observation?.originalScientificName).flatMap(WrittenSpecies.of) }).count,
                                       isComplete: group.rows.contains { $0.checklist.map(isComplete) ?? false })
         }
     }
@@ -325,5 +325,15 @@ struct AddChecklistFlow: View {
             .frame(maxWidth: .infinity).padding(.top, 24)
         }
         .accessibilityElement(children: .contain).accessibilityIdentifier("add.checklist.done")
+    }
+}
+
+/// Species counted by what checklists write, before or without eBird's table.
+enum WrittenSpecies {
+    /// A species' two words; a subspecies counts as its species, and "sp.", slashes and hybrids as none.
+    static func of(_ name: String) -> String? {
+        let words = name.split(separator: " ")
+        guard words.count >= 2, !name.contains("/"), !name.contains("("), !words.contains(where: { $0 == "x" || $0 == "×" || $0.hasPrefix("sp.") }) else { return nil }
+        return words.prefix(2).joined(separator: " ").lowercased()
     }
 }
