@@ -285,14 +285,29 @@ private struct AtlasFloatingMenuAnchor: NSViewRepresentable {
     func makeNSView(context: Context) -> AnchorView { AnchorView() }
     func updateNSView(_ view: AnchorView, context: Context) {
         context.coordinator.onDismiss = { isPresented = false }
-        if isPresented {
-            context.coordinator.present(from: view, menu: menu, width: width, edge: edge, onPhoto: onPhoto, scheme: scheme,
-                                        contrast: contrast, takesKeyboardFocus: takesKeyboardFocus, onHover: onHover)
-        } else { context.coordinator.dismiss(notify: false) }
+        let coordinator = context.coordinator
+        let show = { [weak view] in
+            guard let view else { return }
+            coordinator.present(from: view, menu: menu, width: width, edge: edge, onPhoto: onPhoto, scheme: scheme,
+                                contrast: contrast, takesKeyboardFocus: takesKeyboardFocus, onHover: onHover)
+        }
+        // A button that changes what it is drawn with is made anew, and this with it: in no window yet, the panel it had open stayed away, while
+        // the button went on as though it were there and took two clicks to bring it back.
+        view.arrived = isPresented && view.window == nil ? show : nil
+        if isPresented { show() } else { coordinator.dismiss(notify: false) }
     }
     static func dismantleNSView(_ view: AnchorView, coordinator: Coordinator) { coordinator.dismiss(notify: false) }
 
     final class AnchorView: NSView {
+        /// Once, when it is in a window.
+        var arrived: (() -> Void)?
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard window != nil, let arrived else { return }
+            self.arrived = nil
+            // After the one before it has been taken down.
+            DispatchQueue.main.async { arrived() }
+        }
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
 

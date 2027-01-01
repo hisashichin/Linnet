@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 
 @MainActor final class AppUpdateTests: XCTestCase {
@@ -54,6 +55,43 @@ import XCTest
         updates.failed(UpdateProblem(reason: "未连接网络")); XCTAssertEqual(updates.phase, .unreachable("未连接网络")); XCTAssertNil(updates.update)
         updates.check(); updates.nothingNewer(); XCTAssertEqual(updates.phase, .latest)
         updates.found(update); updates.check(); XCTAssertEqual(updates.phase, .found(update)); XCTAssertEqual(engine.asked.count, 2)
+    }
+    private func host(_ view: some View) -> NSWindow {
+        let window = NSWindow(contentRect: CGRect(x: -20_000, y: -20_000, width: 900, height: 600), styleMask: [.titled], backing: .buffered, defer: false); window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: VStack { Spacer(); HStack { view; Spacer() } }); window.orderBack(nil); return window
+    }
+    private func settle() async { for _ in 0..<8 { try? await Task.sleep(for: .milliseconds(30)) } }
+    private func panels(_ window: NSWindow) -> [Int] { (window.childWindows ?? []).filter(\.isVisible).map(\.windowNumber) }
+
+    /// The card stays open beside its icon from the first word to 重新打开; it was gone just as it was to offer that.
+    func testTheCardStaysFromFoundToReady() async throws {
+        let (updates, _) = ready(), window = host(UpdateButton(updates: updates).environmentObject(AppModel())); defer { window.orderOut(nil) }
+        updates.found(update); await settle(); updates.showsCard = true; await settle()
+        let card = panels(window); XCTAssertEqual(card.count, 1)
+        for (what, step) in [("downloading", { updates.download() }), ("preparing", { updates.preparing() }), ("ready", { updates.ready() }), ("failed", { updates.failed(UpdateProblem(reason: "test")) })] as [(String, () -> Void)] {
+            step(); await settle(); XCTAssertEqual(panels(window), card, what); XCTAssertTrue(updates.showsCard, what)
+        }
+    }
+    /// Whatever a button is drawn with, its open panel is there.
+    func testAPanelOutlivesAChangeOfItsButtonsIcon() async throws {
+        final class Shown: ObservableObject { @Published var open = false; @Published var other = false }
+        struct Trigger: View {
+            @ObservedObject var shown: Shown
+            var body: some View {
+                Button { shown.open.toggle() } label: { if shown.other { Image(systemName: "star").resizable().scaledToFit().frame(width: 20, height: 20) } else { Circle().frame(width: 20, height: 20) } }
+                    .atlasFloatingMenu(isPresented: $shown.open, takesKeyboardFocus: false) { Text(verbatim: "panel") }
+            }
+        }
+        let shown = Shown(), window = host(Trigger(shown: shown)); defer { window.orderOut(nil) }
+        shown.open = true; await settle(); XCTAssertEqual(panels(window).count, 1)
+        for _ in 0..<2 { shown.other.toggle(); await settle(); XCTAssertEqual(panels(window).count, 1); XCTAssertTrue(shown.open) }
+        shown.open = false; await settle(); XCTAssertEqual(panels(window).count, 0)
+    }
+    func testOpenedItLooksUnlessItDidWithinTheHour() {
+        let now = Date(timeIntervalSince1970: 1_798_790_000)
+        XCTAssertTrue(AppUpdates.looksWhenOpened(last: nil, now: now)); XCTAssertFalse(AppUpdates.looksWhenOpened(last: now, now: now))
+        XCTAssertFalse(AppUpdates.looksWhenOpened(last: now - 3599, now: now)); XCTAssertTrue(AppUpdates.looksWhenOpened(last: now - 3600, now: now))
+        XCTAssertTrue(AppUpdates.looksWhenOpened(last: now + 86_400, now: now), "the clock was put back since")
     }
     func testWithoutAnEngineNothingIsOffered() {
         let updates = AppUpdates(); XCTAssertFalse(updates.isAvailable)

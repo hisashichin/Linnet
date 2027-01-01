@@ -23,6 +23,12 @@ struct SettingsAboutPage: View {
                 // Once 设置 has gone: the card belongs to the window beneath.
                 Task { try? await Task.sleep(for: .milliseconds(350)); AppUpdates.shared.showsCard = true }
             }
+            SettingsGroup(title: L("反馈"), identifier: "settings.about.feedback") {
+                SettingsRow(title: L("反馈问题"), detail: L("需要 GitHub 账号，内容公开")) {
+                    Button { FeedbackForm.open() } label: { SettingsLinkLabel(FeedbackForm.site) }
+                        .buttonStyle(SettingsButtonStyle()).accessibilityLabel(L("\(L("反馈问题"))，打开 \(FeedbackForm.site)")).accessibilityIdentifier("settings.about.report")
+                }
+            }
             SettingsGroup(title: L("来源与许可"), identifier: "settings.about.sources") {
                 ForEach(AtlasCredit.all(redList: iucn.birds.version)) { credit in
                     SettingsRow(title: credit.title, detail: credit.detail) {

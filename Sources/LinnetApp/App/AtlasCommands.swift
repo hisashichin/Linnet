@@ -118,6 +118,8 @@ struct AtlasCommands: Commands {
         // There is no help book; the system's item only opened "未找到帮助".
         CommandGroup(replacing: .help) {
             Button(L("界面介绍")) { model.beginTour() }.disabled(!model.canShowTour)
+            // Always: what went wrong may be that no library opens.
+            Button(L("反馈问题")) { FeedbackForm.open() }
         }
         CommandGroup(after: .newItem) {
             Button(L10n.text("library.create")) { run { await $0.chooseNewLibrary() } }

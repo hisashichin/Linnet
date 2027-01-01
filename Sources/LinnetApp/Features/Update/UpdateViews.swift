@@ -41,11 +41,13 @@ struct UpdateButton: View {
 private struct UpdateIcon: View {
     let phase: AppUpdates.Phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// One drawing in every phase. With another view for 重新打开 the card beside it, which hangs on this button, was taken down just as it was to
+    /// offer that, and the icon stayed lit as though it were there.
     var body: some View {
-        if case .ready = phase {
+        let isReady = if case .ready = phase { true } else { false }
+        ZStack {
             // As the rail's own icons are drawn: through AtlasIcon it came out a shade darker than the ring.
-            Image("IconRotateCw").renderingMode(.template).resizable().scaledToFit().foregroundStyle(AtlasStyle.Palette.blue)
-        } else {
+            Image("IconRotateCw").renderingMode(.template).resizable().scaledToFit().foregroundStyle(AtlasStyle.Palette.blue).opacity(isReady ? 1 : 0)
             let unit: CGFloat = 20 / 24, style = StrokeStyle(lineWidth: 2 * unit, lineCap: .round, lineJoin: .round), part = fraction
             ZStack {
                 Circle().stroke(part == nil ? AtlasStyle.Palette.blue : Color.primary.opacity(0.32), style: style).frame(width: 19 * unit, height: 19 * unit)
@@ -56,6 +58,7 @@ private struct UpdateIcon: View {
                 }
                 Arrow().stroke(part == nil ? AtlasStyle.Palette.blue : Color.primary.opacity(0.72), style: style)
             }
+            .opacity(isReady ? 0 : 1)
         }
     }
     private var fraction: Double? {
@@ -177,7 +180,7 @@ private extension AppUpdates.Phase {
     var hasButtons: Bool { if case .preparing = self { false } else { true } }
 }
 
-/// 更新 on 设置's 关于 page: how things stand, and whether to look once a day.
+/// 更新 on 设置's 关于 page: how things stand, and whether to look by itself.
 struct UpdateSettings: View {
     @ObservedObject var updates: AppUpdates
     /// Closes 设置 and opens the card beside the rail.
@@ -194,7 +197,7 @@ struct UpdateSettings: View {
                     }
                 }
                 SettingsDivider()
-                SettingsRow(title: L("自动检查更新"), detail: L("每天一次，不发送资料库内容")) {
+                SettingsRow(title: L("自动检查更新"), detail: L("打开时及每天一次，不发送资料库内容")) {
                     Toggle(L("自动检查更新"), isOn: Binding(get: { updates.checksAutomatically }, set: { updates.checksAutomatically = $0 }))
                         .toggleStyle(SettingsSwitchStyle()).labelsHidden().accessibilityIdentifier("settings.update.automatic")
                 }

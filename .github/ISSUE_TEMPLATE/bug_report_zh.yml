@@ -1,0 +1,42 @@
+name: 报告问题
+description: 出错、闪退，或看起来不对的地方
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: 内容公开。请勿写入不愿公开的姓名、地点和坐标。
+  - type: textarea
+    id: what
+    attributes:
+      label: 发生了什么
+      description: 原本应当怎样，也请写明
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 操作步骤
+      placeholder: |
+        1.
+        2.
+        3.
+  # The app fills in these two by their names (FeedbackForm.swift).
+  - type: input
+    id: version
+    attributes:
+      label: Linnet 版本
+      description: 设置 › 关于
+      placeholder: 1.4.2
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: macOS 版本和机型
+      placeholder: macOS 27.3, Apple M3
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: 截图或其他

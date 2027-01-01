@@ -1,39 +1,39 @@
-name: Something went wrong
-description: A bug, a crash, or something that looks wrong · 不具合の報告 · 报告问题
+name: Report a problem
+description: A bug, a crash, or something that looks wrong
 labels: [bug]
 body:
   - type: markdown
     attributes:
-      value: You can write in English, Japanese or Chinese. Please leave out names, places and coordinates you would rather keep to yourself.
+      value: What you write here is public. Please leave out names, places and coordinates you would rather keep to yourself.
   - type: textarea
     id: what
     attributes:
-      label: What happened, and what did you expect?
-      description: 何が起きましたか · 发生了什么，你原本期望怎样
+      label: What happened
+      description: And what you expected instead
     validations:
       required: true
   - type: textarea
     id: steps
     attributes:
       label: Steps that lead there
-      description: 手順 · 操作步骤
       placeholder: |
         1.
         2.
         3.
+  # The app fills in these two by their names (FeedbackForm.swift).
   - type: input
     id: version
     attributes:
       label: Version of Linnet
-      description: Settings › About · 設定 › Linnet について · 设置 › 关于
-      placeholder: 1.4.1
+      description: Settings › About
+      placeholder: 1.4.2
     validations:
       required: true
   - type: input
     id: system
     attributes:
       label: Version of macOS, and which Mac
-      placeholder: macOS 27.2, Apple silicon
+      placeholder: macOS 27.3, Apple M3
     validations:
       required: true
   - type: textarea

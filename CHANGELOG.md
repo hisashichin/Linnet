@@ -2,6 +2,12 @@
 
 What changed for people who use Linnet, newest first.
 
+## 1.4.2 — January 2027
+
+- **Report a Problem** in Settings › About and in the Help menu opens a form on GitHub in the language of the app, with the versions of Linnet and macOS and the Mac's chip filled in. Nothing else goes with it.
+- Linnet also looks for a new version when it is opened, unless it did within the last hour.
+- The card at the lower left stays when a new version is ready; it used to close just as it was to offer to reopen the app.
+
 ## 1.4.1 — January 2027
 
 - Opening a species from the life list no longer makes its photo flicker or turn into another one. The page opens with the photo on the card, cropped the same way; before, a cover chosen for the species and one chosen for an outing could take each other's place.

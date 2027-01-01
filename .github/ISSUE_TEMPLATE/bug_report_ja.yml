@@ -1,0 +1,42 @@
+name: 問題を報告
+description: 不具合、クラッシュ、おかしな表示など
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: 内容は公開されます。公開したくない名前、場所、座標は書かないでください。
+  - type: textarea
+    id: what
+    attributes:
+      label: 何が起きましたか
+      description: 本来どうなるはずだったかも書いてください
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 手順
+      placeholder: |
+        1.
+        2.
+        3.
+  # The app fills in these two by their names (FeedbackForm.swift).
+  - type: input
+    id: version
+    attributes:
+      label: Linnet のバージョン
+      description: 設定 › Linnet について
+      placeholder: 1.4.2
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: macOS のバージョンと機種
+      placeholder: macOS 27.3, Apple M3
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: スクリーンショットなど

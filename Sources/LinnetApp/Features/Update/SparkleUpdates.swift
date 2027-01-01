@@ -29,9 +29,11 @@ import Sparkle
         let updater = SPUUpdater(hostBundle: .main, applicationBundle: .main, userDriver: self, delegate: self)
         self.updater = updater
         do { try updater.start() } catch { self.updater = nil; return }
-        guard updater.automaticallyChecksForUpdates, let known = UserDefaults.standard.string(forKey: Self.knownKey) else { return }
+        guard updater.automaticallyChecksForUpdates else { return }
         let current = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
-        if known.compare(current, options: .numeric) == .orderedDescending { updater.checkForUpdatesInBackground() } else { UserDefaults.standard.removeObject(forKey: Self.knownKey) }
+        var known = UserDefaults.standard.string(forKey: Self.knownKey)
+        if let found = known, found.compare(current, options: .numeric) != .orderedDescending { UserDefaults.standard.removeObject(forKey: Self.knownKey); known = nil }
+        if known != nil || AppUpdates.looksWhenOpened(last: updater.lastUpdateCheckDate) { updater.checkForUpdatesInBackground() }
     }
     var checksAutomatically: Bool { get { updater?.automaticallyChecksForUpdates ?? false } set { updater?.automaticallyChecksForUpdates = newValue } }
     var lastCheck: Date? { updater?.lastUpdateCheckDate }

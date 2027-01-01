@@ -1604,6 +1604,9 @@
   ["缩放", "Zoom", "拡大縮小"],
   ["%.1f 倍", "%.1f×", "%.1f 倍"],
   ["版本 ", "Version ", "バージョン "],
+  ["反馈", "Feedback", "フィードバック"],
+  ["反馈问题", "Report a Problem", "問題を報告"],
+  ["需要 GitHub 账号，内容公开", "Needs a GitHub account; reports are public", "GitHub アカウントが必要です。内容は公開されます"],
   ["来源与许可", "Sources and Licenses", "出典とライセンス"],
   ["{0}，打开 {1}", "{0}, open {1}", "{0}、{1} を開く"],
   ["许可全文", "Full License Texts", "ライセンス全文"],
@@ -1822,7 +1825,7 @@
   ["跳过此版本", "Skip This Version", "このバージョンをスキップ"],
   ["重新打开", "Reopen", "再起動"],
   ["自动检查更新", "Check Automatically", "自動で確認する"],
-  ["每天一次，不发送资料库内容", "Once a day; nothing from your library is sent", "1 日 1 回。ライブラリの内容は送信しません"],
+  ["打开时及每天一次，不发送资料库内容", "When the app opens and once a day; nothing from your library is sent", "起動時と 1 日 1 回。ライブラリの内容は送信しません"],
   ["{0}不检查更新", "The {0} does not check for updates", "{0}ではアップデートを確認しません"],
   ["已是最新版本", "Up to date", "最新バージョンです"],
   ["无法检查更新", "Could not check for updates", "アップデートを確認できません"]

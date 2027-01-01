@@ -41,7 +41,7 @@ struct AppUpdate: Equatable {
     func relaunch()
 }
 
-/// Updates of the app itself: looked for once a day, said by a quiet icon above the gear, taken only when the person asks.
+/// Updates of the app itself: looked for when the app opens and once a day, said by a quiet icon above the gear, taken only when the person asks.
 @MainActor final class AppUpdates: ObservableObject {
     static let shared = AppUpdates()
 
@@ -77,6 +77,10 @@ struct AppUpdate: Equatable {
         case .idle, .checking, .latest, .unreachable: nil
         }
     }
+
+    /// Whether to look as the app opens: looked for only once a day, a version just released was not heard of until the next. Opened again within the
+    /// hour there is nothing to ask.
+    nonisolated static func looksWhenOpened(last: Date?, now: Date = Date()) -> Bool { last.map { !(0..<3600).contains(now.timeIntervalSince($0)) } ?? true }
 
     // MARK: Asked by the person
 
